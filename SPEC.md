@@ -1,9 +1,9 @@
-<!-- spec-baseline-commit: aa61009f23c480b7ce886e7634f95a410d789e0a -->
+<!-- spec-baseline-commit: c78139ca69d1fd29ac93bb0a30e7596db70129ae -->
 # MyPhone (`Phone`) — Technical Specification
 
 > **Repository:** `/home/dastoor/Projects/MyPhone` (`https://github.com/ddastoor/MyPhone.git`)  
 > **Application Package / ID:** `com.myphone.dialer` | **App Label:** `Phone`  
-> **Synced Version:** `1.3.1` (`VERSION_CODE = 5`)
+> **Synced Version:** `1.4.1` (`VERSION_CODE = 7`)
 
 ## Table of Contents
 1. [System Overview & Purpose](#1-system-overview--purpose)
@@ -81,7 +81,7 @@ All dependency versions are declared centrally in `gradle/libs.versions.toml` an
 | `androidx-navigation3-runtime` | `androidx.navigation3:navigation3-runtime` | `1.0.1` | `implementation` | Declared in `app/build.gradle.kts`; unused in `src/main` (state-enum navigation used instead) |
 | `androidx-navigation3-ui` | `androidx.navigation3:navigation3-ui` | `1.0.1` | `implementation` | Declared in `app/build.gradle.kts`; unused in `src/main` |
 | `androidx-lifecycle-viewmodel-navigation3` | `androidx.lifecycle:lifecycle-viewmodel-navigation3` | `2.10.0` | `implementation` | Declared in `app/build.gradle.kts`; unused in `src/main` |
-| `junit` | `junit:junit` | `4.13.2` | `testImplementation` | Unit test runner & assertions across all 11 test suites |
+| `junit` | `junit:junit` | `4.13.2` | `testImplementation` | Unit test runner & assertions across all 12 test suites |
 | `kotlinx-coroutines-test` | `org.jetbrains.kotlinx:kotlinx-coroutines-test` | `1.10.2` | `testImplementation` | `runTest` in `BlockedNumbersRepositoryTest` |
 | `robolectric` | `org.robolectric:robolectric` | `4.16.1` | `testImplementation` | Android SDK 34 JVM simulation (`ShadowRoleManager`, `ShadowContentResolver`, `ShadowPowerManager`) |
 | `androidx-test-core` | `androidx.test:core` | `1.7.0` | `test` / `androidTest` | `ApplicationProvider`, `ActivityScenario` |
@@ -101,6 +101,7 @@ All dependency versions are declared centrally in `gradle/libs.versions.toml` an
 ├── .gitignore
 ├── AGENTS.md
 ├── README.md
+├── SPEC.md
 ├── build.gradle.kts
 ├── gradle.properties
 ├── gradlew
@@ -183,7 +184,7 @@ All dependency versions are declared centrally in `gradle/libs.versions.toml` an
             ├── domain/calllog/CallLogGrouperTest.kt
             ├── domain/search/T9DialerSearchEngineTest.kt
             ├── telecom/{CallBlockingServiceIntegrationTest.kt,DefaultDialerAndCompatibilityTest.kt}
-            └── ui/{ComposeUiScreensTest.kt,NonPixelCompatibilityUiTest.kt}
+            └── ui/{ComposeUiScreensTest.kt,InCallScreenPixelRenderTest.kt,NonPixelCompatibilityUiTest.kt}
 ```
 
 ### Complete File-by-File Responsibility Inventory
@@ -193,11 +194,12 @@ Every tracked non-ignored file in the repository is enumerated below:
 | :--- | :--- |
 | `.gitignore` | Excludes IDE files, `.gradle`, `local.properties`, `keystore/`, `*.apk`, `*.idsig`, `/dist`, `/build`, `/captures`, `.cxx` |
 | `AGENTS.md` | Workspace-scoped automation rule mandating version bump, `publish-release.sh` verification, commit, push, and GitHub Release after project code/UI/resource/build changes |
-| `README.md` | Project overview, install steps, feature catalog, and synced release instructions (`v1.3.1`, 74 tests) |
+| `README.md` | Project overview, install steps, feature catalog, and synced release instructions (`v1.4.1`, 87 tests) |
+| `SPEC.md` | Exhaustive code-verified repository technical specification anchored via line-1 `spec-baseline-commit` SHA marker |
 | `build.gradle.kts` | Top-level Gradle plugin declarations (`android.application`, `compose.compiler`, `kotlin.serialization`) |
 | `settings.gradle.kts` | Configures Google, Maven Central, and Gradle Plugin Portal repositories, Foojay resolver, root project `Phone`, and `:app` module |
 | `gradle.properties` | Configures JVM heap (`-Xmx2048m`), build cache, configuration cache, AndroidX, official Kotlin style, and `nonTransitiveRClass` |
-| `version.properties` | Single source of truth for app versioning (`VERSION_NAME=1.3.1`, `VERSION_CODE=5`) |
+| `version.properties` | Single source of truth for app versioning (`VERSION_NAME=1.4.1`, `VERSION_CODE=7`) |
 | `gradle/libs.versions.toml` | Version catalog declaring all plugins and library dependencies |
 | `gradlew` / `gradlew.bat` | Unix and Windows Gradle `9.1.0` wrapper scripts |
 | `gradle/wrapper/gradle-wrapper.jar` / `gradle-wrapper.properties` | Gradle wrapper binary and checksum-validated distribution config |
@@ -205,7 +207,7 @@ Every tracked non-ignored file in the repository is enumerated below:
 | `app/.gitignore` | Ignores `app/build` |
 | `app/build.gradle.kts` | Android `:app` module build config (`com.myphone.dialer`, `minSdk 29`, `targetSdk/compileSdk 36`, `releasePrivate` signing, R8 shrinking, 2048 MB test heap) |
 | `app/proguard-rules.pro` | R8 keep rules preserving `com.myphone.dialer.**`, annotations/signatures, and `kotlinx.serialization` companion/serializer reflection targets |
-| `app/src/main/AndroidManifest.xml` | Declares 18 permissions, `MyPhoneApplication`, `MainActivity` (`MAIN`, `DIAL`, `VIEW`, `CALL_BUTTON`), `InCallActivity`, `PhoneInCallService`, `PhoneCallScreeningService`, `CallNotificationActionReceiver` |
+| `app/src/main/AndroidManifest.xml` | Declares 18 permissions, `MyPhoneApplication` (`@style/Theme.Phone`), `MainActivity` (`MAIN`, `DIAL`, `VIEW`, `CALL_BUTTON`), `InCallActivity` (`@style/Theme.Phone.InCall`), `PhoneInCallService`, `PhoneCallScreeningService`, `CallNotificationActionReceiver` |
 | `app/src/main/kotlin/com/myphone/dialer/MyPhoneApplication.kt` | Defines `AppContainer` manual DI graph and `MyPhoneApplication` entry point initializing notification channels |
 | `app/src/main/kotlin/com/myphone/dialer/MainActivity.kt` | Main launcher/dialer activity handling `ROLE_DIALER` prompt on launch, runtime permission prompts, deep-link `tel:`/`CALL_BUTTON`/`calls` intents, and hosting `MainPhoneScreen` |
 | `app/src/main/kotlin/com/myphone/dialer/data/db/AppDatabaseHelper.kt` | `SQLiteOpenHelper` (`myphone_dialer.db`, v1) creating 5 local tables (`block_rules`, `blocked_call_logs`, `local_contacts`, `local_call_logs`, `local_voicemails`) and indexes |
@@ -232,17 +234,17 @@ Every tracked non-ignored file in the repository is enumerated below:
 | `app/src/main/kotlin/com/myphone/dialer/ui/MainPhoneScreen.kt` | Root Compose UI scaffold with Google Phone search bar (`v${BuildConfig.VERSION_NAME}` badge), default dialer prompt banner, active-call return pill, bottom navigation, `SubDestination` views, `DialpadSheet` overlay, and contact modals |
 | `app/src/main/kotlin/com/myphone/dialer/ui/blocking/BlockedNumbersScreen.kt` | Two-tab blocking UI (Rules + Blocked calls), SAF `CreateDocument`/`OpenDocument` JSON file export/import launchers, role status chips, live test-number evaluator, and rule add/edit modal |
 | `app/src/main/kotlin/com/myphone/dialer/ui/dialpad/DialpadSheet.kt` | Slide-up T9 dialpad with compact-screen adaptation (`<680dp`), local `ToneGenerator` DTMF + haptics, long-press actions (`0->+`, `1->voicemail`, `*->,`, `#->;`), clipboard paste, and 2-tap redial |
-| `app/src/main/kotlin/com/myphone/dialer/ui/incall/InCallActivity.kt` | Lockscreen-enabled `ComponentActivity` (`showWhenLocked`, `turnScreenOn`, `singleInstance`) hosting `InCallScreen`, auto-finishing when calls end, and binding volume keys to `TelecomManager.silenceRinger()` |
-| `app/src/main/kotlin/com/myphone/dialer/ui/incall/InCallScreen.kt` | Dark-slate in-call screen featuring `IncomingCallSwipeBar` (left-to-right answer, right-to-left decline), quick SMS decline dialog, IVR DTMF keypad + Paste & send, audio output chooser, Dual-SIM selector, and post-dial wait (`;`) confirmation |
+| `app/src/main/kotlin/com/myphone/dialer/ui/incall/InCallActivity.kt` | Lockscreen-enabled `ComponentActivity` (`@style/Theme.Phone.InCall`, `showWhenLocked`, `turnScreenOn`, `singleInstance`) configuring transparent light edge-to-edge system bars, pure white window background (`ColorDrawable(AndroidColor.WHITE)`), `decorView.isForceDarkAllowed = false` on API 29+, `ThemeMode.LIGHT` (`dynamicColor = false`), auto-finish when calls end, and volume-key `TelecomManager.silenceRinger()` |
+| `app/src/main/kotlin/com/myphone/dialer/ui/incall/InCallScreen.kt` | Pure white (`#FFFFFF`) in-call screen disabling Android GPU Force-Dark on `LocalView.current` (`hostView.isForceDarkAllowed = false`), providing high-contrast dark foreground ink (`InCallOnBackground`), Compose `testTag` selectors across call and IVR surfaces, `IncomingCallSwipeBar` (left-to-right answer, right-to-left decline), white-container light-surface modals (quick SMS decline, audio output chooser, post-dial `;` wait confirmation, Dual-SIM selector), and IVR DTMF keypad + Paste & send |
 | `app/src/main/kotlin/com/myphone/dialer/ui/settings/SettingsScreen.kt` | Material 3 settings sections (Call screening, Display, Sounds & calling, Device & background reliability, About showing `BuildConfig.VERSION_NAME`/`VERSION_CODE`) |
 | `app/src/main/kotlin/com/myphone/dialer/ui/tabs/FavoritesScreen.kt` | 3-column Favorites grid, Frequents list, and quick-add favorite contact dialog |
 | `app/src/main/kotlin/com/myphone/dialer/ui/tabs/RecentsScreen.kt` | Filter chips, `Today`/`Yesterday`/`Older` sections, expandable call rows with inline action chips, and grouped call-details dialog |
 | `app/src/main/kotlin/com/myphone/dialer/ui/tabs/ContactsScreen.kt` | Alphabetical A–Z grouped contacts list, `ContactDetailSheet` modal bottom sheet, and `CreateEditContactDialog` |
 | `app/src/main/kotlin/com/myphone/dialer/ui/tabs/VoicemailScreen.kt` | Visual voicemail list, simulated linear playback scrubber, transcription display, dial-back, and speed-dial voicemail button |
 | `app/src/main/kotlin/com/myphone/dialer/ui/components/ContactAvatar.kt` | Exports `ContactAvatar` monogram composable and `PhoneDisplayFormatter` number/timestamp/duration formatter |
-| `app/src/main/kotlin/com/myphone/dialer/ui/theme/{Color.kt,Theme.kt,Type.kt}` | Google Blue light/dark Material 3 palettes, API 31+ dynamic color switch, typography scale, and semantic call status colors |
-| `app/src/main/res/drawable/*`, `mipmap-*/*`, `values/{strings.xml,themes.xml}`, `xml/{backup_rules.xml,data_extraction_rules.xml}` | Adaptive vector & WebP launcher icons, notification phone vector icon, channel/app strings (`Phone`), light NoActionBar base theme, and unreferenced Android backup XML templates |
-| `app/src/test/kotlin/com/myphone/dialer/**/*Test.kt` | 11 JUnit + Robolectric + Compose UI test files containing 74 automated tests covering matcher, normalizer, blocking, T9, grouper, repositories, telecom services, launch intents, and both Pixel & compact UI viewports |
+| `app/src/main/kotlin/com/myphone/dialer/ui/theme/{Color.kt,Theme.kt,Type.kt}` | Google Blue light/dark Material 3 palettes, dedicated pure-white `InCall*` surface/container/swipe-track/dark-ink tokens (`Color.kt`), API 31+ dynamic color switch, typography scale, and semantic call status colors |
+| `app/src/main/res/drawable/*`, `mipmap-*/*`, `values/{strings.xml,themes.xml}`, `xml/{backup_rules.xml,data_extraction_rules.xml}` | Adaptive vector & WebP launcher icons, notification phone vector icon, channel/app strings (`Phone`), Force-Dark-disabled `Theme.Phone` and pure-white-window `Theme.Phone.InCall` styles (`themes.xml`), and unreferenced Android backup XML templates |
+| `app/src/test/kotlin/com/myphone/dialer/**/*Test.kt` | 12 JUnit + Robolectric + Compose UI test files containing 87 automated tests covering matcher, normalizer, blocking, T9, grouper, repositories, telecom services, launch intents, WCAG AA contrast, Force-Dark opt-out, native `#FFFFFF` pixel rendering, and both Pixel & compact UI viewports |
 
 ---
 
@@ -270,7 +272,7 @@ Every tracked non-ignored file in the repository is enumerated below:
   - `onCallAdded(call)` checks `call.state == Call.STATE_RINGING && shouldRejectIncomingAtInCallLayer(call)`. If blocked, rejects the call immediately (`Call.REJECT_REASON_UNWANTED` on API 30+, deprecated `reject(false, null)` on API 29) and returns without notifying UI. Otherwise registers the call in `CallManager.onCallAdded(call, applicationContext)`.
   - `onCallStateUpdated(primaryCall)` updates/starts the `FOREGROUND_SERVICE_TYPE_PHONE_CALL` notification (falling back to `NotificationManagerCompat.notify` if `startForeground` throws), auto-launches `InCallActivity` once per call phase (`"${id}:ringing"` or `"${id}:dialing"` via `lastAutoLaunchedKey`), and updates `PROXIMITY_SCREEN_OFF_WAKE_LOCK`.
   - `onDestroy()` clears `lastAutoLaunchedKey`, releases proximity wake lock (`RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY`), and detaches from `CallManager`.
-- **`InCallActivity`:** `launchMode="singleInstance"`, `excludeFromRecents="true"`, `showWhenLocked="true"`, `turnScreenOn="true"`. Collects `CallManager.uiState`; when `hasActiveOrRingingCall` becomes `false`, `LaunchedEffect` calls `finish()`. Intercepts `KEYCODE_VOLUME_DOWN` and `KEYCODE_VOLUME_UP` during ringing to call `TelecomManager.silenceRinger()`.
+- **`InCallActivity`:** Uses `theme="@style/Theme.Phone.InCall"`, `launchMode="singleInstance"`, `excludeFromRecents="true"`, `showWhenLocked="true"`, `turnScreenOn="true"`. Configures `enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT), navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT))`, sets `window.decorView.isForceDarkAllowed = false` on API 29+ (`Build.VERSION_CODES.Q`), applies `window.setBackgroundDrawable(ColorDrawable(AndroidColor.WHITE))`, pins `MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false)` regardless of the user's dark-theme preference, collects `CallManager.uiState` (calling `finish()` via `LaunchedEffect` when `hasActiveOrRingingCall` becomes `false`), and intercepts `KEYCODE_VOLUME_DOWN`/`KEYCODE_VOLUME_UP` during ringing to call `TelecomManager.silenceRinger()`.
 
 ### Concurrency & State Synchronization Model
 - **UI State Flows (`MainViewModel`):** Combines repository `StateFlow` streams using `combine` + `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())` on the main thread for `groupedCallLogs`, `t9DialpadMatches`, `textSearchContacts`, and `frequentContacts`.
@@ -499,7 +501,7 @@ Backed by `preferencesDataStore(name = "myphone_settings")` (`AppSettings` data 
 | Component | Manifest Exported | Launch / Trigger Contract | Extra / Data Schema & Behavior |
 | :--- | :--- | :--- | :--- |
 | `.MainActivity` | `true` (`singleTop`, `adjustResize`) | `MAIN`/`LAUNCHER`, `DIAL` (empty & `scheme="tel"`), `VIEW` (`scheme="tel"` & `BROWSABLE`, or `mimeType="vnd.android.cursor.dir/calls"`), `CALL_BUTTON`, internal `MainActivity.ACTION_OPEN_DIALPAD` | `tel:` opens `DialpadSheet` prefilled with `schemeSpecificPart`; empty `DIAL` / `CALL_BUTTON` / `ACTION_OPEN_DIALPAD` opens dialpad; `dir/calls` selects `PhoneTab.RECENTS` |
-| `.ui.incall.InCallActivity` | `false` (`singleInstance`, `excludeFromRecents="true"`, `showWhenLocked="true"`, `turnScreenOn="true"`, `taskAffinity=""`) | Started via `PhoneInCallService.launchInCallUi()`, `CallNotificationManager` PendingIntent requestCode `0`, or active-call banner in `MainPhoneScreen` | Displays live `CallManager.uiState`; auto-finishes when no calls remain; maps hardware volume up/down to `TelecomManager.silenceRinger()` during ringing |
+| `.ui.incall.InCallActivity` | `false` (`singleInstance`, `excludeFromRecents="true"`, `showWhenLocked="true"`, `turnScreenOn="true"`, `taskAffinity=""`, `theme="@style/Theme.Phone.InCall"`) | Started via `PhoneInCallService.launchInCallUi()`, `CallNotificationManager` PendingIntent requestCode `0`, or active-call banner in `MainPhoneScreen` | Configures transparent light system bars, pure white `ColorDrawable` window background, `decorView.isForceDarkAllowed = false` (API 29+), and `MyPhoneTheme(ThemeMode.LIGHT, dynamicColor = false)`; displays live `CallManager.uiState`, auto-finishes when no calls remain, and maps hardware volume up/down to `TelecomManager.silenceRinger()` during ringing |
 | `.telecom.PhoneInCallService` | `true` (`BIND_INCALL_SERVICE`, `foregroundServiceType="phoneCall"`) | Action `android.telecom.InCallService`; meta-data: `IN_CALL_SERVICE_UI=true`, `IN_CALL_SERVICE_RINGING=false`, `INCLUDE_EXTERNAL_CALLS=true` | Binds active Telecom calls to `CallManager` and manages foreground `CallStyle` notifications (ID `1001`) |
 | `.telecom.PhoneCallScreeningService` | `true` (`BIND_SCREENING_SERVICE`) | Action `android.telecom.CallScreeningService` | Screens incoming calls before ringing/UI and returns `CallResponse` |
 | `.telecom.CallNotificationActionReceiver` | `false` | PendingIntent broadcasts: `ACTION_ANSWER` (`com.myphone.dialer.action.ANSWER_CALL`, reqCode `1`), `ACTION_DECLINE` (`DECLINE_CALL`, reqCode `2`), `ACTION_HANGUP` (`HANGUP_CALL`, reqCode `3`) | Delegates to `CallManager.answerPrimaryCall()`, `rejectPrimaryCall()`, `disconnectPrimaryCall()` |
@@ -535,7 +537,12 @@ Backed by `preferencesDataStore(name = "myphone_settings")` (`AppSettings` data 
 | Sub-view: `BlockedNumbersScreen` | `SubDestination.BLOCKED_NUMBERS` | Two tabs (`Rules (N)`, `Blocked calls (N)`), top-bar SAF buttons (`"Export rules to file"` via `CreateDocument("application/json")`, `"Import rules from file"` via `OpenDocument()`), role status chips, `Unknown` & `Allow saved contacts past wildcards` switches, live `"Test a phone number"` evaluator (`simulate contacts`), rule list with kind badge (`WILDCARD`/`EXACT`), match count, switch, edit/delete buttons, FAB `AddOrEditBlockRuleDialog` with preset chips (`+1800*`, `1800*`, `*9999`, `555????`) & live regex preview |
 | Sub-view: `SettingsScreen` | `SubDestination.SETTINGS` | Sections: *Call screening & blocking* (nav to Blocked Numbers, Caller & Spam ID toggle, Filter suspected spam toggle, conditional role prompts), *Display options* (Theme dialog `System`/`Light`/`Dark`, API 31+ Dynamic Color toggle, Sort by last name), *Sounds & calling* (Dialpad tones, Haptics, Quick responses multiline editor, Voicemail number editor, Calling accounts, System sound settings), *Device & background reliability* (Battery optimization status + OEM intent launcher, API 34+ Full-screen intent status), *About* (`v${BuildConfig.VERSION_NAME}` / build `${BuildConfig.VERSION_CODE}`) |
 | Sub-view: `CALL_HISTORY` | `SubDestination.CALL_HISTORY` | Full `RecentsScreen` view with top-bar `"Clear history"` confirmation dialog |
-| Call Window (`InCallScreen`) | Active `InCallActivity` | Secondary held-call swap pill; Incoming state: `"Message"` quick SMS dialog + `IncomingCallSwipeBar` (`thresholdPx = maxTravelPx * 0.75f`, drag right answers, drag left declines, taps/short drags snap back); Active/Dialing/Holding state: 2-row action grid (`Mute`, `Keypad`, `AudioRoute`, `Add call`, `Hold/Resume`, `Merge`/`Swap`) + Red End FAB; IVR mode: compact header, entered DTMF sequence bar, `Clear`, clipboard `"Paste & send"`, 3x4 DTMF pad with sublabels, concurrent `Mute` + `AudioRoute` + `End call` + `"Hide keypad"`; Modals: audio output selector, `"Send IVR tones?"` post-dial `;` dialog, Dual-SIM `"Choose SIM for this call"` dialog with `"Set as default for calls"` |
+| Call Window (`InCallScreen`) | Active `InCallActivity` | Pure white `#FFFFFF` root surface (`InCallBackgroundTop`, `testTag("incall_screen_root")`) enforcing `SideEffect { hostView.isForceDarkAllowed = false }` (API 29+) and `CompositionLocalProvider(LocalContentColor provides InCallOnBackground)` across incoming, outgoing, active, hold, IVR keypad, and call-ended states; secondary held-call swap pill (`incall_held_banner`); caller labels (`incall_status_label`, `incall_contact_avatar`, `incall_caller_title`, `incall_caller_subtitle`); Incoming state: `"Message"` quick SMS dialog (`incall_quick_reply_button`) + `IncomingCallSwipeBar` (`incoming_call_swipe_bar`, `incall_swipe_hint`, `thresholdPx = maxTravelPx * 0.75f`, drag right answers, drag left declines, taps/short drags snap back); Active/Dialing/Holding state: 2-row action grid (`incall_action_mute`, `incall_action_keypad`, `incall_action_audio`, `incall_action_add_call`, `incall_action_hold`, `incall_action_merge` or `incall_action_swap`) + Red End FAB (`incall_end_call_button`); Ended fallback state (`incall_ended_container`, `incall_call_ended_text`); IVR mode: compact header, entered DTMF sequence bar, `Clear`, clipboard `"Paste & send"`, 3x4 DTMF pad (`incall_ivr_keypad`, keys `incall_ivr_key_<digit>`) with sublabels, concurrent `Mute` + `AudioRoute` + `End call` + `"Hide keypad"` (`incall_hide_keypad_button`); Modals: pure white (`Color.White`) `AlertDialog` containers with light option cards (`GoogleSurfaceContainerLowLight` / `GoogleBluePrimaryContainerLight`) for audio output selector, `"Send IVR tones?"` post-dial `;` dialog, quick SMS decline replies, and Dual-SIM `"Choose SIM for this call"` dialog with `"Set as default for calls"` |
+
+**In-Call Visual Theme & Palette (`values/themes.xml` & `ui/theme/Color.kt`):**
+- **`Theme.Phone` (`parent="android:Theme.Material.Light.NoActionBar"`):** Sets `<item name="android:forceDarkAllowed">false</item>` application-wide.
+- **`Theme.Phone.InCall` (`parent="Theme.Phone"`):** Sets `<item name="android:forceDarkAllowed">false</item>` and `<item name="android:windowBackground">@android:color/white</item>` on `InCallActivity`.
+- **`InCall*` Color Tokens (`Color.kt`):** `InCallBackgroundTop`, `InCallBackgroundMiddle`, `InCallBackgroundBottom`, and `InCallSwipePuckContainer` (`0xFFFFFFFF`); `InCallOnBackground` (`GoogleOnSurfaceLight` `0xFF1F1F1F`), `InCallOnBackgroundSecondary` (`GoogleOnSurfaceVariantLight` `0xFF444746`), and `InCallStatusAccent` (`GoogleBluePrimaryLight` `0xFF0B57D0`); `InCallBannerContainer` (`0xFFE8EEF7`), `InCallButtonContainer` and `InCallKeypadKeyContainer` (`0xFFE9EEF6`), `InCallButtonActiveContainer` (`GoogleBluePrimaryLight`), `InCallButtonActiveContent` (`0xFFFFFFFF`), `InCallButtonDisabledContainer` (`0xFFF3F6FB`), `InCallButtonDisabledContent` (`0x611F1F1F`), `InCallSwipeTrackContainer` (`0xFFE5EAF2`), `InCallSwipeAnswerTrackTint` (`0xFFC4EED0`), and `InCallSwipeDeclineTrackTint` (`0xFFFFDAD6`).
 
 ---
 
@@ -656,8 +663,8 @@ All environment variables, build properties, version metadata keys, and runtime 
 
 | Name / Key | Source File | Type | Required | Default Value | Exact Effect |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `VERSION_NAME` | `version.properties` | `String` (SemVer) | Yes | `"1.3.1"` | Sets `android.defaultConfig.versionName`, `BuildConfig.VERSION_NAME`, APK output filename `dist/MyPhone-v<VERSION_NAME>.apk`, and UI/Settings version labels |
-| `VERSION_CODE` | `version.properties` | `Int` | Yes | `5` | Sets `android.defaultConfig.versionCode` and `BuildConfig.VERSION_CODE`; validated by `publish-release.sh` via `aapt2 dump badging` |
+| `VERSION_NAME` | `version.properties` | `String` (SemVer) | Yes | `"1.4.1"` | Sets `android.defaultConfig.versionName`, `BuildConfig.VERSION_NAME`, APK output filename `dist/MyPhone-v<VERSION_NAME>.apk`, and UI/Settings version labels |
+| `VERSION_CODE` | `version.properties` | `Int` | Yes | `7` | Sets `android.defaultConfig.versionCode` and `BuildConfig.VERSION_CODE`; validated by `publish-release.sh` via `aapt2 dump badging` |
 | `versionName` (Gradle property) | `app/build.gradle.kts` | `String` | No | Value from `version.properties` (`"1.0.0"` if missing) | Overrides `VERSION_NAME` when passed via `-PversionName=<value>` |
 | `versionCode` (Gradle property) | `app/build.gradle.kts` | `Int` | No | Value from `version.properties` (`1` if missing) | Overrides `VERSION_CODE` when passed via `-PversionCode=<value>` |
 | `MYPHONE_KEYSTORE_PASS` | `app/build.gradle.kts`, `scripts/publish-release.sh` | `String` (Env) | No | `<REDACTED_LOCAL_DEFAULT>` | Overrides keystore password used by Gradle `releasePrivate` signing config and `apksigner` |
@@ -678,8 +685,8 @@ All environment variables, build properties, version metadata keys, and runtime 
 | `allow_contacts_bypass_patterns` | `SettingsRepository` (`DataStore`) | `Boolean` | No | `true` | Runtime toggle letting saved contacts bypass `*` / `?` wildcard rules |
 | `filter_suspected_spam` | `SettingsRepository` (`DataStore`) | `Boolean` | No | `false` | Runtime toggle rejecting `VERIFICATION_STATUS_FAILED` callers |
 | `show_caller_and_spam_id` | `SettingsRepository` (`DataStore`) | `Boolean` | No | `true` | Stored Caller ID display preference toggle in Settings |
-| `theme_mode` | `SettingsRepository` (`DataStore`) | `String` | No | `"SYSTEM"` | Runtime theme mode (`SYSTEM`, `LIGHT`, `DARK`) |
-| `dynamic_color_enabled` | `SettingsRepository` (`DataStore`) | `Boolean` | No | `true` | Enables Android 12+ Material You dynamic wallpaper color palette |
+| `theme_mode` | `SettingsRepository` (`DataStore`) | `String` | No | `"SYSTEM"` | Runtime theme mode (`SYSTEM`, `LIGHT`, `DARK`) applied to `MainActivity` (`InCallActivity` pins `ThemeMode.LIGHT`) |
+| `dynamic_color_enabled` | `SettingsRepository` (`DataStore`) | `Boolean` | No | `true` | Enables Android 12+ Material You dynamic wallpaper color palette in `MainActivity` (`InCallActivity` pins `dynamicColor = false`) |
 | `contact_sort_order` | `SettingsRepository` (`DataStore`) | `String` | No | `"FIRST_NAME"` | Sorts Contacts tab by `FIRST_NAME` or `LAST_NAME` |
 | `name_display_format` | `SettingsRepository` (`DataStore`) | `String` | No | `"FIRST_LAST"` | Persisted preference (`FIRST_LAST` / `LAST_FIRST`) exposed on `SettingsRepository` |
 | `dialpad_tones_enabled` | `SettingsRepository` (`DataStore`) | `Boolean` | No | `true` | Enables/disables audible `ToneGenerator` feedback in `DialpadSheet` |
@@ -726,7 +733,7 @@ All environment variables, build properties, version metadata keys, and runtime 
 - **Remote CI Workflows (`.github/workflows`):** None present in repository (`0` GitHub Actions workflows).
 - **Workspace Automation Rule (`AGENTS.md`):** Instructs the coding agent on every code/UI/resource/build edit in `/home/dastoor/Projects/MyPhone` to increment `VERSION_CODE` and bump `VERSION_NAME` in `version.properties`, sync `README.md`, execute `./scripts/publish-release.sh`, verify `git status --short` excludes secrets/APKs/`dist/`, commit and push to `origin/main`, push annotated tag `v<VERSION_NAME>`, run `gh release create v<VERSION_NAME> dist/MyPhone-v<VERSION_NAME>.apk --repo ddastoor/MyPhone`, and verify assets via `gh release view` (explicitly bypassed during `/update-spec` documentation syncs).
 
-### Automated Test Suite Inventory (74 Tests Total)
+### Automated Test Suite Inventory (87 Tests Total)
 Executed via `./gradlew testDebugUnitTest` (uses Robolectric `4.16.1` at `@Config(sdk = [34])`, `isIncludeAndroidResources = true`, `isReturnDefaultValues = true`, `maxHeapSize = "2048m"`):
 
 | Test Suite File | Test Runner / Viewport | Count | Verified Behaviors & Edge Cases |
@@ -740,10 +747,11 @@ Executed via `./gradlew testDebugUnitTest` (uses Robolectric `4.16.1` at `@Confi
 | `data/ContactsAndCallLogRepositoryTest.kt` | Robolectric SDK 34 | `2` | Local SQLite contact save/lookup/favorite/edit/delete & normalized `(415) 555-0101` lookup, local call logging merged with blocked call log entries |
 | `telecom/CallBlockingServiceIntegrationTest.kt` | Robolectric SDK 34 | `2` | `PhoneCallScreeningService.screenCallValues` rejecting matching `*`/`?` rules, allowing valid callers & emergency `911` even with `*` rule, updating `matchCount` and `CallLogRepository` |
 | `MainActivityDefaultDialerLaunchTest.kt` | Robolectric SDK 34 (`411x914`) | `3` | Launches `ROLE_DIALER` chooser when not default, suppresses role chooser when already default, `ACTION_DIAL` `tel:` URI opens formatted dialpad |
-| `ui/ComposeUiScreensTest.kt` | Robolectric SDK 34 (`411x914` Pixel) | `7` | `BlockedNumbersScreen` wildcard rules + live tester, end-to-end SAF `CreateDocument`/`OpenDocument` export/import + picker cancel + corrupt file snackbar using `LocalActivityResultRegistryOwner`, `MainPhoneScreen` tabs/version badge/banner, `DialpadSheet` digits & Call trigger, `InCallScreen` swipe bar rejecting taps/short drags/vertical rubs, left-to-right answer + right-to-left decline gestures, and quick SMS decline dialog |
-| `ui/NonPixelCompatibilityUiTest.kt` | Robolectric SDK 34 (`360x640` compact) | `7` | Compact 16:9 `DialpadSheet` & `MainPhoneScreen` rendering, Dual-SIM account picker + selection callback, IVR keypad layout & ordered DTMF emission, `;` post-dial `"Send IVR tones?"` confirmation dialog, 2-tap redial populating last outgoing number, swipe-to-answer on `360x640` |
+| `ui/ComposeUiScreensTest.kt` | Robolectric SDK 34 (`411x914` Pixel) | `13` | `BlockedNumbersScreen` wildcard rules + live tester, end-to-end SAF `CreateDocument`/`OpenDocument` export/import + picker cancel + corrupt file snackbar using `LocalActivityResultRegistryOwner`, `MainPhoneScreen` tabs/version badge/banner, `DialpadSheet` digits & Call trigger, `InCallScreen` swipe bar rejecting taps/short drags/vertical rubs, left-to-right answer + right-to-left decline gestures, quick SMS decline dialog, WCAG AA `>= 4.5:1` contrast tokens, pure white `#FFFFFF` surface & dark ink across incoming/outgoing/active/hold/IVR/ended states in dark theme, white-container light dialogs, and `InCallActivity` night-mode `Theme.Phone.InCall` + `forceDarkAllowed = false` + white window + light system bars |
+| `ui/InCallScreenPixelRenderTest.kt` | Robolectric SDK 34 (`411x914` Pixel, Native Graphics) | `4` | Native `Bitmap`/`Canvas` pixel rendering assertions verifying exact `#FFFFFF` pixels (never `#000000`, `#131314`, `#101926`, or `#0E1A2B`) and `isForceDarkAllowed == false` across incoming (`STATE_RINGING`/`STATE_SIMULATED_RINGING`), outgoing (`STATE_DIALING`/`STATE_CONNECTING`/`STATE_SELECT_PHONE_ACCOUNT` + Dual-SIM), active, IVR keypad, holding, ended, and `-night` `InCallActivity` window interiors |
+| `ui/NonPixelCompatibilityUiTest.kt` | Robolectric SDK 34 (`360x640` compact) | `10` | Compact 16:9 `DialpadSheet` & `MainPhoneScreen` rendering, Dual-SIM account picker + selection callback, IVR keypad layout & ordered DTMF emission, `;` post-dial `"Send IVR tones?"` confirmation dialog, 2-tap redial populating last outgoing number, swipe-to-answer on `360x640`, and compact `360x640` dark-theme pure white `#FFFFFF` background + `isForceDarkAllowed == false` + dark ink checks for outgoing, Dual-SIM, and incoming calls |
 
-All `74` unit and Robolectric tests (`21 + 6 + 2 + 3 + 13 + 8 + 2 + 2 + 3 + 7 + 7`) execute locally on JVM without requiring an Android emulator; `app/src/androidTest` does not exist (`0` instrumented tests).
+All `87` unit and Robolectric tests (`21 + 6 + 2 + 3 + 13 + 8 + 2 + 2 + 3 + 13 + 4 + 10`) execute locally on JVM without requiring an Android emulator; `app/src/androidTest` does not exist (`0` instrumented tests).
 
 ---
 
@@ -756,6 +764,7 @@ All `74` unit and Robolectric tests (`21 + 6 + 2 + 3 + 13 + 8 + 2 + 2 + 3 + 7 + 
   - `SettingsRepository` persists `name_display_format` (`KEY_NAME_FORMAT`), `show_caller_and_spam_id` (`KEY_CALLER_ID_SPAM`), and `default_country_iso_override` (`KEY_COUNTRY_ISO_OVERRIDE`), of which `name_display_format` has no UI setting row or formatter consumer yet, and `showCallerAndSpamId` has a UI toggle without gating `ContactsRepository` lookup in `CallManager`.
   - `CallNotificationManager.CHANNEL_MISSED` is created in `ensureChannels`, while missed-call notification posting is left to system Telecom/CallLog instead of custom notification posts.
 - **Hardcoded Operational Bounds & Environment Quirks:**
+  - **Multi-Layer Force-Dark Opt-Out & Pure-White Call Surface Pinning:** Because OEM Android 10+ devices running system dark mode apply GPU RenderThread Force-Dark auto-inversion to light themes, `Theme.Phone`, `Theme.Phone.InCall`, `InCallActivity.window.decorView`, and `InCallScreen`'s `LocalView.current` explicitly disable `forceDarkAllowed`, and `InCallActivity` intentionally bypasses `theme_mode` / `dynamic_color_enabled` preferences in favor of `ThemeMode.LIGHT` (`dynamicColor = false`) to preserve a pure `#FFFFFF` surface across all call states.
   - `BlockedNumbersRepository` caps blocked audit log queries at `500` rows (`LIMIT 500`), uses a `4,000 ms` (`wasRecentlyBlocked`) deduplication window, and caps JSON imports at `5 MB` (`MAX_IMPORT_BYTES = 5 * 1024 * 1024`).
   - `CallLogRepository` caps system call log reads at `300` rows, local call log queries at `200` rows, and deduplicates blocked call logs within `3,000 ms`.
   - `CallManager` spaces queued IVR DTMF tones at `150 ms` tone + `65 ms` pause (`2,000 ms` for `,`), and caps `"Frequent"` contacts at top `8` and T9 dialpad matches at top `6` (top `3` rendered above the dialpad).
