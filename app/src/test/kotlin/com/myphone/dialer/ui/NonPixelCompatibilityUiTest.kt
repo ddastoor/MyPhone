@@ -4,6 +4,14 @@ import android.telecom.Call
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.InspectableValue
+import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -14,15 +22,24 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.text.TextLayoutResult
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.ManagedCallUi
 import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallScreen
+import com.myphone.dialer.ui.theme.InCallBackgroundBottom
+import com.myphone.dialer.ui.theme.InCallBackgroundMiddle
+import com.myphone.dialer.ui.theme.InCallBackgroundTop
+import com.myphone.dialer.ui.theme.InCallOnBackground
+import com.myphone.dialer.ui.theme.InCallStatusAccent
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -311,5 +328,149 @@ class NonPixelCompatibilityUiTest {
             swipeRight()
         }
         assertEquals(1, answered)
+    }
+
+    @Test
+    fun `InCallScreen renders off-white background and clickable controls for outgoing call on compact 360x640 viewport`() {
+        var hangUpClicks = 0
+        var muteClicks = 0
+        val state = InCallUiState(
+            primaryCall = ManagedCallUi(
+                id = "compact-dialing",
+                number = "+18005550199",
+                displayName = "Alex",
+                state = Call.STATE_DIALING,
+                connectTimeMillis = 0L,
+                isHoldable = true,
+                isConference = false,
+                verificationStatus = 0,
+            )
+        )
+
+        withCompactInspector {
+            composeRule.setContent {
+                MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
+                    InCallScreen(
+                        state = state,
+                        quickResponses = emptyList(),
+                        onAnswer = {},
+                        onDecline = {},
+                        onHangUp = { hangUpClicks++ },
+                        onToggleMute = { muteClicks++ },
+                        onSelectAudioRoute = {},
+                        onToggleHold = {},
+                        onSwapCalls = {},
+                        onMergeCalls = {},
+                        onAddCall = {},
+                        onPlayDtmf = {},
+                    )
+                }
+            }
+
+            assertCompactRootHasOffWhiteBackground()
+            assertEquals(
+                InCallStatusAccent,
+                composeRule.onNodeWithTag("incall_status_label", useUnmergedTree = true).compactTextColor(),
+            )
+            assertEquals(
+                InCallOnBackground,
+                composeRule.onNodeWithTag("incall_caller_title", useUnmergedTree = true).compactTextColor(),
+            )
+
+            composeRule.onNodeWithTag("incall_action_mute").assertIsDisplayed().performClick()
+            composeRule.onNodeWithTag("incall_action_keypad").assertIsDisplayed()
+            composeRule.onNodeWithTag("incall_action_audio").assertIsDisplayed()
+            composeRule.onNodeWithTag("incall_action_add_call").assertIsDisplayed()
+            composeRule.onNodeWithTag("incall_action_hold").assertIsDisplayed()
+            composeRule.onNodeWithTag("incall_end_call_button").assertIsDisplayed().performClick()
+
+            assertEquals(1, muteClicks)
+            assertEquals(1, hangUpClicks)
+        }
+    }
+
+    @Test
+    fun `InCallScreen renders off-white background for Dual-SIM outgoing call on compact 360x640 viewport`() {
+        val state = InCallUiState(
+            primaryCall = ManagedCallUi(
+                id = "compact-sim",
+                number = "+18005550199",
+                displayName = null,
+                state = Call.STATE_SELECT_PHONE_ACCOUNT,
+                connectTimeMillis = 0L,
+                isHoldable = false,
+                isConference = false,
+                verificationStatus = 0,
+            ),
+            pendingSimAccounts = listOf(
+                SimAccountOption(index = 0, label = "SIM 1", description = "+14155550001"),
+                SimAccountOption(index = 1, label = "SIM 2", description = "+14155550002"),
+            ),
+        )
+
+        withCompactInspector {
+            composeRule.setContent {
+                MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
+                    InCallScreen(
+                        state = state,
+                        quickResponses = emptyList(),
+                        onAnswer = {},
+                        onDecline = {},
+                        onHangUp = {},
+                        onToggleMute = {},
+                        onSelectAudioRoute = {},
+                        onToggleHold = {},
+                        onSwapCalls = {},
+                        onMergeCalls = {},
+                        onAddCall = {},
+                        onPlayDtmf = {},
+                    )
+                }
+            }
+
+            assertCompactRootHasOffWhiteBackground()
+            composeRule.onNodeWithText("Choose SIM for this call").assertIsDisplayed()
+        }
+    }
+
+    private inline fun withCompactInspector(block: () -> Unit) {
+        val prev = isDebugInspectorInfoEnabled
+        isDebugInspectorInfoEnabled = true
+        try {
+            block()
+        } finally {
+            isDebugInspectorInfoEnabled = prev
+        }
+    }
+
+    private fun SemanticsNodeInteraction.compactTextColor(): Color {
+        val results = mutableListOf<TextLayoutResult>()
+        val action = fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult]
+        assertTrue(action.action?.invoke(results) == true && results.isNotEmpty())
+        return results.first().layoutInput.style.color
+    }
+
+    private fun assertCompactRootHasOffWhiteBackground() {
+        val root = composeRule.onNodeWithTag("incall_screen_root").assertIsDisplayed().fetchSemanticsNode()
+        val bgModifier = root.layoutInfo.getModifierInfo()
+            .mapNotNull { it.modifier as? InspectableValue }
+            .firstOrNull { it.nameFallback == "background" }
+        assertNotNull("Expected background modifier on incall_screen_root", bgModifier)
+
+        val props = bgModifier!!.inspectableElements.associate { it.name to it.value }
+        val brush = props["brush"] as? Brush
+        val color = props["color"] as? Color
+        assertTrue("Expected Brush or Color on incall_screen_root", brush != null || color != null)
+
+        if (brush is SolidColor) {
+            assertTrue(brush.value.luminance() >= 0.85f)
+        } else if (brush != null) {
+            assertEquals(
+                Brush.verticalGradient(listOf(InCallBackgroundTop, InCallBackgroundMiddle, InCallBackgroundBottom)),
+                brush,
+            )
+        } else if (color != null) {
+            assertTrue(color.luminance() >= 0.85f)
+        }
     }
 }

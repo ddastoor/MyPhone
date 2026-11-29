@@ -54,3 +54,22 @@ val AvatarPalette = listOf(
     Color(0xFFC2E7FF) to Color(0xFF001D35),
     Color(0xFFFFDAD6) to Color(0xFF410002),
 )
+
+// Google Phone off-white call screen surface & high-contrast foreground palette
+val InCallBackgroundTop = Color(0xFFF8FAFD)
+val InCallBackgroundMiddle = Color(0xFFF4F7FB)
+val InCallBackgroundBottom = Color(0xFFEEF2F8)
+val InCallOnBackground = GoogleOnSurfaceLight
+val InCallOnBackgroundSecondary = GoogleOnSurfaceVariantLight
+val InCallStatusAccent = GoogleBluePrimaryLight
+val InCallBannerContainer = Color(0xFFE4ECF7)
+val InCallButtonContainer = Color(0xFFE3E8F0)
+val InCallButtonActiveContainer = GoogleBluePrimaryLight
+val InCallButtonActiveContent = Color(0xFFFFFFFF)
+val InCallButtonDisabledContainer = Color(0xFFEAEFF6)
+val InCallButtonDisabledContent = Color(0x611F1F1F)
+val InCallKeypadKeyContainer = Color(0xFFE3E8F0)
+val InCallSwipeTrackContainer = Color(0xFFE1E7F0)
+val InCallSwipeAnswerTrackTint = Color(0xFFC4EED0)
+val InCallSwipeDeclineTrackTint = Color(0xFFFFDAD6)
+val InCallSwipePuckContainer = Color(0xFFFFFFFF)
