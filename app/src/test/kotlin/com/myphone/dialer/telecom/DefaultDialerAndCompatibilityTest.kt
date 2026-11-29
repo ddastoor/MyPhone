@@ -1,24 +1,35 @@
 package com.myphone.dialer.telecom
 
 import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.telecom.Call
 import android.telecom.TelecomManager
 import androidx.test.core.app.ApplicationProvider
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.domain.telecom.DialUriBuilder
+import com.myphone.dialer.ui.incall.InCallActivity
 import java.io.File
 import java.util.Properties
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -145,5 +156,114 @@ class DefaultDialerAndCompatibilityTest {
     fun `CallManager sanitizeDtmfSequence strips formatting and keeps IVR digits and pauses`() {
         assertEquals("1234#,9", CallManager.sanitizeDtmfSequence("Code: 12-34# , 9"))
         assertEquals("*0#", CallManager.sanitizeDtmfSequence(" * 0 # abc "))
+    }
+
+    @Test
+    fun `PhoneInCallService manifest delegates incoming call ringing to OS Telecom ringer`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val serviceInfo = context.packageManager.getServiceInfo(
+            ComponentName(context, PhoneInCallService::class.java),
+            PackageManager.GET_META_DATA,
+        )
+        val metaData = serviceInfo.metaData
+        assertNotNull(metaData)
+        assertTrue(metaData.getBoolean(TelecomManager.METADATA_IN_CALL_SERVICE_UI, false))
+        assertFalse(metaData.getBoolean(TelecomManager.METADATA_IN_CALL_SERVICE_RINGING, true))
+    }
+
+    @Test
+    fun `CallNotificationManager purges legacy noisy channel and uses silent channels for CallStyle`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val legacyChannel = NotificationChannel(
+            CallNotificationManager.LEGACY_CHANNEL_INCALL,
+            "Old Calls",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), null)
+        }
+        nm.createNotificationChannel(legacyChannel)
+        assertNotNull(nm.getNotificationChannel(CallNotificationManager.LEGACY_CHANNEL_INCALL))
+
+        CallNotificationManager.ensureChannels(context)
+
+        assertNull(nm.getNotificationChannel(CallNotificationManager.LEGACY_CHANNEL_INCALL))
+
+        val incomingChannel = nm.getNotificationChannel(CallNotificationManager.CHANNEL_INCOMING_CALL)
+        assertNotNull(incomingChannel)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, incomingChannel.importance)
+        assertNull(incomingChannel.sound)
+        assertFalse(incomingChannel.shouldVibrate())
+
+        val ongoingChannel = nm.getNotificationChannel(CallNotificationManager.CHANNEL_ONGOING_CALL)
+        assertNotNull(ongoingChannel)
+        assertNull(ongoingChannel.sound)
+        assertFalse(ongoingChannel.shouldVibrate())
+
+        val ringingNotif = CallNotificationManager.buildCallNotification(
+            context,
+            ManagedCallUi(
+                id = "ring-1",
+                number = "+14155550101",
+                displayName = "Alice",
+                state = Call.STATE_RINGING,
+                connectTimeMillis = 0L,
+                isHoldable = false,
+                isConference = false,
+                verificationStatus = 0,
+            ),
+        )
+        assertEquals(CallNotificationManager.CHANNEL_INCOMING_CALL, ringingNotif.channelId)
+        assertNotNull(ringingNotif.fullScreenIntent)
+        assertTrue((ringingNotif.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0)
+
+        val activeNotif = CallNotificationManager.buildCallNotification(
+            context,
+            ManagedCallUi(
+                id = "act-1",
+                number = "+14155550101",
+                displayName = "Alice",
+                state = Call.STATE_ACTIVE,
+                connectTimeMillis = 1000L,
+                isHoldable = true,
+                isConference = false,
+                verificationStatus = 0,
+            ),
+        )
+        assertEquals(CallNotificationManager.CHANNEL_ONGOING_CALL, activeNotif.channelId)
+        assertNull(activeNotif.fullScreenIntent)
+        assertTrue((activeNotif.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0)
+    }
+
+    @Test
+    fun `PhoneInCallService launches InCallActivity once per ringing call without spamming on details updates`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val service = Robolectric.buildService(PhoneInCallService::class.java).create().get()
+        try {
+            while (shadowOf(app).nextStartedActivity != null) {
+                // Drain any setup intents
+            }
+
+            val ringingCall = ManagedCallUi(
+                id = "c1",
+                number = "+14155550101",
+                displayName = "Alice",
+                state = Call.STATE_RINGING,
+                connectTimeMillis = 0L,
+                isHoldable = false,
+                isConference = false,
+                verificationStatus = 0,
+            )
+
+            service.onCallStateUpdated(ringingCall)
+            val firstStarted = shadowOf(app).nextStartedActivity
+            assertNotNull(firstStarted)
+            assertEquals(InCallActivity::class.java.name, firstStarted.component?.className)
+
+            service.onCallStateUpdated(ringingCall.copy(displayName = "Alice Smith"))
+            assertNull(shadowOf(app).nextStartedActivity)
+        } finally {
+            service.onAllCallsEnded()
+        }
     }
 }

@@ -3,11 +3,11 @@
 A clean, Material 3 Google Phone clone for private personal use (`com.myphone.dialer`), built with Jetpack Compose, Android Telecom (`InCallService` + `CallScreeningService`), and wildcard (`*` / `?`) call-blocking support.
 
 ## Download & Installable APK
-- **GitHub Releases:** [Latest Release (`MyPhone-v1.3.0.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
+- **GitHub Releases:** [Latest Release (`MyPhone-v1.3.1.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
 - **Local Release Build:** `dist/MyPhone-v<version>.apk` (and `MyPhone-installable.apk`), R8-shrunk, signed with APK Signature Schemes v1, v2, and v3, and 16 KB page-aligned.
 - **Version Sync (Single Source of Truth):**
   - [`version.properties`](./version.properties) defines `VERSION_NAME` and `VERSION_CODE`.
-  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.3.0`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.3.0.apk`) and GitHub Release tag (`v1.3.0`).
+  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.3.1`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.3.1.apk`) and GitHub Release tag (`v1.3.1`).
 - **Compatibility:**
   - Works on **all Android 10+ phones** (Pixel, Samsung One UI, OnePlus/Oppo/Realme OxygenOS/ColorOS, Xiaomi/Redmi/Poco HyperOS/MIUI, Vivo/iQOO FuntouchOS, Motorola, Sony, Nothing, etc.) as well as **future Android releases** (`minSdk = 29`, `targetSdk = 36`, universal `arm64-v8a`/`armeabi-v7a`/`x86`/`x86_64`).
   - Dual-SIM support (`STATE_SELECT_PHONE_ACCOUNT` SIM chooser dialog with "Set as default for calls").
@@ -17,16 +17,16 @@ A clean, Material 3 Google Phone clone for private personal use (`com.myphone.di
 ### Installing on Any Android Phone (Pixel or Non-Pixel)
 Via ADB:
 ```bash
-adb install -r dist/MyPhone-v1.3.0.apk
+adb install -r dist/MyPhone-v1.3.1.apk
 ```
-Or download `MyPhone-v1.3.0.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
+Or download `MyPhone-v1.3.1.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
 
 On first launch (or whenever it is not the default phone app), the app automatically checks `RoleManager.ROLE_DIALER` (with `ACTION_CHANGE_DEFAULT_DIALER` fallback for older/OEM skins) and pops up the Android **Default Phone App chooser**.
 
 > **Tip for Samsung, Xiaomi, OnePlus, Oppo, & Vivo devices:** In the app's **Settings → Device & background reliability**, tap **Background call screening** and set battery optimization to **Unrestricted** so OEM power savers do not put `CallScreeningService` to sleep.
 
 ## Features
-- **Default Phone App & Call Screening Integration:** Implements `InCallService` (`IN_CALL_SERVICE_UI` & `IN_CALL_SERVICE_RINGING`), `CallScreeningService`, `ACTION_DIAL` (`tel:` and empty), `ACTION_VIEW` (`tel:`, call log), and `NotificationCompat.CallStyle` (`phoneCall` foreground service).
+- **Default Phone App & Call Screening Integration:** Implements `InCallService` (`IN_CALL_SERVICE_UI` with native OS Telecom continuous ringing), `CallScreeningService`, `ACTION_DIAL` (`tel:` and empty), `ACTION_VIEW` (`tel:`, call log), and `NotificationCompat.CallStyle` (`phoneCall` foreground service).
 - **Wildcard Regular Expression Call Blocking (`*` and `?`):**
   - `*` matches **zero or more digits** (e.g., `+1800*`, `*9999`, `+1800*99`)
   - `?` matches **exactly one digit** (e.g., `555????`, `+9198????????`, `????`)
@@ -49,7 +49,7 @@ On first launch (or whenever it is not the default phone app), the app automatic
 
 ## Building, Testing, & Releasing
 ```bash
-# Run all 71 unit, integration, and Robolectric Compose UI gesture & file-picker tests
+# Run all 74 unit, integration, and Robolectric Compose UI gesture & file-picker tests
 ./gradlew testDebugUnitTest
 
 # Build and verify aligned/signed APK matching version.properties

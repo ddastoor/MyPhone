@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Phone</string>
     <string name="incall_channel_name">Incoming &amp; Ongoing Calls</string>
+    <string name="incoming_call_channel_name">Incoming Calls</string>
+    <string name="ongoing_call_channel_name">Ongoing Calls</string>
     <string name="missed_channel_name">Missed Calls</string>
     <string name="blocked_channel_name">Blocked Calls</string>
 </resources>

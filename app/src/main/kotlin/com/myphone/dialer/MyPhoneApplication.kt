@@ -7,6 +7,7 @@ import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.SettingsRepository
 import com.myphone.dialer.data.VoicemailRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.telecom.CallNotificationManager
 
 class AppContainer(application: Application) {
     val databaseHelper = AppDatabaseHelper(application)
@@ -40,5 +41,6 @@ class MyPhoneApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        CallNotificationManager.ensureChannels(this)
     }
 }

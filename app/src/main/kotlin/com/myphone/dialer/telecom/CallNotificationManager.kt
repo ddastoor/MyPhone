@@ -6,8 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.telecom.Call
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
@@ -16,7 +14,9 @@ import com.myphone.dialer.ui.incall.InCallActivity
 
 object CallNotificationManager {
 
-    const val CHANNEL_INCALL = "myphone_incall_channel"
+    const val LEGACY_CHANNEL_INCALL = "myphone_incall_channel"
+    const val CHANNEL_INCOMING_CALL = "myphone_incoming_call_channel"
+    const val CHANNEL_ONGOING_CALL = "myphone_ongoing_call_channel"
     const val CHANNEL_MISSED = "myphone_missed_channel"
     const val CALL_NOTIFICATION_ID = 1001
 
@@ -26,25 +26,36 @@ object CallNotificationManager {
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL_INCALL) == null) {
-            val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            val channel = NotificationChannel(
-                CHANNEL_INCALL,
-                context.getString(R.string.incall_channel_name),
+
+        // Remove legacy sound-enabled channel so notification audio never competes with Telecom's Ringer
+        runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_INCALL) }
+
+        if (nm.getNotificationChannel(CHANNEL_INCOMING_CALL) == null) {
+            val incomingChannel = NotificationChannel(
+                CHANNEL_INCOMING_CALL,
+                context.getString(R.string.incoming_call_channel_name),
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "Active and incoming phone call alerts"
-                setSound(
-                    ringtoneUri,
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
-                enableVibration(true)
+                description = "Heads-up and full-screen alerts for incoming calls (ringtone handled by system phone service)"
+                setSound(null, null)
+                enableVibration(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
-            nm.createNotificationChannel(channel)
+            nm.createNotificationChannel(incomingChannel)
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_ONGOING_CALL) == null) {
+            val ongoingChannel = NotificationChannel(
+                CHANNEL_ONGOING_CALL,
+                context.getString(R.string.ongoing_call_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Ongoing and dialing phone call status"
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(ongoingChannel)
         }
 
         if (nm.getNotificationChannel(CHANNEL_MISSED) == null) {
@@ -95,7 +106,8 @@ object CallNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val isIncoming = call.state == Call.STATE_RINGING || call.state == Call.STATE_SIMULATED_RINGING
+        val isIncoming = call.state == Call.STATE_RINGING
+        val channelId = if (isIncoming) CHANNEL_INCOMING_CALL else CHANNEL_ONGOING_CALL
         val style = if (isIncoming) {
             NotificationCompat.CallStyle.forIncomingCall(
                 callerPerson,
@@ -109,7 +121,7 @@ object CallNotificationManager {
             )
         }
 
-        return NotificationCompat.Builder(context, CHANNEL_INCALL)
+        return NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_phone_notification)
             .setContentTitle(callerName)
             .setContentText(
@@ -121,10 +133,15 @@ object CallNotificationManager {
                 }
             )
             .setContentIntent(contentPendingIntent)
-            .setFullScreenIntent(contentPendingIntent, isIncoming)
+            .apply {
+                if (isIncoming) {
+                    setFullScreenIntent(contentPendingIntent, true)
+                }
+            }
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setPriority(if (isIncoming) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_DEFAULT)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .addPerson(callerPerson)
             .setStyle(style)
             .build()

@@ -2,8 +2,6 @@ package com.myphone.dialer.telecom
 
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.Ringtone
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.PowerManager
 import android.telecom.Call
@@ -24,8 +22,8 @@ import com.myphone.dialer.ui.incall.InCallActivity
  */
 class PhoneInCallService : InCallService() {
 
-    private var activeRingtone: Ringtone? = null
     private var proximityWakeLock: PowerManager.WakeLock? = null
+    private var lastAutoLaunchedKey: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -33,8 +31,8 @@ class PhoneInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        lastAutoLaunchedKey = null
         releaseProximityWakeLock()
-        stopRingtone()
         CallManager.detachService(this)
         super.onDestroy()
     }
@@ -86,11 +84,6 @@ class PhoneInCallService : InCallService() {
 
     override fun onSilenceRinger() {
         super.onSilenceRinger()
-        silenceIncomingRinger()
-    }
-
-    fun silenceIncomingRinger() {
-        stopRingtone()
     }
 
     fun updateProximityWakeLock() {
@@ -137,14 +130,6 @@ class PhoneInCallService : InCallService() {
     }
 
     fun onCallStateUpdated(primaryCall: ManagedCallUi) {
-        val isRinging = primaryCall.state == Call.STATE_RINGING ||
-            primaryCall.state == Call.STATE_SIMULATED_RINGING
-        if (isRinging) {
-            startRingtone()
-        } else {
-            stopRingtone()
-        }
-
         val notification = CallNotificationManager.buildCallNotification(this, primaryCall)
         val startedForeground = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -168,13 +153,24 @@ class PhoneInCallService : InCallService() {
             }
         }
 
-        launchInCallUi()
+        val shouldAutoLaunch = primaryCall.state == Call.STATE_RINGING ||
+            primaryCall.state == Call.STATE_SELECT_PHONE_ACCOUNT ||
+            primaryCall.state == Call.STATE_DIALING ||
+            primaryCall.state == Call.STATE_CONNECTING
+        if (shouldAutoLaunch) {
+            val phase = if (primaryCall.state == Call.STATE_RINGING) "ringing" else "dialing"
+            val key = "${primaryCall.id}:$phase"
+            if (key != lastAutoLaunchedKey) {
+                lastAutoLaunchedKey = key
+                launchInCallUi()
+            }
+        }
         updateProximityWakeLock()
     }
 
     fun onAllCallsEnded() {
+        lastAutoLaunchedKey = null
         releaseProximityWakeLock()
-        stopRingtone()
         runCatching {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         }
@@ -209,22 +205,5 @@ class PhoneInCallService : InCallService() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         runCatching { startActivity(intent) }
-    }
-
-    private fun startRingtone() {
-        if (activeRingtone?.isPlaying == true) return
-        runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            val ringtone = RingtoneManager.getRingtone(this, uri)
-            ringtone?.play()
-            activeRingtone = ringtone
-        }
-    }
-
-    private fun stopRingtone() {
-        runCatching {
-            activeRingtone?.stop()
-        }
-        activeRingtone = null
     }
 }
