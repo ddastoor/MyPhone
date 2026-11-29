@@ -1,6 +1,8 @@
 package com.myphone.dialer.ui
 
+import android.os.Build
 import android.telecom.Call
+import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.InspectableValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -31,13 +34,11 @@ import com.myphone.dialer.telecom.ManagedCallUi
 import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallScreen
-import com.myphone.dialer.ui.theme.InCallBackgroundBottom
-import com.myphone.dialer.ui.theme.InCallBackgroundMiddle
-import com.myphone.dialer.ui.theme.InCallBackgroundTop
 import com.myphone.dialer.ui.theme.InCallOnBackground
 import com.myphone.dialer.ui.theme.InCallStatusAccent
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -331,9 +332,10 @@ class NonPixelCompatibilityUiTest {
     }
 
     @Test
-    fun `InCallScreen renders off-white background and clickable controls for outgoing call on compact 360x640 viewport`() {
+    fun `InCallScreen renders pure white background and clickable controls for outgoing call on compact 360x640 viewport`() {
         var hangUpClicks = 0
         var muteClicks = 0
+        var hostView: View? = null
         val state = InCallUiState(
             primaryCall = ManagedCallUi(
                 id = "compact-dialing",
@@ -349,6 +351,7 @@ class NonPixelCompatibilityUiTest {
 
         withCompactInspector {
             composeRule.setContent {
+                hostView = LocalView.current
                 MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
                     InCallScreen(
                         state = state,
@@ -367,7 +370,10 @@ class NonPixelCompatibilityUiTest {
                 }
             }
 
-            assertCompactRootHasOffWhiteBackground()
+            assertCompactRootHasPureWhiteBackground()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertFalse("LocalView.current.isForceDarkAllowed must be false", hostView!!.isForceDarkAllowed)
+            }
             assertEquals(
                 InCallStatusAccent,
                 composeRule.onNodeWithTag("incall_status_label", useUnmergedTree = true).compactTextColor(),
@@ -390,7 +396,8 @@ class NonPixelCompatibilityUiTest {
     }
 
     @Test
-    fun `InCallScreen renders off-white background for Dual-SIM outgoing call on compact 360x640 viewport`() {
+    fun `InCallScreen renders pure white background for Dual-SIM outgoing call on compact 360x640 viewport`() {
+        var hostView: View? = null
         val state = InCallUiState(
             primaryCall = ManagedCallUi(
                 id = "compact-sim",
@@ -410,6 +417,7 @@ class NonPixelCompatibilityUiTest {
 
         withCompactInspector {
             composeRule.setContent {
+                hostView = LocalView.current
                 MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
                     InCallScreen(
                         state = state,
@@ -428,8 +436,75 @@ class NonPixelCompatibilityUiTest {
                 }
             }
 
-            assertCompactRootHasOffWhiteBackground()
+            assertCompactRootHasPureWhiteBackground()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertFalse("LocalView.current.isForceDarkAllowed must be false", hostView!!.isForceDarkAllowed)
+            }
             composeRule.onNodeWithText("Choose SIM for this call").assertIsDisplayed()
+            assertEquals(
+                InCallOnBackground,
+                composeRule.onNodeWithText("Choose SIM for this call", useUnmergedTree = true).compactTextColor(),
+            )
+        }
+    }
+
+    @Test
+    fun `InCallScreen renders pure white background and swipe bar for incoming call on compact 360x640 viewport in dark theme`() {
+        var answered = 0
+        var hostView: View? = null
+        var incomingState by mutableStateOf(Call.STATE_RINGING)
+
+        withCompactInspector {
+            composeRule.setContent {
+                hostView = LocalView.current
+                MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
+                    InCallScreen(
+                        state = InCallUiState(
+                            primaryCall = ManagedCallUi(
+                                id = "compact-incoming-$incomingState",
+                                number = "+18005550199",
+                                displayName = "Dinshaw",
+                                state = incomingState,
+                                connectTimeMillis = 0L,
+                                isHoldable = false,
+                                isConference = false,
+                                verificationStatus = 0,
+                            )
+                        ),
+                        quickResponses = listOf("Can't talk now."),
+                        onAnswer = { answered++ },
+                        onDecline = {},
+                        onHangUp = {},
+                        onToggleMute = {},
+                        onSelectAudioRoute = {},
+                        onToggleHold = {},
+                        onSwapCalls = {},
+                        onMergeCalls = {},
+                        onAddCall = {},
+                        onPlayDtmf = {},
+                    )
+                }
+            }
+
+            listOf(Call.STATE_RINGING, Call.STATE_SIMULATED_RINGING).forEachIndexed { idx, callState ->
+                incomingState = callState
+                composeRule.waitForIdle()
+
+                assertCompactRootHasPureWhiteBackground()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    assertFalse("LocalView.current.isForceDarkAllowed must be false", hostView!!.isForceDarkAllowed)
+                }
+                assertEquals(
+                    InCallStatusAccent,
+                    composeRule.onNodeWithTag("incall_status_label", useUnmergedTree = true).compactTextColor(),
+                )
+                assertEquals(
+                    InCallOnBackground,
+                    composeRule.onNodeWithTag("incall_caller_title", useUnmergedTree = true).compactTextColor(),
+                )
+                composeRule.onNodeWithTag("incoming_call_swipe_bar").performTouchInput { swipeRight() }
+                assertEquals(idx + 1, answered)
+            }
         }
     }
 
@@ -450,7 +525,7 @@ class NonPixelCompatibilityUiTest {
         return results.first().layoutInput.style.color
     }
 
-    private fun assertCompactRootHasOffWhiteBackground() {
+    private fun assertCompactRootHasPureWhiteBackground() {
         val root = composeRule.onNodeWithTag("incall_screen_root").assertIsDisplayed().fetchSemanticsNode()
         val bgModifier = root.layoutInfo.getModifierInfo()
             .mapNotNull { it.modifier as? InspectableValue }
@@ -462,15 +537,16 @@ class NonPixelCompatibilityUiTest {
         val color = props["color"] as? Color
         assertTrue("Expected Brush or Color on incall_screen_root", brush != null || color != null)
 
-        if (brush is SolidColor) {
-            assertTrue(brush.value.luminance() >= 0.85f)
-        } else if (brush != null) {
-            assertEquals(
-                Brush.verticalGradient(listOf(InCallBackgroundTop, InCallBackgroundMiddle, InCallBackgroundBottom)),
-                brush,
-            )
-        } else if (color != null) {
-            assertTrue(color.luminance() >= 0.85f)
+        val resolved = when {
+            brush is SolidColor -> brush.value
+            brush != null -> throw AssertionError("Expected solid pure white background on incall_screen_root, found $brush")
+            else -> color!!
         }
+        assertTrue("Expected luminance >= 0.98f, was ${resolved.luminance()}", resolved.luminance() >= 0.98f)
+        assertTrue(
+            "Expected pure white RGB >= 0.99f, was $resolved",
+            resolved.red >= 0.99f && resolved.green >= 0.99f && resolved.blue >= 0.99f,
+        )
+        assertEquals(Color.White, resolved)
     }
 }

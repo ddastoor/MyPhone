@@ -2,6 +2,8 @@ package com.myphone.dialer.ui.incall
 
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.telecom.Call
 import android.telecom.TelecomManager
@@ -15,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 
@@ -32,6 +35,10 @@ class InCallActivity : ComponentActivity() {
             ),
         )
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.decorView.isForceDarkAllowed = false
+        }
+        window.setBackgroundDrawable(ColorDrawable(AndroidColor.WHITE))
 
         val app = application as MyPhoneApplication
 
@@ -46,8 +53,8 @@ class InCallActivity : ComponentActivity() {
             }
 
             MyPhoneTheme(
-                themeMode = settings.themeMode,
-                dynamicColor = settings.dynamicColorEnabled,
+                themeMode = ThemeMode.LIGHT,
+                dynamicColor = false,
             ) {
                 InCallScreen(
                     state = callState,

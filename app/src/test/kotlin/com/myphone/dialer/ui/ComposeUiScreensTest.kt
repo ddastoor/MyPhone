@@ -1,10 +1,16 @@
 package com.myphone.dialer.ui
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.os.Build
+import android.os.Looper
 import android.telecom.Call
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -20,13 +26,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.platform.InspectableValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -43,8 +54,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.view.WindowCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.core.app.ApplicationProvider
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.R
 import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedNumbersRepository
@@ -57,6 +70,7 @@ import com.myphone.dialer.domain.blocking.IncomingCallContext
 import com.myphone.dialer.domain.blocking.PatternValidationResult
 import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
 import com.myphone.dialer.telecom.AudioRouteOption
+import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.ManagedCallUi
 import com.myphone.dialer.telecom.SimAccountOption
@@ -65,7 +79,10 @@ import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallActivity
 import com.myphone.dialer.ui.incall.InCallScreen
 import com.myphone.dialer.ui.theme.CallEndRed
+import com.myphone.dialer.ui.theme.GoogleBlueOnPrimaryContainerLight
+import com.myphone.dialer.ui.theme.GoogleBluePrimaryContainerLight
 import com.myphone.dialer.ui.theme.GoogleOnSurfaceDark
+import com.myphone.dialer.ui.theme.GoogleSurfaceContainerLowLight
 import com.myphone.dialer.ui.theme.GoogleSurfaceDark
 import com.myphone.dialer.ui.theme.InCallBackgroundBottom
 import com.myphone.dialer.ui.theme.InCallBackgroundMiddle
@@ -83,7 +100,12 @@ import com.myphone.dialer.ui.theme.InCallSwipeDeclineTrackTint
 import com.myphone.dialer.ui.theme.InCallSwipePuckContainer
 import com.myphone.dialer.ui.theme.InCallSwipeTrackContainer
 import com.myphone.dialer.ui.theme.MyPhoneTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -93,6 +115,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.math.max
@@ -487,14 +511,15 @@ class ComposeUiScreensTest {
     }
 
     @Test
-    fun `InCallScreen off-white color tokens have high luminance and WCAG AA contrast`() {
-        val offWhiteSurfaces = listOf(
+    fun `InCallScreen pure white color tokens have max luminance and WCAG AA contrast`() {
+        val pureWhiteSurfaces = listOf(
             "InCallBackgroundTop" to InCallBackgroundTop,
             "InCallBackgroundMiddle" to InCallBackgroundMiddle,
             "InCallBackgroundBottom" to InCallBackgroundBottom,
+            "InCallSwipePuckContainer" to InCallSwipePuckContainer,
         )
-        offWhiteSurfaces.forEach { (name, surface) ->
-            assertOffWhiteSurface(surface, name)
+        pureWhiteSurfaces.forEach { (name, surface) ->
+            assertPureWhiteSurface(surface, name)
             assertTrue(
                 "InCallOnBackground vs $name contrast must be >= 4.5:1",
                 contrastRatio(InCallOnBackground, surface) >= 4.5f,
@@ -547,14 +572,16 @@ class ComposeUiScreensTest {
     }
 
     @Test
-    fun `InCallScreen renders off-white background and legible dark ink for incoming calls even in dark theme`() {
+    fun `InCallScreen renders pure white background and legible dark ink for incoming calls even in dark theme`() {
         var answered = 0
         var declinedMsg: String? = null
         var declinedPlain = 0
         var activeCallState by mutableStateOf(Call.STATE_RINGING)
+        var hostView: View? = null
 
         withDebugInspectorInfo {
             composeRule.setContent {
+                hostView = LocalView.current
                 MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
                     InCallScreen(
                         state = inCallState(state = activeCallState, displayName = "Mom", number = "+14155550101"),
@@ -579,7 +606,10 @@ class ComposeUiScreensTest {
                 activeCallState = callState
                 composeRule.waitForIdle()
 
-                assertInCallRootUsesOffWhiteBackground()
+                assertInCallRootUsesPureWhiteBackground()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    assertFalse("LocalView.current.isForceDarkAllowed must be false", hostView!!.isForceDarkAllowed)
+                }
 
                 val statusColor = composeRule.onNodeWithTag("incall_status_label", useUnmergedTree = true).resolvedTextColor()
                 val titleColor = composeRule.onNodeWithTag("incall_caller_title", useUnmergedTree = true).resolvedTextColor()
@@ -617,12 +647,14 @@ class ComposeUiScreensTest {
     }
 
     @Test
-    fun `InCallScreen renders off-white background and working controls for outgoing calls in light and dark themes`() {
+    fun `InCallScreen renders pure white background and working controls for outgoing calls in light and dark themes`() {
         val scenarios = listOf(
             Call.STATE_DIALING to ThemeMode.LIGHT,
             Call.STATE_DIALING to ThemeMode.DARK,
             Call.STATE_CONNECTING to ThemeMode.LIGHT,
             Call.STATE_CONNECTING to ThemeMode.DARK,
+            Call.STATE_SELECT_PHONE_ACCOUNT to ThemeMode.LIGHT,
+            Call.STATE_SELECT_PHONE_ACCOUNT to ThemeMode.DARK,
         )
 
         var activeCallState by mutableStateOf(Call.STATE_DIALING)
@@ -633,9 +665,11 @@ class ComposeUiScreensTest {
         var holdCount = 0
         var hangUpCount = 0
         val dtmfDigits = mutableListOf<Char>()
+        var hostView: View? = null
 
         withDebugInspectorInfo {
             composeRule.setContent {
+                hostView = LocalView.current
                 MyPhoneTheme(themeMode = activeThemeMode, dynamicColor = false) {
                     InCallScreen(
                         state = inCallState(
@@ -665,7 +699,10 @@ class ComposeUiScreensTest {
                 selectedRoute = null
                 composeRule.waitForIdle()
 
-                assertInCallRootUsesOffWhiteBackground()
+                assertInCallRootUsesPureWhiteBackground()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    assertFalse("LocalView.current.isForceDarkAllowed must be false", hostView!!.isForceDarkAllowed)
+                }
 
                 assertEquals(
                     InCallStatusAccent,
@@ -714,10 +751,11 @@ class ComposeUiScreensTest {
     }
 
     @Test
-    fun `InCallScreen renders off-white background across active, hold, held-banner, IVR keypad, and ended states`() {
+    fun `InCallScreen renders pure white background across active, hold, held-banner, IVR keypad, and ended states`() {
         var swapCount = 0
         var mergeCount = 0
         var holdCount = 0
+        var hostView: View? = null
 
         val heldSecondary = ManagedCallUi(
             id = "sec1",
@@ -746,6 +784,7 @@ class ComposeUiScreensTest {
 
         withDebugInspectorInfo {
             composeRule.setContent {
+                hostView = LocalView.current
                 MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
                     InCallScreen(
                         state = currentState,
@@ -765,7 +804,10 @@ class ComposeUiScreensTest {
             }
 
             // 1. Active call with held secondary banner & Swap button
-            assertInCallRootUsesOffWhiteBackground()
+            assertInCallRootUsesPureWhiteBackground()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertFalse("LocalView.current.isForceDarkAllowed must be false", hostView!!.isForceDarkAllowed)
+            }
             composeRule.onNodeWithTag("incall_held_banner").assertIsDisplayed()
             assertEquals(
                 InCallOnBackground,
@@ -787,7 +829,7 @@ class ComposeUiScreensTest {
             // Open IVR keypad on active call
             composeRule.onNodeWithTag("incall_action_keypad").performClick()
             composeRule.onNodeWithTag("incall_ivr_keypad").assertIsDisplayed()
-            assertInCallRootUsesOffWhiteBackground()
+            assertInCallRootUsesPureWhiteBackground()
             assertEquals(
                 InCallOnBackground,
                 composeRule.onNodeWithText("1", useUnmergedTree = true).resolvedTextColor(),
@@ -805,7 +847,7 @@ class ComposeUiScreensTest {
             // 2. Conference mergeable active state
             currentState = currentState.copy(canMergeConference = true)
             composeRule.waitForIdle()
-            assertInCallRootUsesOffWhiteBackground()
+            assertInCallRootUsesPureWhiteBackground()
             composeRule.onNodeWithTag("incall_action_merge").performClick()
             assertEquals(1, mergeCount)
 
@@ -817,7 +859,7 @@ class ComposeUiScreensTest {
                 isHoldable = true,
             )
             composeRule.waitForIdle()
-            assertInCallRootUsesOffWhiteBackground()
+            assertInCallRootUsesPureWhiteBackground()
             assertEquals(
                 InCallStatusAccent,
                 composeRule.onNodeWithTag("incall_status_label", useUnmergedTree = true).resolvedTextColor(),
@@ -832,7 +874,7 @@ class ComposeUiScreensTest {
             // 4. Ended state (primaryCall == null)
             currentState = InCallUiState(primaryCall = null)
             composeRule.waitForIdle()
-            assertInCallRootUsesOffWhiteBackground()
+            assertInCallRootUsesPureWhiteBackground()
             composeRule.onNodeWithTag("incall_ended_container").assertIsDisplayed()
             assertEquals(
                 InCallOnBackground,
@@ -842,18 +884,232 @@ class ComposeUiScreensTest {
     }
 
     @Test
+    fun `InCallScreen dialogs preserve pure white container and light option surfaces even in dark theme`() {
+        var currentState by mutableStateOf(
+            inCallState(
+                state = Call.STATE_RINGING,
+                displayName = "Mom",
+                number = "+14155550101",
+            )
+        )
+
+        withDebugInspectorInfo {
+            composeRule.setContent {
+                MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
+                    InCallScreen(
+                        state = currentState,
+                        quickResponses = listOf("I'll call you right back."),
+                        onAnswer = {},
+                        onDecline = {},
+                        onHangUp = {},
+                        onToggleMute = {},
+                        onSelectAudioRoute = {},
+                        onToggleHold = {},
+                        onSwapCalls = {},
+                        onMergeCalls = {},
+                        onAddCall = {},
+                        onPlayDtmf = {},
+                        onContinuePostDial = {
+                            currentState = currentState.copy(pendingPostDialWait = null)
+                        },
+                        onCancelSimSelection = {
+                            currentState = currentState.copy(pendingSimAccounts = emptyList())
+                        },
+                    )
+                }
+            }
+
+            // 1. Quick Replies AlertDialog
+            composeRule.onNodeWithTag("incall_quick_reply_button").performClick()
+            composeRule.onNodeWithText("Decline with message").assertIsDisplayed()
+            assertLightDialogContainerAndInk(
+                titleText = "Decline with message",
+                bodyOrItemText = "I'll call you right back.",
+                expectedItemContainer = GoogleSurfaceContainerLowLight,
+                expectedItemTextColor = InCallOnBackground,
+                buttonTexts = listOf("Cancel"),
+            )
+            composeRule.onNodeWithText("Cancel").performClick()
+
+            // 2. Audio Routes AlertDialog (when > 2 routes)
+            currentState = inCallState(
+                state = Call.STATE_ACTIVE,
+                displayName = "Bank Support",
+                number = "+18005550199",
+                audioRoute = AudioRouteOption.BLUETOOTH,
+            ).copy(
+                availableRoutes = listOf(
+                    AudioRouteOption.EARPIECE,
+                    AudioRouteOption.SPEAKER,
+                    AudioRouteOption.BLUETOOTH,
+                ),
+            )
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("incall_action_audio").performClick()
+            composeRule.onNodeWithText("Select audio output").assertIsDisplayed()
+            assertLightDialogContainerAndInk(
+                titleText = "Select audio output",
+                bodyOrItemText = "Bluetooth",
+                expectedItemContainer = GoogleBluePrimaryContainerLight,
+                expectedItemTextColor = GoogleBlueOnPrimaryContainerLight,
+                buttonTexts = listOf("Close"),
+            )
+            assertLightDialogContainerAndInk(
+                titleText = "Select audio output",
+                bodyOrItemText = "Speaker",
+                expectedItemContainer = GoogleSurfaceContainerLowLight,
+                expectedItemTextColor = InCallOnBackground,
+                buttonTexts = listOf("Close"),
+            )
+            composeRule.onNodeWithText("Close").performClick()
+
+            // 3. Post-Dial IVR Wait AlertDialog
+            currentState = currentState.copy(pendingPostDialWait = "1234#")
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Send IVR tones?").assertIsDisplayed()
+            assertLightDialogContainerAndInk(
+                titleText = "Send IVR tones?",
+                bodyOrItemText = "Send extension \"1234#\" to the call now?",
+                expectedItemContainer = null,
+                expectedItemTextColor = InCallOnBackground,
+                buttonTexts = listOf("Send", "Skip"),
+            )
+            composeRule.onNodeWithText("Skip").performClick()
+
+            // 4. Dual-SIM Chooser AlertDialog
+            currentState = inCallState(
+                state = Call.STATE_SELECT_PHONE_ACCOUNT,
+                displayName = null,
+                number = "+18005550199",
+                pendingSimAccounts = listOf(
+                    SimAccountOption(index = 0, label = "SIM 1 - Carrier A", description = "+14155550001"),
+                    SimAccountOption(index = 1, label = "SIM 2 - Carrier B", description = "+14155550002"),
+                ),
+            )
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Choose SIM for this call").assertIsDisplayed()
+            assertLightDialogContainerAndInk(
+                titleText = "Choose SIM for this call",
+                bodyOrItemText = "SIM 1 - Carrier A",
+                expectedItemContainer = GoogleSurfaceContainerLowLight,
+                expectedItemTextColor = InCallOnBackground,
+                buttonTexts = listOf("Cancel"),
+            )
+            assertEquals(
+                InCallOnBackgroundSecondary,
+                composeRule.onNodeWithText("+14155550001", useUnmergedTree = true).resolvedTextColor(),
+            )
+            assertEquals(
+                InCallOnBackground,
+                composeRule.onNodeWithText("Set as default for calls", useUnmergedTree = true).resolvedTextColor(),
+            )
+        }
+    }
+
+    @Test
     @Config(sdk = [34], qualifiers = "w411dp-h914dp-night-xxhdpi")
-    fun `InCallActivity configures light system bars for off-white call screen even in night mode`() {
-        val controller = Robolectric.buildActivity(InCallActivity::class.java).create()
+    fun `InCallActivity enforces Theme_Phone_InCall, force-dark opt-out, white window, and light bars in night mode and dark settings`() {
+        val app = ApplicationProvider.getApplicationContext<MyPhoneApplication>()
+        runBlocking {
+            withTimeout(5_000L) {
+                app.container.settingsRepository.setThemeMode(ThemeMode.DARK)
+                app.container.settingsRepository.setDynamicColorEnabled(true)
+                app.container.settingsRepository.settingsFlow.first {
+                    it.themeMode == ThemeMode.DARK && it.dynamicColorEnabled
+                }
+            }
+        }
+
+        val uiStateField = CallManager::class.java.getDeclaredField("_uiState").apply {
+            isAccessible = true
+        }
+        @Suppress("UNCHECKED_CAST")
+        val mutableCallUiState = uiStateField.get(CallManager) as MutableStateFlow<InCallUiState>
+        val previousUiState = mutableCallUiState.value
+
+        var controller: ActivityController<InCallActivity>? = null
         try {
+            mutableCallUiState.value = inCallState(
+                state = Call.STATE_RINGING,
+                displayName = "Dinshaw - Work Phone",
+                number = "+919154808524",
+            )
+            controller = Robolectric.buildActivity(InCallActivity::class.java).setup()
+            shadowOf(Looper.getMainLooper()).idle()
+
             val activity = controller.get()
+            assertFalse("InCallActivity must remain active while call is active/ringing", activity.isFinishing)
+
+            val activityInfo = activity.packageManager.getActivityInfo(
+                ComponentName(activity, InCallActivity::class.java),
+                0,
+            )
+            assertEquals(R.style.Theme_Phone_InCall, activityInfo.theme)
+
+            val forceDarkAttr = activity.theme.obtainStyledAttributes(intArrayOf(android.R.attr.forceDarkAllowed))
+            try {
+                assertTrue("Theme.Phone.InCall must declare android:forceDarkAllowed", forceDarkAttr.hasValue(0))
+                assertFalse(
+                    "Resolved Theme.Phone.InCall must set android:forceDarkAllowed = false",
+                    forceDarkAttr.getBoolean(0, true),
+                )
+            } finally {
+                forceDarkAttr.recycle()
+            }
+
+            val windowBgAttr = activity.theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground))
+            try {
+                assertTrue("Theme.Phone.InCall must declare android:windowBackground", windowBgAttr.hasValue(0))
+                val themeWindowBg = windowBgAttr.getDrawable(0)
+                assertTrue(
+                    "Theme.Phone.InCall windowBackground must be white ColorDrawable, was $themeWindowBg",
+                    themeWindowBg is ColorDrawable && themeWindowBg.color == AndroidColor.WHITE,
+                )
+            } finally {
+                windowBgAttr.recycle()
+            }
+
+            val baseTheme = activity.resources.newTheme().apply {
+                applyStyle(R.style.Theme_Phone, true)
+            }
+            val baseForceDarkAttr = baseTheme.obtainStyledAttributes(intArrayOf(android.R.attr.forceDarkAllowed))
+            try {
+                assertTrue("Base Theme.Phone must declare android:forceDarkAllowed", baseForceDarkAttr.hasValue(0))
+                assertFalse(
+                    "Base Theme.Phone must set android:forceDarkAllowed = false",
+                    baseForceDarkAttr.getBoolean(0, true),
+                )
+            } finally {
+                baseForceDarkAttr.recycle()
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertFalse(
+                    "window.decorView.isForceDarkAllowed must be false",
+                    activity.window.decorView.isForceDarkAllowed,
+                )
+            }
+
+            val decorBg = activity.window.decorView.background
+            assertTrue("InCallActivity decorView background must be a ColorDrawable", decorBg is ColorDrawable)
+            assertEquals(AndroidColor.WHITE, (decorBg as ColorDrawable).color)
+
+            val composeHost = findViewByClassNameContains(activity.window.decorView, "AndroidComposeView")
+            assertNotNull("InCallActivity must host an AndroidComposeView", composeHost)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertFalse(
+                    "InCallActivity AndroidComposeView must have isForceDarkAllowed == false",
+                    composeHost!!.isForceDarkAllowed,
+                )
+            }
+
             val insetsController = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
             assertTrue(
-                "Status bar icons must stay dark/light-appearance on off-white call screen in night mode",
+                "Status bar icons must stay dark/light-appearance on pure white call screen in night mode",
                 insetsController.isAppearanceLightStatusBars,
             )
             assertTrue(
-                "Navigation bar icons must stay dark/light-appearance on off-white call screen in night mode",
+                "Navigation bar icons must stay dark/light-appearance on pure white call screen in night mode",
                 insetsController.isAppearanceLightNavigationBars,
             )
             @Suppress("DEPRECATION")
@@ -861,7 +1117,14 @@ class ComposeUiScreensTest {
             @Suppress("DEPRECATION")
             assertEquals(AndroidColor.TRANSPARENT, activity.window.navigationBarColor)
         } finally {
-            controller.destroy()
+            controller?.pause()?.stop()?.destroy()
+            mutableCallUiState.value = previousUiState
+            runBlocking {
+                withTimeout(5_000L) {
+                    app.container.settingsRepository.setThemeMode(ThemeMode.SYSTEM)
+                    app.container.settingsRepository.setDynamicColorEnabled(true)
+                }
+            }
         }
     }
 
@@ -905,14 +1168,16 @@ class ComposeUiScreensTest {
         return (max(l1, l2) + 0.05f) / (min(l1, l2) + 0.05f)
     }
 
-    private fun assertOffWhiteSurface(color: Color, label: String) {
+    private fun assertPureWhiteSurface(color: Color, label: String) {
         val lum = color.luminance()
-        assertTrue("$label must have high off-white luminance (>= 0.85), was $lum", lum in 0.85f..0.99f)
+        assertTrue("$label must have pure white luminance (>= 0.98), was $lum", lum >= 0.98f)
         assertTrue(
-            "$label must have high RGB channels (R>=0.90, G>=0.92, B>=0.94), was $color",
-            color.red >= 0.90f && color.green >= 0.92f && color.blue >= 0.94f,
+            "$label must have pure white RGB channels (R>=0.99, G>=0.99, B>=0.99), was $color",
+            color.red >= 0.99f && color.green >= 0.99f && color.blue >= 0.99f,
         )
+        assertEquals("$label must equal Color.White (#FFFFFF)", Color.White, color)
         assertNotEquals("$label must not be black", Color.Black, color)
+        assertNotEquals("$label must not be inverted dark navy #101926", Color(0xFF101926), color)
         assertNotEquals("$label must not be legacy dark navy #0E1A2B", Color(0xFF0E1A2B), color)
         assertNotEquals("$label must not be legacy dark navy #15253B", Color(0xFF15253B), color)
         assertNotEquals("$label must not be legacy dark navy #0D141F", Color(0xFF0D141F), color)
@@ -937,7 +1202,84 @@ class ComposeUiScreensTest {
         }
     }
 
-    private fun assertInCallRootUsesOffWhiteBackground() {
+    private fun ancestorBackgroundColors(nodeInteraction: SemanticsNodeInteraction): List<Color> {
+        val colors = mutableListOf<Color>()
+        var current: LayoutInfo? = nodeInteraction.fetchSemanticsNode().layoutInfo
+        while (current != null) {
+            current.getModifierInfo()
+                .mapNotNull { it.modifier as? InspectableValue }
+                .filter { it.nameFallback == "background" }
+                .forEach { bgModifier ->
+                    val props = bgModifier.inspectableElements.associate { it.name to it.value }
+                    (props["color"] as? Color)?.let { colors += it }
+                    (props["brush"] as? SolidColor)?.let { colors += it.value }
+                }
+            current = current.parentInfo
+        }
+        return colors
+    }
+
+    private fun assertLightDialogContainerAndInk(
+        titleText: String,
+        bodyOrItemText: String,
+        expectedItemContainer: Color?,
+        expectedItemTextColor: Color,
+        buttonTexts: List<String>,
+    ) {
+        val titleNode = composeRule.onNode(
+            hasText(titleText) and hasAnyAncestor(isDialog()),
+            useUnmergedTree = true,
+        )
+        assertEquals(InCallOnBackground, titleNode.resolvedTextColor())
+        val containerColors = ancestorBackgroundColors(titleNode)
+        assertTrue(
+            "Dialog '$titleText' must have Color.White container background, found $containerColors",
+            Color.White in containerColors,
+        )
+        assertFalse(
+            "Dialog '$titleText' must never use GoogleSurfaceDark, found $containerColors",
+            GoogleSurfaceDark in containerColors,
+        )
+
+        val itemNode = composeRule.onNode(
+            hasText(bodyOrItemText) and hasAnyAncestor(isDialog()),
+            useUnmergedTree = true,
+        )
+        assertEquals(expectedItemTextColor, itemNode.resolvedTextColor())
+        if (expectedItemContainer != null) {
+            val itemColors = ancestorBackgroundColors(itemNode)
+            assertTrue(
+                "Dialog item '$bodyOrItemText' must have light container $expectedItemContainer, found $itemColors",
+                expectedItemContainer in itemColors && Color.White in itemColors,
+            )
+            assertFalse(
+                "Dialog item '$bodyOrItemText' must never use GoogleSurfaceDark, found $itemColors",
+                GoogleSurfaceDark in itemColors,
+            )
+        }
+
+        buttonTexts.forEach { btn ->
+            assertEquals(
+                InCallStatusAccent,
+                composeRule.onNode(
+                    hasText(btn) and hasAnyAncestor(isDialog()),
+                    useUnmergedTree = true,
+                ).resolvedTextColor(),
+            )
+        }
+    }
+
+    private fun findViewByClassNameContains(root: View, nameFragment: String): View? {
+        if (root.javaClass.name.contains(nameFragment)) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findViewByClassNameContains(root.getChildAt(i), nameFragment)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun assertInCallRootUsesPureWhiteBackground() {
         val rootNode = composeRule.onNodeWithTag("incall_screen_root").assertIsDisplayed().fetchSemanticsNode()
         val bgElement = rootNode.layoutInfo.getModifierInfo()
             .mapNotNull { it.modifier as? InspectableValue }
@@ -949,24 +1291,10 @@ class ComposeUiScreensTest {
         val color = props["color"] as? Color
         assertTrue("Expected background Brush or Color on incall_screen_root", brush != null || color != null)
 
-        if (brush != null) {
-            val expectedBrush = Brush.verticalGradient(
-                listOf(InCallBackgroundTop, InCallBackgroundMiddle, InCallBackgroundBottom)
-            )
-            if (brush is SolidColor) {
-                assertOffWhiteSurface(brush.value, "incall_screen_root SolidColor")
-            } else {
-                assertEquals(
-                    "incall_screen_root background Brush must match the off-white vertical gradient",
-                    expectedBrush,
-                    brush,
-                )
-                listOf(InCallBackgroundTop, InCallBackgroundMiddle, InCallBackgroundBottom).forEachIndexed { idx, stop ->
-                    assertOffWhiteSurface(stop, "incall_screen_root gradient stop $idx")
-                }
-            }
-        } else if (color != null) {
-            assertOffWhiteSurface(color, "incall_screen_root background Color")
+        when {
+            brush is SolidColor -> assertPureWhiteSurface(brush.value, "incall_screen_root SolidColor")
+            brush != null -> throw AssertionError("Expected solid pure white background on incall_screen_root, found brush $brush")
+            color != null -> assertPureWhiteSurface(color, "incall_screen_root background Color")
         }
     }
 }

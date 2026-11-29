@@ -2,6 +2,7 @@ package com.myphone.dialer.ui.incall
 
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.os.Build
 import android.telecom.Call
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SwapCalls
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +69,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -90,8 +92,9 @@ import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.CallEndRed
-import com.myphone.dialer.ui.theme.InCallBackgroundBottom
-import com.myphone.dialer.ui.theme.InCallBackgroundMiddle
+import com.myphone.dialer.ui.theme.GoogleBlueOnPrimaryContainerLight
+import com.myphone.dialer.ui.theme.GoogleBluePrimaryContainerLight
+import com.myphone.dialer.ui.theme.GoogleSurfaceContainerLowLight
 import com.myphone.dialer.ui.theme.InCallBackgroundTop
 import com.myphone.dialer.ui.theme.InCallBannerContainer
 import com.myphone.dialer.ui.theme.InCallButtonActiveContainer
@@ -146,7 +149,12 @@ fun InCallScreen(
     var showQuickReplies by remember { mutableStateOf(false) }
     var showAudioRoutes by remember { mutableStateOf(false) }
 
-    val view = LocalView.current
+    val hostView = LocalView.current
+    SideEffect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            hostView.isForceDarkAllowed = false
+        }
+    }
     val clipboard = LocalClipboardManager.current
     val toneGenerator = remember {
         runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 70) }.getOrNull()
@@ -163,7 +171,7 @@ fun InCallScreen(
     }
 
     fun playLocalDtmfFeedback(ch: Char) {
-        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        hostView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         if (toneGenerator != null) {
             val tone = when (ch) {
                 '0' -> ToneGenerator.TONE_DTMF_0
@@ -186,19 +194,11 @@ fun InCallScreen(
         }
     }
 
-    val bgBrush = Brush.verticalGradient(
-        listOf(
-            InCallBackgroundTop,
-            InCallBackgroundMiddle,
-            InCallBackgroundBottom,
-        )
-    )
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("incall_screen_root")
-            .background(bgBrush)
+            .background(InCallBackgroundTop)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp),
@@ -545,13 +545,16 @@ fun InCallScreen(
     if (showQuickReplies) {
         AlertDialog(
             onDismissRequest = { showQuickReplies = false },
-            title = { Text("Decline with message") },
+            containerColor = Color.White,
+            titleContentColor = InCallOnBackground,
+            textContentColor = InCallOnBackground,
+            title = { Text("Decline with message", color = InCallOnBackground) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     quickResponses.forEach { reply ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            color = GoogleSurfaceContainerLowLight,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -561,6 +564,7 @@ fun InCallScreen(
                         ) {
                             Text(
                                 text = reply,
+                                color = InCallOnBackground,
                                 modifier = Modifier.padding(14.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
@@ -569,7 +573,9 @@ fun InCallScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showQuickReplies = false }) { Text("Cancel") }
+                TextButton(onClick = { showQuickReplies = false }) {
+                    Text("Cancel", color = InCallStatusAccent)
+                }
             },
         )
     }
@@ -577,16 +583,20 @@ fun InCallScreen(
     if (showAudioRoutes) {
         AlertDialog(
             onDismissRequest = { showAudioRoutes = false },
-            title = { Text("Select audio output") },
+            containerColor = Color.White,
+            titleContentColor = InCallOnBackground,
+            textContentColor = InCallOnBackground,
+            title = { Text("Select audio output", color = InCallOnBackground) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.availableRoutes.forEach { route ->
+                        val selected = state.audioRoute == route
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (state.audioRoute == route) {
-                                MaterialTheme.colorScheme.primaryContainer
+                            color = if (selected) {
+                                GoogleBluePrimaryContainerLight
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
+                                GoogleSurfaceContainerLowLight
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -597,6 +607,11 @@ fun InCallScreen(
                         ) {
                             Text(
                                 text = route.label,
+                                color = if (selected) {
+                                    GoogleBlueOnPrimaryContainerLight
+                                } else {
+                                    InCallOnBackground
+                                },
                                 modifier = Modifier.padding(14.dp),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
@@ -605,7 +620,9 @@ fun InCallScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showAudioRoutes = false }) { Text("Close") }
+                TextButton(onClick = { showAudioRoutes = false }) {
+                    Text("Close", color = InCallStatusAccent)
+                }
             },
         )
     }
@@ -613,15 +630,25 @@ fun InCallScreen(
     state.pendingPostDialWait?.let { remaining ->
         AlertDialog(
             onDismissRequest = { onContinuePostDial(false) },
-            title = { Text("Send IVR tones?") },
+            containerColor = Color.White,
+            titleContentColor = InCallOnBackground,
+            textContentColor = InCallOnBackground,
+            title = { Text("Send IVR tones?", color = InCallOnBackground) },
             text = {
-                Text("Send extension \"$remaining\" to the call now?")
+                Text(
+                    text = "Send extension \"$remaining\" to the call now?",
+                    color = InCallOnBackground,
+                )
             },
             confirmButton = {
-                TextButton(onClick = { onContinuePostDial(true) }) { Text("Send") }
+                TextButton(onClick = { onContinuePostDial(true) }) {
+                    Text("Send", color = InCallStatusAccent)
+                }
             },
             dismissButton = {
-                TextButton(onClick = { onContinuePostDial(false) }) { Text("Skip") }
+                TextButton(onClick = { onContinuePostDial(false) }) {
+                    Text("Skip", color = InCallStatusAccent)
+                }
             },
         )
     }
@@ -630,13 +657,16 @@ fun InCallScreen(
         var setAsDefault by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = onCancelSimSelection,
-            title = { Text("Choose SIM for this call") },
+            containerColor = Color.White,
+            titleContentColor = InCallOnBackground,
+            textContentColor = InCallOnBackground,
+            title = { Text("Choose SIM for this call", color = InCallOnBackground) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.pendingSimAccounts.forEach { option ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            color = GoogleSurfaceContainerLowLight,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onSelectSimAccount(option.index, setAsDefault) },
@@ -644,6 +674,7 @@ fun InCallScreen(
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(
                                     text = option.label,
+                                    color = InCallOnBackground,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -651,7 +682,7 @@ fun InCallScreen(
                                     Text(
                                         text = option.description,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = InCallOnBackgroundSecondary,
                                     )
                                 }
                             }
@@ -666,9 +697,15 @@ fun InCallScreen(
                         Checkbox(
                             checked = setAsDefault,
                             onCheckedChange = { setAsDefault = it },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = InCallStatusAccent,
+                                checkmarkColor = Color.White,
+                                uncheckedColor = InCallOnBackgroundSecondary,
+                            ),
                         )
                         Text(
                             text = "Set as default for calls",
+                            color = InCallOnBackground,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -676,7 +713,9 @@ fun InCallScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = onCancelSimSelection) { Text("Cancel") }
+                TextButton(onClick = onCancelSimSelection) {
+                    Text("Cancel", color = InCallStatusAccent)
+                }
             },
         )
     }
