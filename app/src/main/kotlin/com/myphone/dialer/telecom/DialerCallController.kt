@@ -1,0 +1,83 @@
+package com.myphone.dialer.telecom
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.telecom.TelecomManager
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.telecom.DialUriBuilder
+
+object DialerCallController {
+
+    fun placeCall(
+        context: Context,
+        rawNumber: String,
+        onShowDeviceInfoDialog: ((String) -> Unit)? = null,
+    ) {
+        val number = rawNumber.trim()
+        if (number.isEmpty()) return
+
+        if (DialUriBuilder.isImeiCheckCode(number)) {
+            onShowDeviceInfoDialog?.invoke(
+                "USSD / Device Info code ($number) entered.\nDial via carrier or check Settings > About phone for IMEI."
+            )
+            return
+        }
+
+        val uri = DialUriBuilder.buildTelUri(number)
+        val hasCallPhone = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CALL_PHONE,
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val telecomManager = context.getSystemService(TelecomManager::class.java)
+        val app = context.applicationContext as? MyPhoneApplication
+
+        if (hasCallPhone && telecomManager != null) {
+            val placed = runCatching {
+                telecomManager.placeCall(uri, Bundle())
+                true
+            }.getOrDefault(false)
+
+            if (placed) {
+                val hasReadLog = app?.container?.callLogRepository?.hasReadCallLogPermission() == true
+                if (!DefaultDialerHelper.isDefaultDialer(context) || !hasReadLog) {
+                    app?.container?.callLogRepository?.recordLocalCall(
+                        number = number,
+                        type = CallDirectionType.OUTGOING,
+                        durationSeconds = 0L,
+                    )
+                }
+                return
+            }
+        }
+
+        val dialIntent = Intent(Intent.ACTION_DIAL, uri).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        runCatching {
+            context.startActivity(dialIntent)
+        }.onFailure {
+            Toast.makeText(context, "Unable to place call to $number", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun openSms(context: Context, rawNumber: String) {
+        val clean = rawNumber.trim()
+        if (clean.isEmpty()) return
+        val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", clean, null)).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        runCatching {
+            context.startActivity(smsIntent)
+        }.onFailure {
+            Toast.makeText(context, "No messaging app available", Toast.LENGTH_SHORT).show()
+        }
+    }
+}

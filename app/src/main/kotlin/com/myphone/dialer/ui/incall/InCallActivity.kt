@@ -1,0 +1,65 @@
+package com.myphone.dialer.ui.incall
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.myphone.dialer.MainActivity
+import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.telecom.CallManager
+import com.myphone.dialer.ui.theme.MyPhoneTheme
+
+class InCallActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        val app = application as MyPhoneApplication
+
+        setContent {
+            val settings by app.container.settingsRepository.settingsFlow.collectAsState()
+            val callState by CallManager.uiState.collectAsState()
+
+            LaunchedEffect(callState.hasActiveOrRingingCall) {
+                if (!callState.hasActiveOrRingingCall) {
+                    finish()
+                }
+            }
+
+            MyPhoneTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColorEnabled,
+            ) {
+                InCallScreen(
+                    state = callState,
+                    quickResponses = settings.quickResponses,
+                    onAnswer = { CallManager.answerPrimaryCall() },
+                    onDecline = { message -> CallManager.rejectPrimaryCall(message) },
+                    onHangUp = { CallManager.disconnectPrimaryCall() },
+                    onToggleMute = { CallManager.toggleMute() },
+                    onSelectAudioRoute = { route -> CallManager.setAudioRoute(route) },
+                    onToggleHold = { CallManager.toggleHoldPrimaryCall() },
+                    onSwapCalls = { CallManager.swapCalls() },
+                    onMergeCalls = { CallManager.mergeCalls() },
+                    onAddCall = {
+                        val intent = Intent(this@InCallActivity, MainActivity::class.java).apply {
+                            action = MainActivity.ACTION_OPEN_DIALPAD
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        }
+                        startActivity(intent)
+                    },
+                    onPlayDtmf = { digit -> CallManager.playDtmf(digit) },
+                    onSelectSimAccount = { idx, setDefault ->
+                        CallManager.selectSimAccount(idx, setDefault)
+                    },
+                    onCancelSimSelection = { CallManager.cancelSimSelection() },
+                )
+            }
+        }
+    }
+}

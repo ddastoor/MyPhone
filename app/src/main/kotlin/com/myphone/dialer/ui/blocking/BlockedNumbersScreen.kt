@@ -1,0 +1,741 @@
+package com.myphone.dialer.ui.blocking
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.myphone.dialer.data.AddRuleResult
+import com.myphone.dialer.data.AppSettings
+import com.myphone.dialer.data.BlockedCallLog
+import com.myphone.dialer.data.BlockedNumbersRepository
+import com.myphone.dialer.domain.blocking.BlockDecision
+import com.myphone.dialer.domain.blocking.BlockReason
+import com.myphone.dialer.domain.blocking.BlockRule
+import com.myphone.dialer.domain.blocking.PatternValidationResult
+import com.myphone.dialer.domain.blocking.RuleKind
+import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
+import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.theme.CallAnswerGreen
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BlockedNumbersScreen(
+    rules: List<BlockRule>,
+    blockedLogs: List<BlockedCallLog>,
+    settings: AppSettings,
+    isDefaultDialer: Boolean,
+    isCallScreeningHeld: Boolean,
+    prefillPattern: String?,
+    onConsumePrefillPattern: () -> Unit,
+    onRequestDefaultDialer: () -> Unit,
+    onRequestCallScreeningRole: () -> Unit,
+    onToggleBlockUnknown: (Boolean) -> Unit,
+    onToggleAllowContactsBypass: (Boolean) -> Unit,
+    onAddRule: (pattern: String, label: String) -> AddRuleResult,
+    onUpdateRule: (id: Long, pattern: String, label: String, enabled: Boolean) -> AddRuleResult,
+    onToggleRule: (id: Long, enabled: Boolean) -> Unit,
+    onDeleteRule: (id: Long) -> Unit,
+    onClearBlockedHistory: () -> Unit,
+    onEvaluateTestNumber: (number: String, isSavedContact: Boolean) -> BlockDecision,
+    onExportRulesJson: () -> String,
+    onImportRulesJson: (String) -> BlockedNumbersRepository.ImportResult,
+    onBack: () -> Unit,
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var editingRule by remember { mutableStateOf<BlockRule?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var dialogInitialPattern by remember { mutableStateOf("") }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var testInput by remember { mutableStateOf("") }
+    var testAsSavedContact by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+
+    LaunchedEffect(prefillPattern) {
+        if (!prefillPattern.isNullOrBlank()) {
+            dialogInitialPattern = prefillPattern
+            editingRule = null
+            showAddDialog = true
+            onConsumePrefillPattern()
+        }
+    }
+
+    val testDecision = remember(testInput, testAsSavedContact, rules, settings) {
+        if (testInput.isBlank()) null
+        else onEvaluateTestNumber(testInput, testAsSavedContact)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Blocked numbers") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        val exported = onExportRulesJson()
+                        clipboard.setText(AnnotatedString(exported))
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Copied ${rules.size} rules as JSON to clipboard")
+                        }
+                    }) {
+                        Icon(Icons.Rounded.Upload, contentDescription = "Export rules JSON")
+                    }
+                    IconButton(onClick = { showImportDialog = true }) {
+                        Icon(Icons.Rounded.Download, contentDescription = "Import rules JSON")
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            if (selectedTab == 0) {
+                FloatingActionButton(
+                    onClick = {
+                        dialogInitialPattern = ""
+                        editingRule = null
+                        showAddDialog = true
+                    },
+                    modifier = Modifier.navigationBarsPadding(),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add blocking rule")
+                }
+            }
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            SecondaryTabRow(selectedTabIndex = selectedTab) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("Rules (${rules.size})") },
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Blocked calls (${blockedLogs.size})") },
+                )
+            }
+
+            if (selectedTab == 0) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // Role readiness chips
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AssistChip(
+                                onClick = { if (!isDefaultDialer) onRequestDefaultDialer() },
+                                label = {
+                                    Text(if (isDefaultDialer) "Default Phone App active" else "Set as Default Phone App")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isDefaultDialer) Icons.Rounded.CheckCircle else Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        tint = if (isDefaultDialer) CallAnswerGreen else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            )
+                            AssistChip(
+                                onClick = { if (!isCallScreeningHeld) onRequestCallScreeningRole() },
+                                label = {
+                                    Text(
+                                        if (isCallScreeningHeld) "Call Screening active" else "Enable Caller ID & Spam role"
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isCallScreeningHeld) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        tint = if (isCallScreeningHeld) CallAnswerGreen else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            )
+                        }
+                    }
+
+                    // Google Phone style Unknown & Contact bypass toggles
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onToggleBlockUnknown(!settings.blockUnknownPrivate) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Unknown", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            "Block calls from unidentified or private numbers",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = settings.blockUnknownPrivate,
+                                        onCheckedChange = onToggleBlockUnknown,
+                                    )
+                                }
+
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onToggleAllowContactsBypass(!settings.allowContactsBypassPatterns)
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Allow saved contacts past wildcards",
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            "Saved contacts bypass * and ? rules (exact number blocks still apply)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = settings.allowContactsBypassPatterns,
+                                        onCheckedChange = onToggleAllowContactsBypass,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Wildcard Syntax + Interactive "Test a Number" card
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Wildcard pattern blocking (* and ?)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Text(
+                                    text = "• * matches zero or more digits (e.g., +1800*, *9999)\n• ? matches any single digit (e.g., 555????, +9198????????)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedTextField(
+                                    value = testInput,
+                                    onValueChange = { testInput = it },
+                                    label = { Text("Test a phone number") },
+                                    placeholder = { Text("e.g. +1 800 555 0199") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clickable { testAsSavedContact = !testAsSavedContact },
+                                ) {
+                                    Checkbox(
+                                        checked = testAsSavedContact,
+                                        onCheckedChange = { testAsSavedContact = it },
+                                    )
+                                    Text(
+                                        text = "Simulate caller is in Contacts",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                if (testDecision != null) {
+                                    val isBlocked = testDecision is BlockDecision.Blocked
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isBlocked) {
+                                            MaterialTheme.colorScheme.errorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isBlocked) Icons.Rounded.Block else Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = if (isBlocked) {
+                                                    MaterialTheme.colorScheme.onErrorContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                },
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                text = when (testDecision) {
+                                                    BlockDecision.Allowed -> "ALLOWED — this call would ring normally"
+                                                    is BlockDecision.Blocked -> {
+                                                        val ruleInfo = testDecision.matchedRule?.rawPattern?.let { " ($it)" } ?: ""
+                                                        "BLOCKED — ${testDecision.reason.name.lowercase().replace('_', ' ')}$ruleInfo"
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Text(
+                            text = "Blocked numbers & patterns",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    if (rules.isEmpty()) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text("No blocking rules yet", style = MaterialTheme.typography.titleMedium)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "Tap + to block an exact number or a * / ? wildcard pattern.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(rules, key = { it.id }) { rule ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = rule.rawPattern,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                ),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = if (rule.kind == RuleKind.WILDCARD) {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                },
+                                            ) {
+                                                Text(
+                                                    text = if (rule.kind == RuleKind.WILDCARD) "WILDCARD" else "EXACT",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        val meta = buildString {
+                                            if (rule.label.isNotBlank()) {
+                                                append(rule.label)
+                                                append(" • ")
+                                            }
+                                            append("Blocked ${rule.matchCount}×")
+                                        }
+                                        Text(
+                                            text = meta,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = rule.enabled,
+                                        onCheckedChange = { onToggleRule(rule.id, it) },
+                                    )
+                                    IconButton(onClick = {
+                                        editingRule = rule
+                                        dialogInitialPattern = rule.rawPattern
+                                        showAddDialog = true
+                                    }) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit rule")
+                                    }
+                                    IconButton(onClick = { onDeleteRule(rule.id) }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete rule")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Blocked Call History tab
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (blockedLogs.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = onClearBlockedHistory) {
+                                Text("Clear blocked history")
+                            }
+                        }
+                    }
+                    if (blockedLogs.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Block,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(56.dp),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text("No blocked calls recorded", style = MaterialTheme.typography.titleMedium)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(blockedLogs, key = { it.id }) { log ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Block,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = log.rawNumber,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            val reasonStr = when (log.reason) {
+                                                BlockReason.WILDCARD_PATTERN ->
+                                                    "Matched pattern ${log.matchedPattern.orEmpty()}"
+                                                BlockReason.EXACT_RULE -> "Exact blocked number"
+                                                BlockReason.UNKNOWN_OR_PRIVATE -> "Unknown / private caller"
+                                                BlockReason.SUSPECTED_SPAM -> "Suspected spam"
+                                            }
+                                            Text(
+                                                text = "$reasonStr • ${PhoneDisplayFormatter.formatDateTime(log.timestampMillis)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        AddOrEditBlockRuleDialog(
+            existingRule = editingRule,
+            initialPattern = dialogInitialPattern,
+            onDismiss = {
+                showAddDialog = false
+                editingRule = null
+            },
+            onSave = { pattern, label ->
+                val result = if (editingRule != null) {
+                    onUpdateRule(editingRule!!.id, pattern, label, editingRule!!.enabled)
+                } else {
+                    onAddRule(pattern, label)
+                }
+                when (result) {
+                    is AddRuleResult.Success -> {
+                        showAddDialog = false
+                        editingRule = null
+                        if (result.warningMessage != null) {
+                            scope.launch { snackbarHostState.showSnackbar(result.warningMessage) }
+                        }
+                        null
+                    }
+                    is AddRuleResult.Duplicate -> "Rule already exists (${result.existingRule.rawPattern})"
+                    is AddRuleResult.ValidationError -> result.message
+                }
+            },
+        )
+    }
+
+    if (showImportDialog) {
+        var jsonInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("Import rules JSON") },
+            text = {
+                OutlinedTextField(
+                    value = jsonInput,
+                    onValueChange = { jsonInput = it },
+                    label = { Text("Paste exported JSON") },
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val res = onImportRulesJson(jsonInput)
+                        showImportDialog = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Imported ${res.imported} rules (${res.skippedDuplicates} duplicates, ${res.invalid} invalid)"
+                            )
+                        }
+                    },
+                    enabled = jsonInput.isNotBlank(),
+                ) {
+                    Text("Import")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AddOrEditBlockRuleDialog(
+    existingRule: BlockRule?,
+    initialPattern: String,
+    onDismiss: () -> Unit,
+    onSave: (pattern: String, label: String) -> String?,
+) {
+    var pattern by remember { mutableStateOf(existingRule?.rawPattern ?: initialPattern) }
+    var label by remember { mutableStateOf(existingRule?.label ?: "") }
+    var submitError by remember { mutableStateOf<String?>(null) }
+
+    val validation = remember(pattern) {
+        if (pattern.isBlank()) null else WildcardPhoneMatcher.validateAndNormalizePattern(pattern)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existingRule == null) "Block a number or pattern" else "Edit blocking rule") },
+        text = {
+            Column(
+                modifier = Modifier.imePadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = pattern,
+                    onValueChange = {
+                        pattern = it
+                        submitError = null
+                    },
+                    label = { Text("Number or * / ? pattern") },
+                    placeholder = { Text("e.g. 1800* or 555????") },
+                    singleLine = true,
+                    isError = submitError != null || validation is PatternValidationResult.Invalid,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf("+1800*", "1800*", "*9999", "555????").forEach { preset ->
+                        AssistChip(
+                            onClick = {
+                                pattern = preset
+                                submitError = null
+                            },
+                            label = { Text(preset, fontFamily = FontFamily.Monospace) },
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Label (optional, e.g. Telemarketers)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                val errorText = submitError ?: (validation as? PatternValidationResult.Invalid)?.errorMessage
+                if (errorText != null) {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else if (validation is PatternValidationResult.Valid && validation.warningMessage != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = validation.warningMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                } else if (validation is PatternValidationResult.Valid && validation.kind == RuleKind.WILDCARD) {
+                    Text(
+                        text = "Compiled wildcard: ${WildcardPhoneMatcher.toAnchoredRegexString(validation.normalizedPattern)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val err = onSave(pattern, label)
+                    if (err != null) submitError = err
+                },
+                enabled = validation is PatternValidationResult.Valid,
+            ) {
+                Text("Block")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}

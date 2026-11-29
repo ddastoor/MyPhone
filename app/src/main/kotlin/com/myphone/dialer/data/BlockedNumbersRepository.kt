@@ -1,0 +1,427 @@
+package com.myphone.dialer.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.provider.BlockedNumberContract
+import android.telecom.Connection
+import android.telecom.TelecomManager
+import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.domain.blocking.BlockDecision
+import com.myphone.dialer.domain.blocking.BlockReason
+import com.myphone.dialer.domain.blocking.BlockRule
+import com.myphone.dialer.domain.blocking.CallBlockingEvaluator
+import com.myphone.dialer.domain.blocking.IncomingCallContext
+import com.myphone.dialer.domain.blocking.PatternValidationResult
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.blocking.RuleKind
+import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
+import com.myphone.dialer.telecom.DefaultDialerHelper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+data class BlockedCallLog(
+    val id: Long,
+    val rawNumber: String,
+    val normalizedNumber: String,
+    val matchedRuleId: Long?,
+    val matchedPattern: String?,
+    val reason: BlockReason,
+    val timestampMillis: Long,
+)
+
+sealed interface AddRuleResult {
+    data class Success(val rule: BlockRule, val warningMessage: String? = null) : AddRuleResult
+    data class ValidationError(val message: String) : AddRuleResult
+    data class Duplicate(val existingRule: BlockRule) : AddRuleResult
+}
+
+@Serializable
+data class ExportedRuleDto(
+    val rawPattern: String,
+    val label: String = "",
+    val enabled: Boolean = true,
+)
+
+@Serializable
+data class ExportedRulesPayload(
+    val version: Int = 1,
+    val rules: List<ExportedRuleDto>,
+)
+
+class BlockedNumbersRepository(
+    private val context: Context,
+    private val dbHelper: AppDatabaseHelper,
+    private val settingsRepository: SettingsRepository,
+) {
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+    }
+
+    private val _rules = MutableStateFlow<List<BlockRule>>(emptyList())
+    val rulesFlow: StateFlow<List<BlockRule>> = _rules.asStateFlow()
+
+    private val _blockedLogs = MutableStateFlow<List<BlockedCallLog>>(emptyList())
+    val blockedLogsFlow: StateFlow<List<BlockedCallLog>> = _blockedLogs.asStateFlow()
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        _rules.value = readRulesFromDb()
+        _blockedLogs.value = readBlockedLogsFromDb()
+    }
+
+    fun getRulesSnapshot(): List<BlockRule> = readRulesFromDb()
+
+    fun getBlockedLogsSnapshot(): List<BlockedCallLog> = readBlockedLogsFromDb()
+
+    fun addRule(
+        rawPattern: String,
+        label: String = "",
+        enabled: Boolean = true,
+        createdAtMillis: Long = System.currentTimeMillis(),
+    ): AddRuleResult {
+        val validation = WildcardPhoneMatcher.validateAndNormalizePattern(rawPattern)
+        if (validation is PatternValidationResult.Invalid) {
+            return AddRuleResult.ValidationError(validation.errorMessage)
+        }
+        val valid = validation as PatternValidationResult.Valid
+
+        val existing = findRuleByNormalizedPattern(valid.normalizedPattern)
+        if (existing != null) {
+            return AddRuleResult.Duplicate(existing)
+        }
+
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("raw_pattern", rawPattern.trim())
+            put("normalized_pattern", valid.normalizedPattern)
+            put("kind", valid.kind.name)
+            put("label", label.trim())
+            put("enabled", if (enabled) 1 else 0)
+            put("match_count", 0)
+            put("created_at_millis", createdAtMillis)
+        }
+        val newId = db.insert(AppDatabaseHelper.TABLE_BLOCK_RULES, null, values)
+        if (newId <= 0L) {
+            return AddRuleResult.ValidationError("Failed to save blocking rule.")
+        }
+
+        val createdRule = BlockRule(
+            id = newId,
+            rawPattern = rawPattern.trim(),
+            normalizedPattern = valid.normalizedPattern,
+            kind = valid.kind,
+            label = label.trim(),
+            enabled = enabled,
+            matchCount = 0,
+            createdAtMillis = createdAtMillis,
+        )
+
+        if (enabled && valid.kind == RuleKind.EXACT) {
+            syncExactNumberToSystem(valid.normalizedPattern, block = true)
+        }
+
+        refresh()
+        return AddRuleResult.Success(createdRule, valid.warningMessage)
+    }
+
+    fun updateRule(
+        ruleId: Long,
+        rawPattern: String,
+        label: String,
+        enabled: Boolean,
+    ): AddRuleResult {
+        val validation = WildcardPhoneMatcher.validateAndNormalizePattern(rawPattern)
+        if (validation is PatternValidationResult.Invalid) {
+            return AddRuleResult.ValidationError(validation.errorMessage)
+        }
+        val valid = validation as PatternValidationResult.Valid
+
+        val duplicate = findRuleByNormalizedPattern(valid.normalizedPattern)
+        if (duplicate != null && duplicate.id != ruleId) {
+            return AddRuleResult.Duplicate(duplicate)
+        }
+
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("raw_pattern", rawPattern.trim())
+            put("normalized_pattern", valid.normalizedPattern)
+            put("kind", valid.kind.name)
+            put("label", label.trim())
+            put("enabled", if (enabled) 1 else 0)
+        }
+        db.update(
+            AppDatabaseHelper.TABLE_BLOCK_RULES,
+            values,
+            "id = ?",
+            arrayOf(ruleId.toString()),
+        )
+
+        refresh()
+        val updated = findRuleById(ruleId) ?: return AddRuleResult.ValidationError("Rule not found.")
+        return AddRuleResult.Success(updated, valid.warningMessage)
+    }
+
+    fun setRuleEnabled(ruleId: Long, enabled: Boolean) {
+        val existing = findRuleById(ruleId) ?: return
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("enabled", if (enabled) 1 else 0)
+        }
+        db.update(
+            AppDatabaseHelper.TABLE_BLOCK_RULES,
+            values,
+            "id = ?",
+            arrayOf(ruleId.toString()),
+        )
+        if (existing.kind == RuleKind.EXACT) {
+            syncExactNumberToSystem(existing.normalizedPattern, block = enabled)
+        }
+        refresh()
+    }
+
+    fun deleteRule(ruleId: Long) {
+        val existing = findRuleById(ruleId)
+        val db = dbHelper.writableDatabase
+        db.delete(AppDatabaseHelper.TABLE_BLOCK_RULES, "id = ?", arrayOf(ruleId.toString()))
+        if (existing != null && existing.kind == RuleKind.EXACT) {
+            syncExactNumberToSystem(existing.normalizedPattern, block = false)
+        }
+        refresh()
+    }
+
+    fun unblockExactNumber(rawNumber: String) {
+        val normalized = PhoneNumberNormalizer.normalizeForExactComparison(rawNumber)
+        if (normalized.isEmpty()) return
+        val db = dbHelper.writableDatabase
+        db.delete(
+            AppDatabaseHelper.TABLE_BLOCK_RULES,
+            "normalized_pattern = ?",
+            arrayOf(normalized),
+        )
+        syncExactNumberToSystem(normalized, block = false)
+        refresh()
+    }
+
+    fun isExactNumberBlocked(rawNumber: String): Boolean {
+        val normalized = PhoneNumberNormalizer.normalizeForExactComparison(rawNumber)
+        if (normalized.isEmpty()) return false
+        return getRulesSnapshot().any {
+            it.enabled && it.kind == RuleKind.EXACT &&
+                (it.normalizedPattern == normalized ||
+                    it.normalizedPattern.removePrefix("+") == normalized.removePrefix("+"))
+        }
+    }
+
+    fun recordBlockedCall(
+        rawNumber: String?,
+        decision: BlockDecision.Blocked,
+        timestampMillis: Long = System.currentTimeMillis(),
+    ) {
+        val displayRaw = rawNumber?.trim().orEmpty().ifEmpty { "Unknown / Private" }
+        val normalized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            val values = ContentValues().apply {
+                put("raw_number", displayRaw)
+                put("normalized_number", normalized)
+                if (decision.matchedRule != null) {
+                    put("matched_rule_id", decision.matchedRule.id)
+                    put("matched_pattern", decision.matchedRule.rawPattern)
+                } else {
+                    putNull("matched_rule_id")
+                    putNull("matched_pattern")
+                }
+                put("reason", decision.reason.name)
+                put("timestamp_millis", timestampMillis)
+            }
+            db.insert(AppDatabaseHelper.TABLE_BLOCKED_LOGS, null, values)
+
+            if (decision.matchedRule != null && decision.matchedRule.id > 0L) {
+                db.execSQL(
+                    "UPDATE ${AppDatabaseHelper.TABLE_BLOCK_RULES} SET match_count = match_count + 1 WHERE id = ?",
+                    arrayOf(decision.matchedRule.id),
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        refresh()
+    }
+
+    fun deleteBlockedLog(logId: Long) {
+        val db = dbHelper.writableDatabase
+        db.delete(AppDatabaseHelper.TABLE_BLOCKED_LOGS, "id = ?", arrayOf(logId.toString()))
+        refresh()
+    }
+
+    fun clearBlockedLogs() {
+        val db = dbHelper.writableDatabase
+        db.delete(AppDatabaseHelper.TABLE_BLOCKED_LOGS, null, null)
+        refresh()
+    }
+
+    fun wasRecentlyBlocked(rawNumber: String?, windowMillis: Long = 4_000L): Boolean {
+        val normalized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
+        val cutoff = System.currentTimeMillis() - windowMillis
+        return getBlockedLogsSnapshot().any {
+            it.timestampMillis >= cutoff && it.normalizedNumber == normalized
+        }
+    }
+
+    fun evaluateIncomingNumber(
+        rawNumber: String?,
+        isSavedContact: Boolean = false,
+        presentation: Int = TelecomManager.PRESENTATION_ALLOWED,
+        verificationStatus: Int = Connection.VERIFICATION_STATUS_NOT_VERIFIED,
+        defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
+    ): BlockDecision {
+        val settings = settingsRepository.readSnapshotBlocking().toBlockingSettings()
+        val rules = getRulesSnapshot()
+        return CallBlockingEvaluator.evaluate(
+            context = IncomingCallContext(
+                rawHandle = rawNumber,
+                isIncoming = true,
+                presentation = presentation,
+                verificationStatus = verificationStatus,
+                isSavedContact = isSavedContact,
+                isEmergency = PhoneNumberNormalizer.isEmergencyNumber(rawNumber),
+                defaultCountryIso = defaultCountryIso,
+            ),
+            rules = rules,
+            settings = settings,
+        )
+    }
+
+    fun exportRulesJson(): String {
+        val payload = ExportedRulesPayload(
+            version = 1,
+            rules = getRulesSnapshot().map {
+                ExportedRuleDto(
+                    rawPattern = it.rawPattern,
+                    label = it.label,
+                    enabled = it.enabled,
+                )
+            },
+        )
+        return json.encodeToString(payload)
+    }
+
+    fun importRulesJson(jsonString: String): ImportResult {
+        val payload = runCatching {
+            json.decodeFromString<ExportedRulesPayload>(jsonString)
+        }.getOrElse {
+            return ImportResult(imported = 0, skippedDuplicates = 0, invalid = 1)
+        }
+        var imported = 0
+        var skipped = 0
+        var invalid = 0
+        for (dto in payload.rules) {
+            when (addRule(dto.rawPattern, dto.label, dto.enabled)) {
+                is AddRuleResult.Success -> imported++
+                is AddRuleResult.Duplicate -> skipped++
+                is AddRuleResult.ValidationError -> invalid++
+            }
+        }
+        return ImportResult(imported = imported, skippedDuplicates = skipped, invalid = invalid)
+    }
+
+    data class ImportResult(
+        val imported: Int,
+        val skippedDuplicates: Int,
+        val invalid: Int,
+    )
+
+    private fun syncExactNumberToSystem(normalizedNumber: String, block: Boolean) {
+        runCatching {
+            if (!DefaultDialerHelper.isDefaultDialer(context)) return
+            if (!BlockedNumberContract.canCurrentUserBlockNumbers(context)) return
+            if (block) {
+                val values = ContentValues().apply {
+                    put(BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, normalizedNumber)
+                }
+                context.contentResolver.insert(BlockedNumberContract.BlockedNumbers.CONTENT_URI, values)
+            } else {
+                BlockedNumberContract.unblock(context, normalizedNumber)
+            }
+        }
+    }
+
+    private fun findRuleById(id: Long): BlockRule? =
+        readRulesFromDb().firstOrNull { it.id == id }
+
+    private fun findRuleByNormalizedPattern(normalized: String): BlockRule? =
+        readRulesFromDb().firstOrNull { it.normalizedPattern == normalized }
+
+    private fun readRulesFromDb(): List<BlockRule> {
+        val db = dbHelper.readableDatabase
+        val list = mutableListOf<BlockRule>()
+        db.rawQuery(
+            """
+            SELECT id, raw_pattern, normalized_pattern, kind, label, enabled, match_count, created_at_millis
+            FROM ${AppDatabaseHelper.TABLE_BLOCK_RULES}
+            ORDER BY created_at_millis DESC, id DESC
+            """.trimIndent(),
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val kindName = cursor.getString(3)
+                val kind = RuleKind.entries.firstOrNull { it.name == kindName } ?: RuleKind.EXACT
+                list.add(
+                    BlockRule(
+                        id = cursor.getLong(0),
+                        rawPattern = cursor.getString(1),
+                        normalizedPattern = cursor.getString(2),
+                        kind = kind,
+                        label = cursor.getString(4) ?: "",
+                        enabled = cursor.getInt(5) != 0,
+                        matchCount = cursor.getInt(6),
+                        createdAtMillis = cursor.getLong(7),
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun readBlockedLogsFromDb(): List<BlockedCallLog> {
+        val db = dbHelper.readableDatabase
+        val list = mutableListOf<BlockedCallLog>()
+        db.rawQuery(
+            """
+            SELECT id, raw_number, normalized_number, matched_rule_id, matched_pattern, reason, timestamp_millis
+            FROM ${AppDatabaseHelper.TABLE_BLOCKED_LOGS}
+            ORDER BY timestamp_millis DESC, id DESC
+            LIMIT 500
+            """.trimIndent(),
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val reasonName = cursor.getString(5)
+                val reason = BlockReason.entries.firstOrNull { it.name == reasonName }
+                    ?: BlockReason.WILDCARD_PATTERN
+                list.add(
+                    BlockedCallLog(
+                        id = cursor.getLong(0),
+                        rawNumber = cursor.getString(1),
+                        normalizedNumber = cursor.getString(2),
+                        matchedRuleId = if (cursor.isNull(3)) null else cursor.getLong(3),
+                        matchedPattern = if (cursor.isNull(4)) null else cursor.getString(4),
+                        reason = reason,
+                        timestampMillis = cursor.getLong(6),
+                    )
+                )
+            }
+        }
+        return list
+    }
+}

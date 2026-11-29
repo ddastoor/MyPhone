@@ -1,0 +1,342 @@
+package com.myphone.dialer.ui.dialpad
+
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Voicemail
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.myphone.dialer.domain.search.T9MatchResult
+import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.theme.CallAnswerGreen
+
+private data class DialKey(
+    val digit: Char,
+    val letters: String,
+)
+
+private val DIAL_ROWS = listOf(
+    listOf(DialKey('1', ""), DialKey('2', "ABC"), DialKey('3', "DEF")),
+    listOf(DialKey('4', "GHI"), DialKey('5', "JKL"), DialKey('6', "MNO")),
+    listOf(DialKey('7', "PQRS"), DialKey('8', "TUV"), DialKey('9', "WXYZ")),
+    listOf(DialKey('*', ""), DialKey('0', "+"), DialKey('#', "")),
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun DialpadSheet(
+    input: String,
+    t9Matches: List<T9MatchResult>,
+    tonesEnabled: Boolean,
+    vibrateEnabled: Boolean,
+    voicemailNumber: String,
+    onDigitClick: (Char) -> Unit,
+    onBackspace: () -> Unit,
+    onClearAll: () -> Unit,
+    onCall: (String) -> Unit,
+    onCreateContact: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val isCompactHeight = screenHeightDp < 680
+    val keyHeight = if (isCompactHeight) 50.dp else 62.dp
+    val callButtonHeight = if (isCompactHeight) 48.dp else 56.dp
+    val toneGenerator = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 65) }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { toneGenerator?.release() }
+        }
+    }
+
+    fun playFeedback(ch: Char) {
+        if (vibrateEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        if (tonesEnabled && toneGenerator != null) {
+            val tone = when (ch) {
+                '0' -> ToneGenerator.TONE_DTMF_0
+                '1' -> ToneGenerator.TONE_DTMF_1
+                '2' -> ToneGenerator.TONE_DTMF_2
+                '3' -> ToneGenerator.TONE_DTMF_3
+                '4' -> ToneGenerator.TONE_DTMF_4
+                '5' -> ToneGenerator.TONE_DTMF_5
+                '6' -> ToneGenerator.TONE_DTMF_6
+                '7' -> ToneGenerator.TONE_DTMF_7
+                '8' -> ToneGenerator.TONE_DTMF_8
+                '9' -> ToneGenerator.TONE_DTMF_9
+                '*' -> ToneGenerator.TONE_DTMF_S
+                '#' -> ToneGenerator.TONE_DTMF_P
+                else -> -1
+            }
+            if (tone >= 0) {
+                runCatching { toneGenerator.startTone(tone, 110) }
+            }
+        }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        tonalElevation = 6.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // T9 suggestions list above keypad
+            if (t9Matches.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height((t9Matches.size.coerceAtMost(3) * 58).dp),
+                ) {
+                    items(t9Matches.take(3), key = { it.contact.id }) { match ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onCall(match.matchedNumber) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ContactAvatar(
+                                displayName = match.contact.displayName,
+                                number = match.matchedNumber,
+                                size = 38.dp,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = match.contact.displayName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = PhoneDisplayFormatter.formatNumberForDisplay(match.matchedNumber),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = "Call",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            } else if (input.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onCreateContact(input) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Create new contact",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            }
+
+            // Number display row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Hide dialpad",
+                    )
+                }
+                Text(
+                    text = if (input.isEmpty()) "" else PhoneDisplayFormatter.formatNumberForDisplay(input),
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = if (input.length > 13) 26.sp else 34.sp,
+                    ),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = onBackspace,
+                            onLongClick = onClearAll,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                        contentDescription = "Backspace",
+                        tint = if (input.isNotEmpty()) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            // 3x4 keypad
+            DIAL_ROWS.forEach { row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = if (isCompactHeight) 3.dp else 5.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    row.forEach { key ->
+                        Surface(
+                            modifier = Modifier
+                                .size(width = 96.dp, height = keyHeight)
+                                .clip(RoundedCornerShape(32.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        playFeedback(key.digit)
+                                        onDigitClick(key.digit)
+                                    },
+                                    onLongClick = {
+                                        when (key.digit) {
+                                            '0' -> {
+                                                playFeedback('0')
+                                                onDigitClick('+')
+                                            }
+                                            '1' -> {
+                                                playFeedback('1')
+                                                onCall(voicemailNumber)
+                                            }
+                                        }
+                                    },
+                                ),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(32.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = key.digit.toString(),
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (key.digit == '1') {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Voicemail,
+                                        contentDescription = "Voicemail",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                } else if (key.letters.isNotEmpty()) {
+                                    Text(
+                                        text = key.letters,
+                                        fontSize = 11.sp,
+                                        letterSpacing = 1.2.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Green Google Phone Call button
+            Button(
+                onClick = { if (input.isNotBlank()) onCall(input) },
+                enabled = input.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CallAnswerGreen,
+                    contentColor = Color.White,
+                ),
+                shape = RoundedCornerShape(32.dp),
+                modifier = Modifier
+                    .width(128.dp)
+                    .height(callButtonHeight),
+            ) {
+                Icon(Icons.Rounded.Call, contentDescription = "Call")
+                Spacer(Modifier.width(8.dp))
+                Text("Call", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}

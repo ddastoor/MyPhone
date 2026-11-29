@@ -1,0 +1,358 @@
+package com.myphone.dialer.ui
+
+import android.app.Application
+import android.telecom.Connection
+import android.telecom.TelecomManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.AddRuleResult
+import com.myphone.dialer.data.AppSettings
+import com.myphone.dialer.data.BlockedCallLog
+import com.myphone.dialer.data.BlockedNumbersRepository
+import com.myphone.dialer.data.ContactSortOrder
+import com.myphone.dialer.data.NameDisplayFormat
+import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.data.VoicemailItem
+import com.myphone.dialer.domain.blocking.BlockDecision
+import com.myphone.dialer.domain.blocking.BlockRule
+import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.calllog.CallLogGrouper
+import com.myphone.dialer.domain.calllog.GroupedCallLogItem
+import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.search.T9DialerSearchEngine
+import com.myphone.dialer.domain.search.T9MatchResult
+import com.myphone.dialer.telecom.CallManager
+import com.myphone.dialer.telecom.DefaultDialerHelper
+import com.myphone.dialer.telecom.InCallUiState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class PhoneTab(val label: String) {
+    FAVORITES("Favorites"),
+    RECENTS("Recents"),
+    CONTACTS("Contacts"),
+    VOICEMAIL("Voicemail"),
+}
+
+enum class SubDestination {
+    NONE,
+    BLOCKED_NUMBERS,
+    SETTINGS,
+    CALL_HISTORY,
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as MyPhoneApplication
+    private val container = app.container
+
+    val settingsFlow: StateFlow<AppSettings> = container.settingsRepository.settingsFlow
+    val contactsFlow: StateFlow<List<PhoneContact>> = container.contactsRepository.contactsFlow
+    val callLogsFlow: StateFlow<List<CallLogEntry>> = container.callLogRepository.callLogsFlow
+    val voicemailsFlow: StateFlow<List<VoicemailItem>> = container.voicemailRepository.voicemailsFlow
+    val blockRulesFlow: StateFlow<List<BlockRule>> = container.blockedNumbersRepository.rulesFlow
+    val blockedLogsFlow: StateFlow<List<BlockedCallLog>> = container.blockedNumbersRepository.blockedLogsFlow
+    val inCallState: StateFlow<InCallUiState> = CallManager.uiState
+
+    private val _selectedTab = MutableStateFlow(PhoneTab.RECENTS)
+    val selectedTab: StateFlow<PhoneTab> = _selectedTab.asStateFlow()
+
+    private val _subDestination = MutableStateFlow(SubDestination.NONE)
+    val subDestination: StateFlow<SubDestination> = _subDestination.asStateFlow()
+
+    private val _recentsFilter = MutableStateFlow(RecentsFilter.ALL)
+    val recentsFilter: StateFlow<RecentsFilter> = _recentsFilter.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _dialpadOpen = MutableStateFlow(false)
+    val dialpadOpen: StateFlow<Boolean> = _dialpadOpen.asStateFlow()
+
+    private val _dialpadInput = MutableStateFlow("")
+    val dialpadInput: StateFlow<String> = _dialpadInput.asStateFlow()
+
+    private val _isDefaultDialer = MutableStateFlow(DefaultDialerHelper.isDefaultDialer(application))
+    val isDefaultDialer: StateFlow<Boolean> = _isDefaultDialer.asStateFlow()
+
+    private val _isCallScreeningHeld = MutableStateFlow(DefaultDialerHelper.isCallScreeningRoleHeld(application))
+    val isCallScreeningHeld: StateFlow<Boolean> = _isCallScreeningHeld.asStateFlow()
+
+    private val _prefillRulePattern = MutableStateFlow<String?>(null)
+    val prefillRulePattern: StateFlow<String?> = _prefillRulePattern.asStateFlow()
+
+    val groupedCallLogs: StateFlow<List<GroupedCallLogItem>> = combine(
+        callLogsFlow,
+        _recentsFilter,
+    ) { logs, filter ->
+        CallLogGrouper.group(CallLogGrouper.filterEntries(logs, filter))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val t9DialpadMatches: StateFlow<List<T9MatchResult>> = combine(
+        _dialpadInput,
+        contactsFlow,
+    ) { digits, contacts ->
+        if (digits.isBlank()) emptyList()
+        else T9DialerSearchEngine.search(digits, contacts.map { it.toSearchable() }).take(6)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val textSearchContacts: StateFlow<List<PhoneContact>> = combine(
+        _searchQuery,
+        contactsFlow,
+    ) { query, contacts ->
+        if (query.isBlank()) emptyList()
+        else {
+            val matchedIds = T9DialerSearchEngine
+                .filterContactsByText(query, contacts.map { it.toSearchable() })
+                .map { it.id }
+                .toSet()
+            contacts.filter { it.id in matchedIds }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val frequentContacts: StateFlow<List<PhoneContact>> = combine(
+        contactsFlow,
+        callLogsFlow,
+    ) { contacts, logs ->
+        val counts = HashMap<String, Int>()
+        for (log in logs) {
+            if (log.type == CallDirectionType.BLOCKED) continue
+            val key = log.number.filter { it.isDigit() }.takeLast(10)
+            if (key.length >= 7) {
+                counts[key] = (counts[key] ?: 0) + 1
+            }
+        }
+        contacts
+            .filter { !it.isFavorite }
+            .mapNotNull { contact ->
+                val score = contact.phones.maxOfOrNull { phone ->
+                    counts[phone.number.filter { it.isDigit() }.takeLast(10)] ?: 0
+                } ?: 0
+                if (score > 0) contact to score else null
+            }
+            .sortedByDescending { it.second }
+            .take(8)
+            .map { it.first }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun refreshAll() {
+        _isDefaultDialer.value = DefaultDialerHelper.isDefaultDialer(app)
+        _isCallScreeningHeld.value = DefaultDialerHelper.isCallScreeningRoleHeld(app)
+        container.contactsRepository.refresh()
+        container.blockedNumbersRepository.refresh()
+        container.callLogRepository.refresh()
+        container.voicemailRepository.refresh()
+    }
+
+    fun selectTab(tab: PhoneTab) {
+        _selectedTab.value = tab
+    }
+
+    fun openSubDestination(dest: SubDestination) {
+        _subDestination.value = dest
+    }
+
+    fun closeSubDestination() {
+        _subDestination.value = SubDestination.NONE
+        _prefillRulePattern.value = null
+    }
+
+    fun openBlockedRulesWithPattern(pattern: String) {
+        _prefillRulePattern.value = pattern
+        _subDestination.value = SubDestination.BLOCKED_NUMBERS
+    }
+
+    fun consumePrefillRulePattern() {
+        _prefillRulePattern.value = null
+    }
+
+    fun setRecentsFilter(filter: RecentsFilter) {
+        _recentsFilter.value = filter
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun openDialpad(prefillNumber: String? = null) {
+        if (prefillNumber != null) {
+            _dialpadInput.value = prefillNumber
+        }
+        _dialpadOpen.value = true
+    }
+
+    fun closeDialpad() {
+        _dialpadOpen.value = false
+    }
+
+    fun appendDialpadChar(ch: Char) {
+        _dialpadInput.value += ch
+    }
+
+    fun setDialpadInput(value: String) {
+        _dialpadInput.value = value
+    }
+
+    fun backspaceDialpad() {
+        val current = _dialpadInput.value
+        if (current.isNotEmpty()) {
+            _dialpadInput.value = current.dropLast(1)
+        }
+    }
+
+    fun clearDialpad() {
+        _dialpadInput.value = ""
+    }
+
+    // Contacts actions
+    fun saveContact(
+        displayName: String,
+        phoneNumber: String,
+        numberType: String = "Mobile",
+        isFavorite: Boolean = false,
+        email: String = "",
+        notes: String = "",
+        existing: PhoneContact? = null,
+    ): Boolean {
+        val ok = container.contactsRepository.saveContact(
+            displayName = displayName,
+            phoneNumber = phoneNumber,
+            numberType = numberType,
+            isFavorite = isFavorite,
+            email = email,
+            notes = notes,
+            existingContact = existing,
+        )
+        container.callLogRepository.refresh()
+        return ok
+    }
+
+    fun toggleFavorite(contact: PhoneContact) {
+        container.contactsRepository.toggleFavorite(contact)
+    }
+
+    fun deleteContact(contact: PhoneContact) {
+        container.contactsRepository.deleteContact(contact)
+    }
+
+    // Call log actions
+    fun deleteCallEntry(entry: CallLogEntry) {
+        container.callLogRepository.deleteEntry(entry)
+    }
+
+    fun clearCallHistory() {
+        container.callLogRepository.clearAll()
+    }
+
+    // Voicemail actions
+    fun markVoicemailRead(item: VoicemailItem) {
+        container.voicemailRepository.markRead(item)
+    }
+
+    fun deleteVoicemail(item: VoicemailItem) {
+        container.voicemailRepository.delete(item)
+    }
+
+    // Blocking & wildcard rule actions
+    fun addBlockRule(rawPattern: String, label: String): AddRuleResult {
+        val result = container.blockedNumbersRepository.addRule(rawPattern, label)
+        container.callLogRepository.refresh()
+        return result
+    }
+
+    fun updateBlockRule(ruleId: Long, rawPattern: String, label: String, enabled: Boolean): AddRuleResult {
+        return container.blockedNumbersRepository.updateRule(ruleId, rawPattern, label, enabled)
+    }
+
+    fun toggleBlockRule(ruleId: Long, enabled: Boolean) {
+        container.blockedNumbersRepository.setRuleEnabled(ruleId, enabled)
+    }
+
+    fun deleteBlockRule(ruleId: Long) {
+        container.blockedNumbersRepository.deleteRule(ruleId)
+    }
+
+    fun unblockNumber(number: String) {
+        container.blockedNumbersRepository.unblockExactNumber(number)
+        container.callLogRepository.refresh()
+    }
+
+    fun isExactNumberBlocked(number: String): Boolean =
+        container.blockedNumbersRepository.isExactNumberBlocked(number)
+
+    fun clearBlockedHistory() {
+        container.blockedNumbersRepository.clearBlockedLogs()
+        container.callLogRepository.refresh()
+    }
+
+    fun evaluateTestNumber(rawNumber: String, isSavedContact: Boolean = false): BlockDecision {
+        return container.blockedNumbersRepository.evaluateIncomingNumber(
+            rawNumber = rawNumber,
+            isSavedContact = isSavedContact,
+            presentation = TelecomManager.PRESENTATION_ALLOWED,
+            verificationStatus = Connection.VERIFICATION_STATUS_NOT_VERIFIED,
+        )
+    }
+
+    fun exportRulesJson(): String = container.blockedNumbersRepository.exportRulesJson()
+
+    fun importRulesJson(json: String): BlockedNumbersRepository.ImportResult =
+        container.blockedNumbersRepository.importRulesJson(json)
+
+    // Settings updates
+    fun setBlockUnknownPrivate(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setBlockUnknownPrivate(enabled)
+    }
+
+    fun setAllowContactsBypassPatterns(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setAllowContactsBypassPatterns(enabled)
+    }
+
+    fun setFilterSuspectedSpam(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setFilterSuspectedSpam(enabled)
+    }
+
+    fun setShowCallerAndSpamId(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setShowCallerAndSpamId(enabled)
+    }
+
+    fun setThemeMode(mode: ThemeMode) = viewModelScope.launch {
+        container.settingsRepository.setThemeMode(mode)
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setDynamicColorEnabled(enabled)
+    }
+
+    fun setContactSortOrder(order: ContactSortOrder) = viewModelScope.launch {
+        container.settingsRepository.setContactSortOrder(order)
+    }
+
+    fun setNameDisplayFormat(format: NameDisplayFormat) = viewModelScope.launch {
+        container.settingsRepository.setNameDisplayFormat(format)
+    }
+
+    fun setDialpadTonesEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setDialpadTonesEnabled(enabled)
+    }
+
+    fun setVibrateOnCallActions(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setVibrateOnCallActions(enabled)
+    }
+
+    fun setVoicemailNumber(number: String) = viewModelScope.launch {
+        container.settingsRepository.setVoicemailNumber(number)
+    }
+
+    fun setQuickResponses(responses: List<String>) = viewModelScope.launch {
+        container.settingsRepository.setQuickResponses(responses)
+    }
+}

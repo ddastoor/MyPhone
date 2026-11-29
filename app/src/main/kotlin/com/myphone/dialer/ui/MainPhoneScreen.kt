@@ -1,0 +1,708 @@
+package com.myphone.dialer.ui
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Voicemail
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import com.myphone.dialer.BuildConfig
+import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.telecom.DialerCallController
+import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
+import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.dialpad.DialpadSheet
+import com.myphone.dialer.ui.incall.InCallActivity
+import com.myphone.dialer.ui.settings.SettingsScreen
+import com.myphone.dialer.ui.tabs.ContactDetailSheet
+import com.myphone.dialer.ui.tabs.ContactsScreen
+import com.myphone.dialer.ui.tabs.CreateEditContactDialog
+import com.myphone.dialer.ui.tabs.FavoritesScreen
+import com.myphone.dialer.ui.tabs.RecentsScreen
+import com.myphone.dialer.ui.tabs.VoicemailScreen
+import com.myphone.dialer.ui.theme.CallAnswerGreen
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainPhoneScreen(
+    viewModel: MainViewModel,
+    onRequestDefaultDialer: () -> Unit,
+    onRequestCallScreeningRole: () -> Unit,
+) {
+    val context = LocalContext.current
+
+    val settings by viewModel.settingsFlow.collectAsState()
+    val contacts by viewModel.contactsFlow.collectAsState()
+    val callLogs by viewModel.callLogsFlow.collectAsState()
+    val groupedCalls by viewModel.groupedCallLogs.collectAsState()
+    val voicemails by viewModel.voicemailsFlow.collectAsState()
+    val blockRules by viewModel.blockRulesFlow.collectAsState()
+    val blockedLogs by viewModel.blockedLogsFlow.collectAsState()
+    val inCallState by viewModel.inCallState.collectAsState()
+
+    val selectedTab by viewModel.selectedTab.collectAsState()
+    val subDestination by viewModel.subDestination.collectAsState()
+    val recentsFilter by viewModel.recentsFilter.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val dialpadOpen by viewModel.dialpadOpen.collectAsState()
+    val dialpadInput by viewModel.dialpadInput.collectAsState()
+    val t9Matches by viewModel.t9DialpadMatches.collectAsState()
+    val searchMatches by viewModel.textSearchContacts.collectAsState()
+    val frequentContacts by viewModel.frequentContacts.collectAsState()
+    val isDefaultDialer by viewModel.isDefaultDialer.collectAsState()
+    val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsState()
+    val prefillRulePattern by viewModel.prefillRulePattern.collectAsState()
+
+    var selectedContactForDetail by remember { mutableStateOf<PhoneContact?>(null) }
+    var showCreateContactDialog by remember { mutableStateOf(false) }
+    var createContactInitialNumber by remember { mutableStateOf("") }
+    var editingContact by remember { mutableStateOf<PhoneContact?>(null) }
+    var deviceInfoDialogMessage by remember { mutableStateOf<String?>(null) }
+
+    fun placeCall(number: String) {
+        DialerCallController.placeCall(
+            context = context,
+            rawNumber = number,
+            onShowDeviceInfoDialog = { msg -> deviceInfoDialogMessage = msg },
+        )
+    }
+
+    BackHandler(enabled = subDestination != SubDestination.NONE || dialpadOpen || searchQuery.isNotEmpty()) {
+        when {
+            subDestination != SubDestination.NONE -> viewModel.closeSubDestination()
+            dialpadOpen -> viewModel.closeDialpad()
+            searchQuery.isNotEmpty() -> viewModel.setSearchQuery("")
+        }
+    }
+
+    when (subDestination) {
+        SubDestination.BLOCKED_NUMBERS -> {
+            BlockedNumbersScreen(
+                rules = blockRules,
+                blockedLogs = blockedLogs,
+                settings = settings,
+                isDefaultDialer = isDefaultDialer,
+                isCallScreeningHeld = isCallScreeningHeld,
+                prefillPattern = prefillRulePattern,
+                onConsumePrefillPattern = viewModel::consumePrefillRulePattern,
+                onRequestDefaultDialer = onRequestDefaultDialer,
+                onRequestCallScreeningRole = onRequestCallScreeningRole,
+                onToggleBlockUnknown = viewModel::setBlockUnknownPrivate,
+                onToggleAllowContactsBypass = viewModel::setAllowContactsBypassPatterns,
+                onAddRule = viewModel::addBlockRule,
+                onUpdateRule = viewModel::updateBlockRule,
+                onToggleRule = viewModel::toggleBlockRule,
+                onDeleteRule = viewModel::deleteBlockRule,
+                onClearBlockedHistory = viewModel::clearBlockedHistory,
+                onEvaluateTestNumber = viewModel::evaluateTestNumber,
+                onExportRulesJson = viewModel::exportRulesJson,
+                onImportRulesJson = viewModel::importRulesJson,
+                onBack = viewModel::closeSubDestination,
+            )
+            return
+        }
+
+        SubDestination.SETTINGS -> {
+            SettingsScreen(
+                settings = settings,
+                isDefaultDialer = isDefaultDialer,
+                isCallScreeningHeld = isCallScreeningHeld,
+                onRequestDefaultDialer = onRequestDefaultDialer,
+                onRequestCallScreeningRole = onRequestCallScreeningRole,
+                onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
+                onSetFilterSpam = viewModel::setFilterSuspectedSpam,
+                onSetCallerIdSpam = viewModel::setShowCallerAndSpamId,
+                onSetThemeMode = viewModel::setThemeMode,
+                onSetDynamicColor = viewModel::setDynamicColorEnabled,
+                onSetSortOrder = viewModel::setContactSortOrder,
+                onSetDialpadTones = viewModel::setDialpadTonesEnabled,
+                onSetVibrateActions = viewModel::setVibrateOnCallActions,
+                onSetVoicemailNumber = viewModel::setVoicemailNumber,
+                onSetQuickResponses = viewModel::setQuickResponses,
+                onBack = viewModel::closeSubDestination,
+            )
+            return
+        }
+
+        SubDestination.CALL_HISTORY -> {
+            var confirmClearAll by remember { mutableStateOf(false) }
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text("Call history") },
+                        navigationIcon = {
+                            IconButton(onClick = viewModel::closeSubDestination) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            }
+                        },
+                        actions = {
+                            if (groupedCalls.isNotEmpty()) {
+                                TextButton(onClick = { confirmClearAll = true }) {
+                                    Text("Clear history")
+                                }
+                            }
+                        },
+                    )
+                },
+            ) { padding ->
+                RecentsScreen(
+                    groupedCalls = groupedCalls,
+                    activeFilter = recentsFilter,
+                    onSelectFilter = viewModel::setRecentsFilter,
+                    onCallNumber = ::placeCall,
+                    onMessageNumber = { DialerCallController.openSms(context, it) },
+                    onEditBeforeCall = { viewModel.openDialpad(it) },
+                    onCreateContact = { num ->
+                        createContactInitialNumber = num
+                        editingContact = null
+                        showCreateContactDialog = true
+                    },
+                    onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
+                    onDeleteCallEntry = viewModel::deleteCallEntry,
+                    modifier = Modifier.padding(padding),
+                )
+            }
+            if (confirmClearAll) {
+                AlertDialog(
+                    onDismissRequest = { confirmClearAll = false },
+                    title = { Text("Clear call history?") },
+                    text = { Text("All local and call history entries will be permanently removed.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            viewModel.clearCallHistory()
+                            confirmClearAll = false
+                        }) { Text("Clear") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
+                    },
+                )
+            }
+            return
+        }
+
+        SubDestination.NONE -> Unit
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, bottom = 4.dp),
+                ) {
+                    GooglePhoneSearchBar(
+                        query = searchQuery,
+                        onQueryChange = viewModel::setSearchQuery,
+                        onOpenCallHistory = { viewModel.openSubDestination(SubDestination.CALL_HISTORY) },
+                        onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
+                        onOpenSettings = { viewModel.openSubDestination(SubDestination.SETTINGS) },
+                    )
+
+                    if (inCallState.hasActiveOrRingingCall) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    context.startActivity(
+                                        Intent(context, InCallActivity::class.java).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                        }
+                                    )
+                                },
+                            color = CallAnswerGreen,
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.PhoneInTalk, contentDescription = null, tint = Color.White)
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Tap to return to active call • ${
+                                        inCallState.primaryCall?.displayName ?: inCallState.primaryCall?.number.orEmpty()
+                                    }",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+
+                    if (!isDefaultDialer) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Set Phone as default to handle calls & pattern blocking",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Button(onClick = onRequestDefaultDialer) {
+                                    Text("Set default")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            bottomBar = {
+                if (!dialpadOpen) {
+                    NavigationBar {
+                        PhoneTab.entries.forEach { tab ->
+                            val selected = selectedTab == tab
+                            val icon = when (tab) {
+                                PhoneTab.FAVORITES -> if (selected) Icons.Rounded.Star else Icons.Rounded.StarOutline
+                                PhoneTab.RECENTS -> Icons.Rounded.History
+                                PhoneTab.CONTACTS -> Icons.Rounded.Contacts
+                                PhoneTab.VOICEMAIL -> Icons.Rounded.Voicemail
+                            }
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(tab) },
+                                icon = { Icon(icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (!dialpadOpen && searchQuery.isEmpty()) {
+                    FloatingActionButton(
+                        onClick = { viewModel.openDialpad() },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = RoundedCornerShape(18.dp),
+                    ) {
+                        Icon(Icons.Rounded.Dialpad, contentDescription = "Open dialpad")
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                if (searchQuery.isNotBlank()) {
+                    SearchResultsOverlay(
+                        query = searchQuery,
+                        matches = searchMatches,
+                        onCallNumber = ::placeCall,
+                        onOpenContact = { selectedContactForDetail = it },
+                    )
+                } else {
+                    when (selectedTab) {
+                        PhoneTab.FAVORITES -> FavoritesScreen(
+                            contacts = contacts,
+                            frequentContacts = frequentContacts,
+                            onCallNumber = ::placeCall,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onOpenContactDetail = { selectedContactForDetail = it },
+                        )
+
+                        PhoneTab.RECENTS -> RecentsScreen(
+                            groupedCalls = groupedCalls,
+                            activeFilter = recentsFilter,
+                            onSelectFilter = viewModel::setRecentsFilter,
+                            onCallNumber = ::placeCall,
+                            onMessageNumber = { DialerCallController.openSms(context, it) },
+                            onEditBeforeCall = { viewModel.openDialpad(it) },
+                            onCreateContact = { num ->
+                                createContactInitialNumber = num
+                                editingContact = null
+                                showCreateContactDialog = true
+                            },
+                            onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
+                            onDeleteCallEntry = viewModel::deleteCallEntry,
+                        )
+
+                        PhoneTab.CONTACTS -> ContactsScreen(
+                            contacts = contacts,
+                            sortOrder = settings.contactSortOrder,
+                            onCreateContact = {
+                                createContactInitialNumber = ""
+                                editingContact = null
+                                showCreateContactDialog = true
+                            },
+                            onOpenContactDetail = { selectedContactForDetail = it },
+                            onCallNumber = ::placeCall,
+                        )
+
+                        PhoneTab.VOICEMAIL -> VoicemailScreen(
+                            voicemails = voicemails,
+                            voicemailNumber = settings.voicemailNumber,
+                            onCallVoicemail = { placeCall(settings.voicemailNumber) },
+                            onCallNumber = ::placeCall,
+                            onMarkRead = viewModel::markVoicemailRead,
+                            onDeleteVoicemail = viewModel::deleteVoicemail,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Slide-up Dialpad overlay
+        AnimatedVisibility(
+            visible = dialpadOpen,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            DialpadSheet(
+                input = dialpadInput,
+                t9Matches = t9Matches,
+                tonesEnabled = settings.dialpadTonesEnabled,
+                vibrateEnabled = settings.vibrateOnCallActions,
+                voicemailNumber = settings.voicemailNumber,
+                onDigitClick = viewModel::appendDialpadChar,
+                onBackspace = viewModel::backspaceDialpad,
+                onClearAll = viewModel::clearDialpad,
+                onCall = { number ->
+                    placeCall(number)
+                    viewModel.closeDialpad()
+                },
+                onCreateContact = { num ->
+                    createContactInitialNumber = num
+                    editingContact = null
+                    showCreateContactDialog = true
+                },
+                onDismiss = viewModel::closeDialpad,
+            )
+        }
+    }
+
+    selectedContactForDetail?.let { contact ->
+        val freshContact = contacts.firstOrNull { it.id == contact.id } ?: contact
+        val contactCalls = remember(callLogs, freshContact) {
+            val digitsSet = freshContact.phones.map {
+                PhoneNumberNormalizer.sanitizeIncomingHandle(it.number).removePrefix("+")
+            }.toSet()
+            callLogs.filter {
+                PhoneNumberNormalizer.sanitizeIncomingHandle(it.number).removePrefix("+") in digitsSet
+            }
+        }
+        val isBlocked = freshContact.phones.any { viewModel.isExactNumberBlocked(it.number) }
+
+        ContactDetailSheet(
+            contact = freshContact,
+            recentCalls = contactCalls,
+            isBlocked = isBlocked,
+            onDismiss = { selectedContactForDetail = null },
+            onToggleFavorite = { viewModel.toggleFavorite(freshContact) },
+            onCallNumber = { num ->
+                selectedContactForDetail = null
+                placeCall(num)
+            },
+            onMessageNumber = { num -> DialerCallController.openSms(context, num) },
+            onEdit = {
+                editingContact = freshContact
+                createContactInitialNumber = freshContact.primaryNumber
+                selectedContactForDetail = null
+                showCreateContactDialog = true
+            },
+            onBlockOrUnblock = {
+                val primary = freshContact.primaryNumber
+                if (isBlocked) {
+                    viewModel.unblockNumber(primary)
+                } else if (primary.isNotBlank()) {
+                    viewModel.addBlockRule(primary, freshContact.displayName)
+                }
+            },
+            onDelete = {
+                viewModel.deleteContact(freshContact)
+                selectedContactForDetail = null
+            },
+        )
+    }
+
+    if (showCreateContactDialog) {
+        CreateEditContactDialog(
+            initialNumber = createContactInitialNumber,
+            existingContact = editingContact,
+            onDismiss = {
+                showCreateContactDialog = false
+                editingContact = null
+            },
+            onSave = { name, phone, label, isFav, email ->
+                viewModel.saveContact(
+                    displayName = name,
+                    phoneNumber = phone,
+                    numberType = label,
+                    isFavorite = isFav,
+                    email = email,
+                    existing = editingContact,
+                )
+                showCreateContactDialog = false
+                editingContact = null
+            },
+        )
+    }
+
+    deviceInfoDialogMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { deviceInfoDialogMessage = null },
+            title = { Text("Device code") },
+            text = { Text(msg) },
+            confirmButton = {
+                TextButton(onClick = { deviceInfoDialogMessage = null }) { Text("OK") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun GooglePhoneSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpenCallHistory: () -> Unit,
+    onOpenBlockedNumbers: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .height(52.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Search",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search contacts & places",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenSettings),
+                ) {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Call history") },
+                        leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenCallHistory()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Blocked numbers & patterns") },
+                        leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenBlockedNumbers()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Settings") },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenSettings()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultsOverlay(
+    query: String,
+    matches: List<PhoneContact>,
+    onCallNumber: (String) -> Unit,
+    onOpenContact: (PhoneContact) -> Unit,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        if (query.any { it.isDigit() }) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onCallNumber(query) }
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Call,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        text = "Call $query",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+        items(matches, key = { it.id }) { contact ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenContact(contact) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ContactAvatar(
+                    displayName = contact.displayName,
+                    number = contact.primaryNumber,
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(contact.displayName, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
+                    Icon(
+                        Icons.Rounded.Call,
+                        contentDescription = "Call",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}

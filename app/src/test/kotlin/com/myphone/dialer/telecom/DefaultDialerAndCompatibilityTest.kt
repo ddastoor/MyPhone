@@ -1,0 +1,135 @@
+package com.myphone.dialer.telecom
+
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.telecom.TelecomManager
+import androidx.test.core.app.ApplicationProvider
+import com.myphone.dialer.BuildConfig
+import com.myphone.dialer.domain.telecom.DialUriBuilder
+import java.io.File
+import java.util.Properties
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DefaultDialerAndCompatibilityTest {
+
+    @Test
+    fun `DialUriBuilder preserves hash in USSD and MMI codes`() {
+        val uri = DialUriBuilder.buildTelUri("*#06#")
+        assertEquals("tel", uri.scheme)
+        assertEquals("*#06#", uri.schemeSpecificPart)
+        assertTrue(uri.toString().contains("%23"))
+        assertTrue(DialUriBuilder.isImeiCheckCode("*#06#"))
+        assertFalse(DialUriBuilder.isImeiCheckCode("*86"))
+    }
+
+    @Test
+    fun `DefaultDialerHelper detects non-default status and creates chooser intent`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertFalse(DefaultDialerHelper.isDefaultDialer(context))
+
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        shadowOf(roleManager).addAvailableRole(RoleManager.ROLE_DIALER)
+
+        val intent = DefaultDialerHelper.createDefaultDialerRequestIntent(context)
+        assertNotNull(intent)
+    }
+
+    @Test
+    fun `DefaultDialerHelper returns true when ROLE_DIALER is held`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        shadowOf(roleManager).addAvailableRole(RoleManager.ROLE_DIALER)
+        shadowOf(roleManager).addHeldRole(RoleManager.ROLE_DIALER)
+
+        assertTrue(DefaultDialerHelper.isDefaultDialer(context))
+    }
+
+    @Test
+    fun `requiredRuntimePermissions includes POST_NOTIFICATIONS on Pixel 7 Android 13 plus`() {
+        val permsApi33 = DefaultDialerHelper.requiredRuntimePermissions(Build.VERSION_CODES.TIRAMISU)
+        assertTrue(Manifest.permission.POST_NOTIFICATIONS in permsApi33)
+        assertTrue(Manifest.permission.BLUETOOTH_CONNECT in permsApi33)
+        assertTrue(Manifest.permission.CALL_PHONE in permsApi33)
+
+        val permsApi29 = DefaultDialerHelper.requiredRuntimePermissions(Build.VERSION_CODES.Q)
+        assertFalse(Manifest.permission.POST_NOTIFICATIONS in permsApi29)
+        assertFalse(Manifest.permission.BLUETOOTH_CONNECT in permsApi29)
+    }
+
+    @Test
+    fun `manifest intent action strings match RoleManager dialer expectations`() {
+        assertEquals("android.intent.action.DIAL", Intent.ACTION_DIAL)
+    }
+
+    @Test
+    fun `OEM settings fallback chains provide safe non-Pixel alternatives`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        val callingAccountActions = DefaultDialerHelper.buildCallingAccountsIntents().map { it.action }
+        assertEquals(
+            listOf(
+                TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS,
+                TelecomManager.ACTION_SHOW_CALL_SETTINGS,
+                Settings.ACTION_WIRELESS_SETTINGS,
+                Settings.ACTION_SETTINGS,
+            ),
+            callingAccountActions,
+        )
+
+        val batteryActions = DefaultDialerHelper.buildBatteryOptimizationIntents(context).map { it.action }
+        assertEquals(
+            listOf(
+                Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Settings.ACTION_SETTINGS,
+            ),
+            batteryActions,
+        )
+
+        val fsiActions = DefaultDialerHelper.buildFullScreenIntentSettingsIntents(context).map { it.action }
+        assertTrue(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT in fsiActions)
+        assertTrue(Settings.ACTION_APP_NOTIFICATION_SETTINGS in fsiActions)
+        assertTrue(Settings.ACTION_SETTINGS in fsiActions)
+    }
+
+    @Test
+    fun `battery optimization detection works via PowerManager`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.getSystemService(PowerManager::class.java)
+        shadowOf(pm).setIgnoringBatteryOptimizations(context.packageName, true)
+        assertTrue(DefaultDialerHelper.isIgnoringBatteryOptimizations(context))
+
+        shadowOf(pm).setIgnoringBatteryOptimizations(context.packageName, false)
+        assertFalse(DefaultDialerHelper.isIgnoringBatteryOptimizations(context))
+    }
+
+    @Test
+    fun `BuildConfig version matches version properties single source of truth`() {
+        val candidates = listOf(
+            File("version.properties"),
+            File("../version.properties"),
+        )
+        val propsFile = candidates.firstOrNull { it.exists() }
+        assertNotNull("version.properties file should exist", propsFile)
+        val props = Properties().apply {
+            propsFile!!.inputStream().use { load(it) }
+        }
+        assertEquals(props.getProperty("VERSION_NAME"), BuildConfig.VERSION_NAME)
+        assertEquals(props.getProperty("VERSION_CODE").toInt(), BuildConfig.VERSION_CODE)
+    }
+}

@@ -1,0 +1,160 @@
+package com.myphone.dialer
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.myphone.dialer.telecom.DefaultDialerHelper
+import com.myphone.dialer.ui.MainPhoneScreen
+import com.myphone.dialer.ui.MainViewModel
+import com.myphone.dialer.ui.PhoneTab
+import com.myphone.dialer.ui.theme.MyPhoneTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val mainViewModel: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        handleIncomingIntent(intent)
+
+        setContent {
+            val settings by mainViewModel.settingsFlow.collectAsState()
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            var hasPromptedDefaultOnLaunch by rememberSaveable { mutableStateOf(false) }
+
+            val permissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions(),
+            ) {
+                mainViewModel.refreshAll()
+            }
+
+            fun requestMissingPermissions() {
+                val missing = DefaultDialerHelper.requiredRuntimePermissions().filter { perm ->
+                    ContextCompat.checkSelfPermission(this@MainActivity, perm) !=
+                        PackageManager.PERMISSION_GRANTED
+                }
+                if (missing.isNotEmpty()) {
+                    permissionLauncher.launch(missing.toTypedArray())
+                }
+            }
+
+            val defaultDialerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) {
+                mainViewModel.refreshAll()
+                requestMissingPermissions()
+            }
+
+            val callScreeningLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) {
+                mainViewModel.refreshAll()
+            }
+
+            fun launchDefaultDialerChooser() {
+                val intent = DefaultDialerHelper.createDefaultDialerRequestIntent(this@MainActivity)
+                if (intent != null) {
+                    runCatching { defaultDialerLauncher.launch(intent) }
+                } else {
+                    mainViewModel.refreshAll()
+                }
+            }
+
+            fun launchCallScreeningChooser() {
+                val intent = DefaultDialerHelper.createCallScreeningRoleIntent(this@MainActivity)
+                if (intent != null) {
+                    runCatching { callScreeningLauncher.launch(intent) }
+                } else {
+                    mainViewModel.refreshAll()
+                }
+            }
+
+            // Prompt the system Default Phone App chooser on launch if not currently default
+            LaunchedEffect(Unit) {
+                if (!hasPromptedDefaultOnLaunch) {
+                    hasPromptedDefaultOnLaunch = true
+                    if (!DefaultDialerHelper.isDefaultDialer(this@MainActivity)) {
+                        launchDefaultDialerChooser()
+                    } else {
+                        requestMissingPermissions()
+                    }
+                }
+            }
+
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        mainViewModel.refreshAll()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            MyPhoneTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColorEnabled,
+            ) {
+                MainPhoneScreen(
+                    viewModel = mainViewModel,
+                    onRequestDefaultDialer = ::launchDefaultDialerChooser,
+                    onRequestCallScreeningRole = ::launchCallScreeningChooser,
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            ACTION_OPEN_DIALPAD, Intent.ACTION_CALL_BUTTON -> {
+                mainViewModel.openDialpad()
+            }
+            Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
+                val data: Uri? = intent.data
+                val type = intent.type
+                if (type == "vnd.android.cursor.dir/calls") {
+                    mainViewModel.selectTab(PhoneTab.RECENTS)
+                    return
+                }
+                if (data != null && data.scheme.equals("tel", ignoreCase = true)) {
+                    val number = data.schemeSpecificPart.orEmpty()
+                    mainViewModel.openDialpad(number)
+                } else if (intent.action == Intent.ACTION_DIAL) {
+                    mainViewModel.openDialpad()
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_OPEN_DIALPAD = "com.myphone.dialer.action.OPEN_DIALPAD"
+    }
+}
