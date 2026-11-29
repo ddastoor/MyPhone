@@ -4,8 +4,11 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.telecom.Call
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.rounded.AddIcCall
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.HeadsetMic
@@ -50,22 +55,32 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -285,41 +300,21 @@ fun InCallScreen(
                     Text("Message", color = Color.White)
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        FloatingActionButton(
-                            onClick = { onDecline(null) },
-                            containerColor = CallEndRed,
-                            contentColor = Color.White,
-                            shape = CircleShape,
-                            modifier = Modifier.size(68.dp),
-                        ) {
-                            Icon(Icons.Rounded.CallEnd, contentDescription = "Decline", modifier = Modifier.size(30.dp))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text("Decline", color = Color.White.copy(alpha = 0.85f))
-                    }
+                IncomingCallSwipeBar(
+                    onAnswer = onAnswer,
+                    onDecline = { onDecline(null) },
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        FloatingActionButton(
-                            onClick = onAnswer,
-                            containerColor = CallAnswerGreen,
-                            contentColor = Color.White,
-                            shape = CircleShape,
-                            modifier = Modifier.size(68.dp),
-                        ) {
-                            Icon(Icons.Rounded.Call, contentDescription = "Answer", modifier = Modifier.size(30.dp))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text("Answer", color = Color.White.copy(alpha = 0.85f))
-                    }
-                }
+                Text(
+                    text = "Swipe right to answer • Swipe left to decline",
+                    color = Color.White.copy(alpha = 0.68f),
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 16.dp),
+                )
             } else {
                 if (showKeypad) {
                     // IVR entered digits + Paste & Send OTP / Account helper
@@ -629,6 +624,152 @@ fun InCallScreen(
                 TextButton(onClick = onCancelSimSelection) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun IncomingCallSwipeBar(
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val puckSize = 64.dp
+    val horizontalInset = 6.dp
+    val puckSizePx = with(density) { puckSize.toPx() }
+    val insetPx = with(density) { horizontalInset.toPx() }
+
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+    val maxTravelPx = ((trackWidthPx - puckSizePx - insetPx * 2f) / 2f).coerceAtLeast(1f)
+    val thresholdPx = maxTravelPx * 0.75f
+
+    var rawDragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    val animatedOffsetPx by animateFloatAsState(
+        targetValue = if (isDragging) rawDragOffsetPx else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "incoming_swipe_offset",
+    )
+
+    val fraction = (animatedOffsetPx / maxTravelPx).coerceIn(-1f, 1f)
+    val trackColor = when {
+        fraction > 0f -> lerp(Color.White.copy(alpha = 0.14f), CallAnswerGreen.copy(alpha = 0.55f), fraction)
+        fraction < 0f -> lerp(Color.White.copy(alpha = 0.14f), CallEndRed.copy(alpha = 0.55f), -fraction)
+        else -> Color.White.copy(alpha = 0.14f)
+    }
+
+    val puckContainerColor = when {
+        fraction > 0.25f -> lerp(Color.White, CallAnswerGreen, ((fraction - 0.25f) / 0.75f).coerceIn(0f, 1f))
+        fraction < -0.25f -> lerp(Color.White, CallEndRed, ((-fraction - 0.25f) / 0.75f).coerceIn(0f, 1f))
+        else -> Color.White
+    }
+
+    val puckIconColor = when {
+        abs(fraction) > 0.5f -> Color.White
+        else -> Color(0xFF0E1A2B)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(76.dp)
+            .testTag("incoming_call_swipe_bar")
+            .clip(RoundedCornerShape(38.dp))
+            .background(trackColor)
+            .onSizeChanged { trackWidthPx = it.width.toFloat() }
+            .pointerInput(maxTravelPx) {
+                detectHorizontalDragGestures(
+                    onDragStart = { isDragging = true },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        rawDragOffsetPx = (rawDragOffsetPx + dragAmount).coerceIn(-maxTravelPx, maxTravelPx)
+                    },
+                    onDragEnd = {
+                        val finalOffset = rawDragOffsetPx
+                        isDragging = false
+                        rawDragOffsetPx = 0f
+                        when {
+                            finalOffset >= thresholdPx -> {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onAnswer()
+                            }
+                            finalOffset <= -thresholdPx -> {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onDecline()
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        rawDragOffsetPx = 0f
+                    },
+                )
+            }
+            .padding(horizontal = horizontalInset),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.alpha((1f - fraction.coerceAtLeast(0f) * 1.4f).coerceIn(0.15f, 1f)),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CallEnd,
+                    contentDescription = null,
+                    tint = Color(0xFFFFB4AB),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Decline",
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.alpha((1f - (-fraction).coerceAtLeast(0f) * 1.4f).coerceIn(0.15f, 1f)),
+            ) {
+                Text(
+                    text = "Answer",
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = Color(0xFFA8F5B5),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        // Draggable center puck
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(animatedOffsetPx.roundToInt(), 0) }
+                .size(puckSize)
+                .clip(CircleShape)
+                .background(puckContainerColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (fraction < -0.25f) Icons.Rounded.CallEnd else Icons.Rounded.Call,
+                contentDescription = "Swipe right to answer or left to decline",
+                tint = puckIconColor,
+                modifier = Modifier.size(28.dp),
+            )
+        }
     }
 }
 

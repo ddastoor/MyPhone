@@ -3,11 +3,11 @@
 A clean, Material 3 Google Phone clone for private personal use (`com.myphone.dialer`), built with Jetpack Compose, Android Telecom (`InCallService` + `CallScreeningService`), and wildcard (`*` / `?`) call-blocking support.
 
 ## Download & Installable APK
-- **GitHub Releases:** [Latest Release (`MyPhone-v1.1.0.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
+- **GitHub Releases:** [Latest Release (`MyPhone-v1.2.0.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
 - **Local Release Build:** `dist/MyPhone-v<version>.apk` (and `MyPhone-installable.apk`), R8-shrunk, signed with APK Signature Schemes v1, v2, and v3, and 16 KB page-aligned.
 - **Version Sync (Single Source of Truth):**
   - [`version.properties`](./version.properties) defines `VERSION_NAME` and `VERSION_CODE`.
-  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.1.0`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.1.0.apk`) and GitHub Release tag (`v1.1.0`).
+  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.2.0`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.2.0.apk`) and GitHub Release tag (`v1.2.0`).
 - **Compatibility:**
   - Works on **all Android 10+ phones** (Pixel, Samsung One UI, OnePlus/Oppo/Realme OxygenOS/ColorOS, Xiaomi/Redmi/Poco HyperOS/MIUI, Vivo/iQOO FuntouchOS, Motorola, Sony, Nothing, etc.) as well as **future Android releases** (`minSdk = 29`, `targetSdk = 36`, universal `arm64-v8a`/`armeabi-v7a`/`x86`/`x86_64`).
   - Dual-SIM support (`STATE_SELECT_PHONE_ACCOUNT` SIM chooser dialog with "Set as default for calls").
@@ -17,9 +17,9 @@ A clean, Material 3 Google Phone clone for private personal use (`com.myphone.di
 ### Installing on Any Android Phone (Pixel or Non-Pixel)
 Via ADB:
 ```bash
-adb install -r dist/MyPhone-v1.1.0.apk
+adb install -r dist/MyPhone-v1.2.0.apk
 ```
-Or download `MyPhone-v1.1.0.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
+Or download `MyPhone-v1.2.0.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
 
 On first launch (or whenever it is not the default phone app), the app automatically checks `RoleManager.ROLE_DIALER` (with `ACTION_CHANGE_DEFAULT_DIALER` fallback for older/OEM skins) and pops up the Android **Default Phone App chooser**.
 
@@ -41,14 +41,15 @@ On first launch (or whenever it is not the default phone app), the app automatic
   - **Voicemail:** Visual voicemail list with playback progress, transcription text, call-back, delete, and one-tap voicemail dial (`*86` configurable).
   - **Dialpad:** Slide-up keypad with live T9 contact search (including diacritic normalization), DTMF tones + haptics, `0` long-press `+`, `1` long-press Voicemail, `*` long-press `,` (2s IVR pause), `#` long-press `;` (IVR wait prompt), clipboard paste, 2-tap redial, and USSD/MMI `#` URI encoding (`*#06#`).
   - **In-Call & Interactive Voice Response (IVR) Screen:**
-    - Incoming call screen (Answer, Decline, Decline with customizable Quick SMS, volume-key ringer silence), Dual-SIM account chooser, and proximity screen-off lock when held to ear.
+    - **Anti-Pocket-Pickup Swipe Bar:** Incoming calls use a Google Phone-style horizontal swipe mechanism (**swipe left-to-right to answer**, **swipe right-to-left to decline**); taps, vertical rubs, and short accidental pocket brushes snap back without picking up, alongside quick SMS decline and volume-key ringer silence.
+    - Dual-SIM account chooser, and proximity screen-off lock when held to ear.
     - Full IVR Keypad mode with serialized non-overlapping DTMF tone queue, local audible DTMF + haptic feedback, `ABC`–`WXYZ` dial-by-name sublabels, concurrent **Mute** and **Speaker / Audio route** controls, **Paste & send** for SMS OTPs/account numbers, and `"Send IVR tones?"` confirmation dialogs for `;` post-dial extensions.
     - Ongoing call controls: live timer, Mute, DTMF Keypad, Speaker/Bluetooth/Headset audio routing, Hold/Resume, Swap, Merge Conference, Add Call, and End Call.
   - **Settings:** Blocked numbers & wildcard rules, Caller ID & spam, Theme (System / Light / Dark + Material You dynamic color with clean fallback on non-Pixel skins), Contact sort order, Dialpad tones & haptics, Quick responses, Voicemail number, Calling accounts (with OEM fallback intents), Device & background reliability, and About (synced version & build number).
 
 ## Building, Testing, & Releasing
 ```bash
-# Run all 62 unit, integration, and Robolectric Compose UI tests
+# Run all 66 unit, integration, and Robolectric Compose UI gesture tests
 ./gradlew testDebugUnitTest
 
 # Build and verify aligned/signed APK matching version.properties

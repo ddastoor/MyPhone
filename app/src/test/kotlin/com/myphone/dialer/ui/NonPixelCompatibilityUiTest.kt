@@ -9,8 +9,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.telecom.InCallUiState
@@ -265,5 +268,48 @@ class NonPixelCompatibilityUiTest {
 
         composeRule.onNodeWithText("Call").assertIsEnabled().performClick()
         assertEquals("+14155550199", populated)
+    }
+
+    @Test
+    fun `IncomingCallSwipeBar works on compact 360x640 non-Pixel viewport`() {
+        var answered = 0
+        val state = InCallUiState(
+            primaryCall = ManagedCallUi(
+                id = "compact1",
+                number = "+18005550199",
+                displayName = "Alex",
+                state = Call.STATE_RINGING,
+                connectTimeMillis = 0L,
+                isHoldable = false,
+                isConference = false,
+                verificationStatus = 0,
+            )
+        )
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                InCallScreen(
+                    state = state,
+                    quickResponses = emptyList(),
+                    onAnswer = { answered++ },
+                    onDecline = {},
+                    onHangUp = {},
+                    onToggleMute = {},
+                    onSelectAudioRoute = {},
+                    onToggleHold = {},
+                    onSwapCalls = {},
+                    onMergeCalls = {},
+                    onAddCall = {},
+                    onPlayDtmf = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("incoming_call_swipe_bar").assertIsDisplayed().performClick()
+        assertEquals(0, answered)
+
+        composeRule.onNodeWithTag("incoming_call_swipe_bar").performTouchInput {
+            swipeRight()
+        }
+        assertEquals(1, answered)
     }
 }
