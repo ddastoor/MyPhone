@@ -70,6 +70,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -429,6 +430,9 @@ fun MainPhoneScreen(
             exit = slideOutVertically(targetOffsetY = { it }),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
+            val lastOutgoing = remember(callLogs) {
+                callLogs.firstOrNull { it.type == CallDirectionType.OUTGOING }?.number
+            }
             DialpadSheet(
                 input = dialpadInput,
                 t9Matches = t9Matches,
@@ -448,6 +452,8 @@ fun MainPhoneScreen(
                     showCreateContactDialog = true
                 },
                 onDismiss = viewModel::closeDialpad,
+                lastOutgoingNumber = lastOutgoing,
+                onPopulateInput = viewModel::setDialpadInput,
             )
         }
     }

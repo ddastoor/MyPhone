@@ -5,6 +5,7 @@ import android.content.pm.ServiceInfo
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.PowerManager
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
@@ -24,6 +25,7 @@ import com.myphone.dialer.ui.incall.InCallActivity
 class PhoneInCallService : InCallService() {
 
     private var activeRingtone: Ringtone? = null
+    private var proximityWakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -31,6 +33,7 @@ class PhoneInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        releaseProximityWakeLock()
         stopRingtone()
         CallManager.detachService(this)
         super.onDestroy()
@@ -83,7 +86,54 @@ class PhoneInCallService : InCallService() {
 
     override fun onSilenceRinger() {
         super.onSilenceRinger()
+        silenceIncomingRinger()
+    }
+
+    fun silenceIncomingRinger() {
         stopRingtone()
+    }
+
+    fun updateProximityWakeLock() {
+        val state = CallManager.uiState.value
+        val callState = state.primaryCall?.state
+        val isActiveEarCall = callState == Call.STATE_DIALING ||
+            callState == Call.STATE_CONNECTING ||
+            callState == Call.STATE_ACTIVE
+        val shouldAcquire = isActiveEarCall &&
+            state.audioRoute == AudioRouteOption.EARPIECE &&
+            !state.isInCallKeypadOpen
+
+        if (shouldAcquire) {
+            acquireProximityWakeLock()
+        } else {
+            releaseProximityWakeLock()
+        }
+    }
+
+    private fun acquireProximityWakeLock() {
+        runCatching {
+            val pm = getSystemService(PowerManager::class.java) ?: return
+            if (!pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+            val wl = proximityWakeLock ?: pm.newWakeLock(
+                PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                "myphone:incall_proximity",
+            ).apply {
+                setReferenceCounted(false)
+                proximityWakeLock = this
+            }
+            if (!wl.isHeld) {
+                wl.acquire(4 * 60 * 60 * 1000L)
+            }
+        }
+    }
+
+    private fun releaseProximityWakeLock() {
+        runCatching {
+            val wl = proximityWakeLock
+            if (wl != null && wl.isHeld) {
+                wl.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+            }
+        }
     }
 
     fun onCallStateUpdated(primaryCall: ManagedCallUi) {
@@ -119,9 +169,11 @@ class PhoneInCallService : InCallService() {
         }
 
         launchInCallUi()
+        updateProximityWakeLock()
     }
 
     fun onAllCallsEnded() {
+        releaseProximityWakeLock()
         stopRingtone()
         runCatching {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)

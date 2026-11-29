@@ -2,6 +2,9 @@ package com.myphone.dialer.ui.incall
 
 import android.content.Intent
 import android.os.Bundle
+import android.telecom.Call
+import android.telecom.TelecomManager
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -54,6 +57,9 @@ class InCallActivity : ComponentActivity() {
                         startActivity(intent)
                     },
                     onPlayDtmf = { digit -> CallManager.playDtmf(digit) },
+                    onSendDtmfSequence = { seq -> CallManager.sendDtmfSequence(seq) },
+                    onContinuePostDial = { proceed -> CallManager.continuePostDial(proceed) },
+                    onKeypadVisibilityChanged = { open -> CallManager.setKeypadOpen(open) },
                     onSelectSimAccount = { idx, setDefault ->
                         CallManager.selectSimAccount(idx, setDefault)
                     },
@@ -61,5 +67,18 @@ class InCallActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val state = CallManager.uiState.value.primaryCall?.state
+        val isRinging = state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING
+        if (isRinging && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                getSystemService(TelecomManager::class.java)?.silenceRinger()
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 }

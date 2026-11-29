@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Voicemail
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +66,7 @@ private val DIAL_ROWS = listOf(
     listOf(DialKey('1', ""), DialKey('2', "ABC"), DialKey('3', "DEF")),
     listOf(DialKey('4', "GHI"), DialKey('5', "JKL"), DialKey('6', "MNO")),
     listOf(DialKey('7', "PQRS"), DialKey('8', "TUV"), DialKey('9', "WXYZ")),
-    listOf(DialKey('*', ""), DialKey('0', "+"), DialKey('#', "")),
+    listOf(DialKey('*', ","), DialKey('0', "+"), DialKey('#', ";")),
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -81,9 +83,12 @@ fun DialpadSheet(
     onCall: (String) -> Unit,
     onCreateContact: (String) -> Unit,
     onDismiss: () -> Unit,
+    lastOutgoingNumber: String? = null,
+    onPopulateInput: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val clipboard = LocalClipboardManager.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val isCompactHeight = screenHeightDp < 680
     val keyHeight = if (isCompactHeight) 50.dp else 62.dp
@@ -227,25 +232,37 @@ fun DialpadSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            onClick = onBackspace,
-                            onLongClick = onClearAll,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                        contentDescription = "Backspace",
-                        tint = if (input.isNotEmpty()) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                        },
-                    )
+                val clipText = clipboard.getText()?.text.orEmpty()
+                val pasteable = clipText.filter { it in '0'..'9' || it in "+*#,;" }
+                if (input.isEmpty() && pasteable.isNotEmpty()) {
+                    IconButton(onClick = { onPopulateInput(pasteable) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = "Paste number",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onClick = onBackspace,
+                                onLongClick = onClearAll,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                            contentDescription = "Backspace",
+                            tint = if (input.isNotEmpty()) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            },
+                        )
+                    }
                 }
             }
 
@@ -278,6 +295,14 @@ fun DialpadSheet(
                                             '1' -> {
                                                 playFeedback('1')
                                                 onCall(voicemailNumber)
+                                            }
+                                            '*' -> {
+                                                playFeedback('*')
+                                                onDigitClick(',')
+                                            }
+                                            '#' -> {
+                                                playFeedback('#')
+                                                onDigitClick(';')
                                             }
                                         }
                                     },
@@ -319,10 +344,17 @@ fun DialpadSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            // Green Google Phone Call button
+            // Green Google Phone Call button (also supports 2-tap redial when input is empty)
+            val canTapCall = input.isNotBlank() || !lastOutgoingNumber.isNullOrBlank()
             Button(
-                onClick = { if (input.isNotBlank()) onCall(input) },
-                enabled = input.isNotBlank(),
+                onClick = {
+                    if (input.isNotBlank()) {
+                        onCall(input)
+                    } else if (!lastOutgoingNumber.isNullOrBlank()) {
+                        onPopulateInput(lastOutgoingNumber)
+                    }
+                },
+                enabled = canTapCall,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = CallAnswerGreen,
                     contentColor = Color.White,

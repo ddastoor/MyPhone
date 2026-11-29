@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,8 @@ data class InCallUiState(
     val primaryCall: ManagedCallUi? = null,
     val secondaryCall: ManagedCallUi? = null,
     val pendingSimAccounts: List<SimAccountOption> = emptyList(),
+    val pendingPostDialWait: String? = null,
+    val isInCallKeypadOpen: Boolean = false,
     val isMuted: Boolean = false,
     val audioRoute: AudioRouteOption = AudioRouteOption.EARPIECE,
     val availableRoutes: List<AudioRouteOption> = listOf(AudioRouteOption.EARPIECE, AudioRouteOption.SPEAKER),
@@ -67,6 +70,9 @@ object CallManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private val VALID_DTMF_CHARS = setOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#', 'A', 'B', 'C', 'D')
+    private val dtmfChannel = Channel<Char>(Channel.UNLIMITED)
+
     private var inCallService: InCallService? = null
     private val trackedCalls = linkedMapOf<String, Call>()
     private val callCallbacks = mutableMapOf<String, Call.Callback>()
@@ -75,6 +81,24 @@ object CallManager {
 
     private val _uiState = MutableStateFlow(InCallUiState())
     val uiState: StateFlow<InCallUiState> = _uiState.asStateFlow()
+
+    init {
+        scope.launch {
+            for (ch in dtmfChannel) {
+                if (ch == ',') {
+                    delay(2000L)
+                    continue
+                }
+                val call = findPrimaryCall() ?: continue
+                if (ch in VALID_DTMF_CHARS) {
+                    runCatching { call.playDtmfTone(ch) }
+                    delay(150L)
+                    runCatching { call.stopDtmfTone() }
+                    delay(65L)
+                }
+            }
+        }
+    }
 
     fun attachService(service: InCallService) {
         inCallService = service
@@ -114,6 +138,12 @@ object CallManager {
             override fun onDetailsChanged(call: Call, details: Call.Details) {
                 refreshState(context)
             }
+
+            override fun onPostDialWait(call: Call, remainingPostDialSequence: String) {
+                _uiState.value = _uiState.value.copy(
+                    pendingPostDialWait = remainingPostDialSequence.ifBlank { null },
+                )
+            }
         }
         callCallbacks[id] = callback
         call.registerCallback(callback)
@@ -148,6 +178,7 @@ object CallManager {
             audioRoute = currentRoute,
             availableRoutes = supported,
         )
+        (inCallService as? PhoneInCallService)?.updateProximityWakeLock()
     }
 
     fun onEndpointsUpdated(
@@ -158,6 +189,7 @@ object CallManager {
             audioRoute = currentRoute ?: _uiState.value.audioRoute,
             availableRoutes = supportedRoutes.ifEmpty { _uiState.value.availableRoutes },
         )
+        (inCallService as? PhoneInCallService)?.updateProximityWakeLock()
     }
 
     fun selectSimAccount(optionIndex: Int, setDefault: Boolean = false) {
@@ -266,12 +298,28 @@ object CallManager {
     }
 
     fun playDtmf(digit: Char) {
-        val call = findPrimaryCall() ?: return
-        call.playDtmfTone(digit)
-        scope.launch {
-            delay(180L)
-            runCatching { call.stopDtmfTone() }
+        dtmfChannel.trySend(digit.uppercaseChar())
+    }
+
+    fun sanitizeDtmfSequence(rawSequence: String): String =
+        rawSequence.filter { it in '0'..'9' || it == '*' || it == '#' || it == ',' }
+
+    fun sendDtmfSequence(rawSequence: String): String {
+        val sanitized = sanitizeDtmfSequence(rawSequence)
+        for (ch in sanitized) {
+            dtmfChannel.trySend(ch)
         }
+        return sanitized
+    }
+
+    fun continuePostDial(proceed: Boolean) {
+        _uiState.value = _uiState.value.copy(pendingPostDialWait = null)
+        findPrimaryCall()?.postDialContinue(proceed)
+    }
+
+    fun setKeypadOpen(open: Boolean) {
+        _uiState.value = _uiState.value.copy(isInCallKeypadOpen = open)
+        (inCallService as? PhoneInCallService)?.updateProximityWakeLock()
     }
 
     private fun refreshState(context: Context) {
@@ -285,6 +333,8 @@ object CallManager {
                 primaryCall = null,
                 secondaryCall = null,
                 pendingSimAccounts = emptyList(),
+                pendingPostDialWait = null,
+                isInCallKeypadOpen = false,
                 canMergeConference = false,
                 elapsedSeconds = 0L,
             )

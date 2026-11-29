@@ -1,6 +1,9 @@
 package com.myphone.dialer.ui.incall
 
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.telecom.Call
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,30 +22,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
+import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AddIcCall
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
-import androidx.compose.material.icons.rounded.CallMerge
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.HeadsetMic
-import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SwapCalls
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +59,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myphone.dialer.telecom.AudioRouteOption
@@ -63,6 +72,18 @@ import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.CallEndRed
+
+private data class IvrKey(
+    val digit: Char,
+    val letters: String,
+)
+
+private val IVR_ROWS = listOf(
+    listOf(IvrKey('1', ""), IvrKey('2', "ABC"), IvrKey('3', "DEF")),
+    listOf(IvrKey('4', "GHI"), IvrKey('5', "JKL"), IvrKey('6', "MNO")),
+    listOf(IvrKey('7', "PQRS"), IvrKey('8', "TUV"), IvrKey('9', "WXYZ")),
+    listOf(IvrKey('*', ""), IvrKey('0', "+"), IvrKey('#', "")),
+)
 
 @Composable
 fun InCallScreen(
@@ -78,6 +99,9 @@ fun InCallScreen(
     onMergeCalls: () -> Unit,
     onAddCall: () -> Unit,
     onPlayDtmf: (Char) -> Unit,
+    onSendDtmfSequence: (String) -> String = { "" },
+    onContinuePostDial: (Boolean) -> Unit = {},
+    onKeypadVisibilityChanged: (Boolean) -> Unit = {},
     onSelectSimAccount: (index: Int, setDefault: Boolean) -> Unit = { _, _ -> },
     onCancelSimSelection: () -> Unit = {},
 ) {
@@ -86,6 +110,46 @@ fun InCallScreen(
     var dtmfSequence by remember { mutableStateOf("") }
     var showQuickReplies by remember { mutableStateOf(false) }
     var showAudioRoutes by remember { mutableStateOf(false) }
+
+    val view = LocalView.current
+    val clipboard = LocalClipboardManager.current
+    val toneGenerator = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 70) }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { toneGenerator?.release() }
+        }
+    }
+
+    fun setKeypadVisible(visible: Boolean) {
+        showKeypad = visible
+        onKeypadVisibilityChanged(visible)
+    }
+
+    fun playLocalDtmfFeedback(ch: Char) {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (toneGenerator != null) {
+            val tone = when (ch) {
+                '0' -> ToneGenerator.TONE_DTMF_0
+                '1' -> ToneGenerator.TONE_DTMF_1
+                '2' -> ToneGenerator.TONE_DTMF_2
+                '3' -> ToneGenerator.TONE_DTMF_3
+                '4' -> ToneGenerator.TONE_DTMF_4
+                '5' -> ToneGenerator.TONE_DTMF_5
+                '6' -> ToneGenerator.TONE_DTMF_6
+                '7' -> ToneGenerator.TONE_DTMF_7
+                '8' -> ToneGenerator.TONE_DTMF_8
+                '9' -> ToneGenerator.TONE_DTMF_9
+                '*' -> ToneGenerator.TONE_DTMF_S
+                '#' -> ToneGenerator.TONE_DTMF_P
+                else -> -1
+            }
+            if (tone >= 0) {
+                runCatching { toneGenerator.startTone(tone, 110) }
+            }
+        }
+    }
 
     val bgBrush = Brush.verticalGradient(
         listOf(
@@ -117,6 +181,26 @@ fun InCallScreen(
         val isIncoming = primary.state == Call.STATE_RINGING ||
             primary.state == Call.STATE_SIMULATED_RINGING
 
+        val audioIcon = when (state.audioRoute) {
+            AudioRouteOption.BLUETOOTH -> Icons.Rounded.BluetoothAudio
+            AudioRouteOption.WIRED_HEADSET -> Icons.Rounded.HeadsetMic
+            AudioRouteOption.SPEAKER -> Icons.AutoMirrored.Rounded.VolumeUp
+            AudioRouteOption.EARPIECE -> Icons.Rounded.PhoneInTalk
+        }
+
+        fun cycleOrPickAudioRoute() {
+            if (state.availableRoutes.size > 2) {
+                showAudioRoutes = true
+            } else {
+                val next = if (state.audioRoute == AudioRouteOption.SPEAKER) {
+                    AudioRouteOption.EARPIECE
+                } else {
+                    AudioRouteOption.SPEAKER
+                }
+                onSelectAudioRoute(next)
+            }
+        }
+
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -147,10 +231,10 @@ fun InCallScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(if (showKeypad) 6.dp else 20.dp))
 
             Text(
                 text = when (primary.state) {
@@ -164,24 +248,26 @@ fun InCallScreen(
                 style = MaterialTheme.typography.titleMedium,
             )
 
-            Spacer(Modifier.height(16.dp))
-
-            ContactAvatar(
-                displayName = primary.displayName,
-                number = primary.number,
-                size = 88.dp,
-            )
-
-            Spacer(Modifier.height(18.dp))
+            if (!showKeypad) {
+                Spacer(Modifier.height(16.dp))
+                ContactAvatar(
+                    displayName = primary.displayName,
+                    number = primary.number,
+                    size = 88.dp,
+                )
+                Spacer(Modifier.height(18.dp))
+            } else {
+                Spacer(Modifier.height(6.dp))
+            }
 
             Text(
                 text = primary.displayName ?: PhoneDisplayFormatter.formatNumberForDisplay(primary.number),
                 color = Color.White,
-                style = MaterialTheme.typography.headlineMedium,
+                style = if (showKeypad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center,
             )
 
-            if (!primary.displayName.isNullOrBlank()) {
+            if (!primary.displayName.isNullOrBlank() && !showKeypad) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = PhoneDisplayFormatter.formatNumberForDisplay(primary.number),
@@ -194,7 +280,7 @@ fun InCallScreen(
 
             if (isIncoming) {
                 TextButton(onClick = { showQuickReplies = true }) {
-                    Icon(Icons.Rounded.Message, contentDescription = null, tint = Color.White)
+                    Icon(Icons.AutoMirrored.Rounded.Message, contentDescription = null, tint = Color.White)
                     Spacer(Modifier.width(8.dp))
                     Text("Message", color = Color.White)
                 }
@@ -236,21 +322,87 @@ fun InCallScreen(
                 }
             } else {
                 if (showKeypad) {
-                    if (dtmfSequence.isNotEmpty()) {
+                    // IVR entered digits + Paste & Send OTP / Account helper
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
                         Text(
-                            text = dtmfSequence,
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            text = dtmfSequence.ifEmpty { "IVR Keypad" },
+                            color = if (dtmfSequence.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.55f),
+                            fontSize = 22.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (dtmfSequence.isNotEmpty()) {
+                            TextButton(onClick = { dtmfSequence = "" }) {
+                                Text("Clear", color = Color(0xFFA8C7FA))
+                            }
+                        }
+                        val clipText = clipboard.getText()?.text.orEmpty()
+                        if (clipText.any { it in '0'..'9' }) {
+                            TextButton(onClick = {
+                                val sent = onSendDtmfSequence(clipText)
+                                if (sent.isNotEmpty()) {
+                                    dtmfSequence += sent
+                                }
+                            }) {
+                                Icon(
+                                    Icons.Rounded.ContentPaste,
+                                    contentDescription = "Paste and send IVR digits",
+                                    tint = Color(0xFFA8C7FA),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Paste & send", color = Color(0xFFA8C7FA))
+                            }
+                        }
                     }
+
                     InCallDtmfPad(
                         onPress = { digit ->
                             dtmfSequence += digit
+                            playLocalDtmfFeedback(digit)
                             onPlayDtmf(digit)
                         },
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
+
+                    // Keep Mute, Speaker/Audio, and Hide keypad immediately accessible during IVR navigation
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        InCallActionButton(
+                            icon = if (state.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            label = "Mute",
+                            active = state.isMuted,
+                            onClick = onToggleMute,
+                        )
+                        FloatingActionButton(
+                            onClick = onHangUp,
+                            containerColor = CallEndRed,
+                            contentColor = Color.White,
+                            shape = CircleShape,
+                            modifier = Modifier.size(64.dp),
+                        ) {
+                            Icon(Icons.Rounded.CallEnd, contentDescription = "End call", modifier = Modifier.size(28.dp))
+                        }
+                        InCallActionButton(
+                            icon = audioIcon,
+                            label = state.audioRoute.label,
+                            active = state.audioRoute == AudioRouteOption.SPEAKER,
+                            onClick = ::cycleOrPickAudioRoute,
+                        )
+                    }
+                    TextButton(onClick = { setKeypadVisible(false) }) {
+                        Text("Hide keypad", color = Color.White)
+                    }
                 } else {
                     // Clean 2-row Google Phone active-call action grid
                     Column(
@@ -271,30 +423,13 @@ fun InCallScreen(
                                 icon = Icons.Rounded.Dialpad,
                                 label = "Keypad",
                                 active = showKeypad,
-                                onClick = { showKeypad = !showKeypad },
+                                onClick = { setKeypadVisible(true) },
                             )
-                            val audioIcon = when (state.audioRoute) {
-                                AudioRouteOption.BLUETOOTH -> Icons.Rounded.BluetoothAudio
-                                AudioRouteOption.WIRED_HEADSET -> Icons.Rounded.HeadsetMic
-                                AudioRouteOption.SPEAKER -> Icons.Rounded.VolumeUp
-                                AudioRouteOption.EARPIECE -> Icons.Rounded.PhoneInTalk
-                            }
                             InCallActionButton(
                                 icon = audioIcon,
                                 label = state.audioRoute.label,
                                 active = state.audioRoute == AudioRouteOption.SPEAKER,
-                                onClick = {
-                                    if (state.availableRoutes.size > 2) {
-                                        showAudioRoutes = true
-                                    } else {
-                                        val next = if (state.audioRoute == AudioRouteOption.SPEAKER) {
-                                            AudioRouteOption.EARPIECE
-                                        } else {
-                                            AudioRouteOption.SPEAKER
-                                        }
-                                        onSelectAudioRoute(next)
-                                    }
-                                },
+                                onClick = ::cycleOrPickAudioRoute,
                             )
                         }
 
@@ -318,7 +453,7 @@ fun InCallScreen(
                             )
                             if (state.canMergeConference) {
                                 InCallActionButton(
-                                    icon = Icons.Rounded.CallMerge,
+                                    icon = Icons.AutoMirrored.Rounded.CallMerge,
                                     label = "Merge",
                                     active = false,
                                     onClick = onMergeCalls,
@@ -336,27 +471,21 @@ fun InCallScreen(
                         }
                     }
                     Spacer(Modifier.height(28.dp))
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (showKeypad) {
-                        TextButton(onClick = { showKeypad = false }) {
-                            Text("Hide keypad", color = Color.White)
-                        }
-                        Spacer(Modifier.width(24.dp))
-                    }
-                    FloatingActionButton(
-                        onClick = onHangUp,
-                        containerColor = CallEndRed,
-                        contentColor = Color.White,
-                        shape = CircleShape,
-                        modifier = Modifier.size(68.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.CallEnd, contentDescription = "End call", modifier = Modifier.size(30.dp))
+                        FloatingActionButton(
+                            onClick = onHangUp,
+                            containerColor = CallEndRed,
+                            contentColor = Color.White,
+                            shape = CircleShape,
+                            modifier = Modifier.size(68.dp),
+                        ) {
+                            Icon(Icons.Rounded.CallEnd, contentDescription = "End call", modifier = Modifier.size(30.dp))
+                        }
                     }
                 }
             }
@@ -431,6 +560,22 @@ fun InCallScreen(
         )
     }
 
+    state.pendingPostDialWait?.let { remaining ->
+        AlertDialog(
+            onDismissRequest = { onContinuePostDial(false) },
+            title = { Text("Send IVR tones?") },
+            text = {
+                Text("Send extension \"$remaining\" to the call now?")
+            },
+            confirmButton = {
+                TextButton(onClick = { onContinuePostDial(true) }) { Text("Send") }
+            },
+            dismissButton = {
+                TextButton(onClick = { onContinuePostDial(false) }) { Text("Skip") }
+            },
+        )
+    }
+
     if (state.pendingSimAccounts.isNotEmpty()) {
         var setAsDefault by remember { mutableStateOf(false) }
         AlertDialog(
@@ -497,7 +642,11 @@ private fun InCallActionButton(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(80.dp),
+        modifier = Modifier
+            .width(84.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 4.dp),
     ) {
         Box(
             modifier = Modifier
@@ -509,8 +658,7 @@ private fun InCallActionButton(
                         active -> Color.White
                         else -> Color.White.copy(alpha = 0.16f)
                     }
-                )
-                .clickable(enabled = enabled, onClick = onClick),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -536,32 +684,35 @@ private fun InCallActionButton(
 
 @Composable
 private fun InCallDtmfPad(onPress: (Char) -> Unit) {
-    val rows = listOf(
-        listOf('1', '2', '3'),
-        listOf('4', '5', '6'),
-        listOf('7', '8', '9'),
-        listOf('*', '0', '#'),
-    )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        rows.forEach { row ->
+        IVR_ROWS.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                row.forEach { digit ->
-                    Box(
+                row.forEach { key ->
+                    Column(
                         modifier = Modifier
-                            .size(width = 84.dp, height = 52.dp)
+                            .size(width = 88.dp, height = 52.dp)
                             .clip(RoundedCornerShape(26.dp))
                             .background(Color.White.copy(alpha = 0.15f))
-                            .clickable { onPress(digit) },
-                        contentAlignment = Alignment.Center,
+                            .clickable { onPress(key.digit) },
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = digit.toString(),
+                            text = key.digit.toString(),
                             color = Color.White,
                             fontSize = 22.sp,
                         )
+                        if (key.letters.isNotEmpty()) {
+                            Text(
+                                text = key.letters,
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 10.sp,
+                                letterSpacing = 1.sp,
+                            )
+                        }
                     }
                 }
             }

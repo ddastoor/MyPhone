@@ -141,4 +141,129 @@ class NonPixelCompatibilityUiTest {
         assertEquals(1, selectedSimIdx)
         assertEquals(false, selectedDefault)
     }
+
+    @Test
+    fun `InCallScreen IVR keypad keeps Mute and Speaker accessible and emits ordered DTMF tones`() {
+        val sentDigits = mutableListOf<Char>()
+        var keypadOpenState = false
+
+        val state = InCallUiState(
+            primaryCall = ManagedCallUi(
+                id = "1",
+                number = "+18005550199",
+                displayName = "Bank Support",
+                state = Call.STATE_ACTIVE,
+                connectTimeMillis = System.currentTimeMillis() - 5000L,
+                isHoldable = true,
+                isConference = false,
+                verificationStatus = 0,
+            ),
+        )
+
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                InCallScreen(
+                    state = state,
+                    quickResponses = emptyList(),
+                    onAnswer = {},
+                    onDecline = {},
+                    onHangUp = {},
+                    onToggleMute = {},
+                    onSelectAudioRoute = {},
+                    onToggleHold = {},
+                    onSwapCalls = {},
+                    onMergeCalls = {},
+                    onAddCall = {},
+                    onPlayDtmf = { sentDigits.add(it) },
+                    onKeypadVisibilityChanged = { keypadOpenState = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Keypad").performClick()
+        assertEquals(true, keypadOpenState)
+
+        // Dial-by-name sublabels and concurrent Mute/Audio controls remain visible
+        composeRule.onNodeWithText("ABC").assertIsDisplayed()
+        composeRule.onNodeWithText("WXYZ").assertIsDisplayed()
+        composeRule.onNodeWithText("Mute").assertIsDisplayed()
+        composeRule.onNodeWithText("Phone").assertIsDisplayed()
+
+        composeRule.onNodeWithText("1").performClick()
+        composeRule.onNodeWithText("2").performClick()
+        composeRule.onNodeWithText("#").performClick()
+
+        composeRule.onNodeWithText("12#").assertIsDisplayed()
+        assertEquals(listOf('1', '2', '#'), sentDigits)
+    }
+
+    @Test
+    fun `InCallScreen displays post-dial IVR wait prompt and sends tones on confirmation`() {
+        var continued: Boolean? = null
+
+        val state = InCallUiState(
+            primaryCall = ManagedCallUi(
+                id = "1",
+                number = "+18005550199",
+                displayName = null,
+                state = Call.STATE_ACTIVE,
+                connectTimeMillis = System.currentTimeMillis(),
+                isHoldable = true,
+                isConference = false,
+                verificationStatus = 0,
+            ),
+            pendingPostDialWait = "1234#",
+        )
+
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                InCallScreen(
+                    state = state,
+                    quickResponses = emptyList(),
+                    onAnswer = {},
+                    onDecline = {},
+                    onHangUp = {},
+                    onToggleMute = {},
+                    onSelectAudioRoute = {},
+                    onToggleHold = {},
+                    onSwapCalls = {},
+                    onMergeCalls = {},
+                    onAddCall = {},
+                    onPlayDtmf = {},
+                    onContinuePostDial = { continued = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Send IVR tones?").assertIsDisplayed()
+        composeRule.onNodeWithText("Send").performClick()
+        assertEquals(true, continued)
+    }
+
+    @Test
+    fun `DialpadSheet tapping Call when empty populates last outgoing number`() {
+        var populated: String? = null
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                DialpadSheet(
+                    input = "",
+                    t9Matches = emptyList(),
+                    tonesEnabled = false,
+                    vibrateEnabled = false,
+                    voicemailNumber = "*86",
+                    onDigitClick = {},
+                    onBackspace = {},
+                    onClearAll = {},
+                    onCall = {},
+                    onCreateContact = {},
+                    onDismiss = {},
+                    lastOutgoingNumber = "+14155550199",
+                    onPopulateInput = { populated = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Call").assertIsEnabled().performClick()
+        assertEquals("+14155550199", populated)
+    }
 }

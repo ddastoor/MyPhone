@@ -132,4 +132,18 @@ class DefaultDialerAndCompatibilityTest {
         assertEquals(props.getProperty("VERSION_NAME"), BuildConfig.VERSION_NAME)
         assertEquals(props.getProperty("VERSION_CODE").toInt(), BuildConfig.VERSION_CODE)
     }
+
+    @Test
+    fun `DialUriBuilder preserves IVR pause comma and wait semicolon extensions`() {
+        val uri = DialUriBuilder.buildTelUri("+18005551234,1;99#")
+        assertEquals("tel", uri.scheme)
+        assertEquals("+18005551234,1;99#", uri.schemeSpecificPart)
+        assertTrue(uri.toString().contains("%23"))
+    }
+
+    @Test
+    fun `CallManager sanitizeDtmfSequence strips formatting and keeps IVR digits and pauses`() {
+        assertEquals("1234#,9", CallManager.sanitizeDtmfSequence("Code: 12-34# , 9"))
+        assertEquals("*0#", CallManager.sanitizeDtmfSequence(" * 0 # abc "))
+    }
 }
