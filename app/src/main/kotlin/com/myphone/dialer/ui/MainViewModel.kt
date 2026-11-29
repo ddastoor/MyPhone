@@ -1,6 +1,7 @@
 package com.myphone.dialer.ui
 
 import android.app.Application
+import android.net.Uri
 import android.telecom.Connection
 import android.telecom.TelecomManager
 import androidx.lifecycle.AndroidViewModel
@@ -27,6 +28,7 @@ import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.InCallUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class PhoneTab(val label: String) {
     FAVORITES("Favorites"),
@@ -302,10 +305,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun exportRulesJson(): String = container.blockedNumbersRepository.exportRulesJson()
+    suspend fun exportRulesToUri(uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
+        container.blockedNumbersRepository.exportRulesToUri(
+            contentResolver = getApplication<MyPhoneApplication>().contentResolver,
+            uri = uri,
+        )
+    }
 
-    fun importRulesJson(json: String): BlockedNumbersRepository.ImportResult =
-        container.blockedNumbersRepository.importRulesJson(json)
+    suspend fun importRulesFromUri(uri: Uri): Result<BlockedNumbersRepository.ImportResult> =
+        withContext(Dispatchers.IO) {
+            val result = container.blockedNumbersRepository.importRulesFromUri(
+                contentResolver = getApplication<MyPhoneApplication>().contentResolver,
+                uri = uri,
+            )
+            if ((result.getOrNull()?.imported ?: 0) > 0) {
+                container.callLogRepository.refresh()
+            }
+            result
+        }
 
     // Settings updates
     fun setBlockUnknownPrivate(enabled: Boolean) = viewModelScope.launch {

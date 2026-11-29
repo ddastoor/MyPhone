@@ -1,5 +1,8 @@
 package com.myphone.dialer.ui.blocking
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +27,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
@@ -62,8 +64,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,21 +101,53 @@ fun BlockedNumbersScreen(
     onDeleteRule: (id: Long) -> Unit,
     onClearBlockedHistory: () -> Unit,
     onEvaluateTestNumber: (number: String, isSavedContact: Boolean) -> BlockDecision,
-    onExportRulesJson: () -> String,
-    onImportRulesJson: (String) -> BlockedNumbersRepository.ImportResult,
+    onExportRulesToUri: suspend (Uri) -> Result<Int>,
+    onImportRulesFromUri: suspend (Uri) -> Result<BlockedNumbersRepository.ImportResult>,
     onBack: () -> Unit,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var editingRule by remember { mutableStateOf<BlockRule?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var dialogInitialPattern by remember { mutableStateOf("") }
-    var showImportDialog by remember { mutableStateOf(false) }
     var testInput by remember { mutableStateOf("") }
     var testAsSavedContact by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
+
+    val exportFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            onExportRulesToUri(uri).fold(
+                onSuccess = { count ->
+                    snackbarHostState.showSnackbar("Exported $count rules to file")
+                },
+                onFailure = { error ->
+                    snackbarHostState.showSnackbar("Export failed: ${error.message ?: "Unable to write file"}")
+                },
+            )
+        }
+    }
+
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            onImportRulesFromUri(uri).fold(
+                onSuccess = { res ->
+                    snackbarHostState.showSnackbar(
+                        "Imported ${res.imported} rules (${res.skippedDuplicates} duplicates, ${res.invalid} invalid)"
+                    )
+                },
+                onFailure = { error ->
+                    snackbarHostState.showSnackbar("Import failed: ${error.message ?: "Invalid rules file"}")
+                },
+            )
+        }
+    }
 
     LaunchedEffect(prefillPattern) {
         if (!prefillPattern.isNullOrBlank()) {
@@ -142,16 +174,33 @@ fun BlockedNumbersScreen(
                 },
                 actions = {
                     IconButton(onClick = {
-                        val exported = onExportRulesJson()
-                        clipboard.setText(AnnotatedString(exported))
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Copied ${rules.size} rules as JSON to clipboard")
+                        runCatching {
+                            exportFileLauncher.launch(BlockedNumbersRepository.DEFAULT_EXPORT_FILENAME)
+                        }.onFailure {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("No file manager app available on this device")
+                            }
                         }
                     }) {
-                        Icon(Icons.Rounded.Upload, contentDescription = "Export rules JSON")
+                        Icon(Icons.Rounded.Upload, contentDescription = "Export rules to file")
                     }
-                    IconButton(onClick = { showImportDialog = true }) {
-                        Icon(Icons.Rounded.Download, contentDescription = "Import rules JSON")
+                    IconButton(onClick = {
+                        runCatching {
+                            importFileLauncher.launch(
+                                arrayOf(
+                                    "application/json",
+                                    "text/plain",
+                                    "application/octet-stream",
+                                    "*/*",
+                                )
+                            )
+                        }.onFailure {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("No file manager app available on this device")
+                            }
+                        }
+                    }) {
+                        Icon(Icons.Rounded.Download, contentDescription = "Import rules from file")
                     }
                 },
             )
@@ -583,45 +632,6 @@ fun BlockedNumbersScreen(
                     }
                     is AddRuleResult.Duplicate -> "Rule already exists (${result.existingRule.rawPattern})"
                     is AddRuleResult.ValidationError -> result.message
-                }
-            },
-        )
-    }
-
-    if (showImportDialog) {
-        var jsonInput by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showImportDialog = false },
-            title = { Text("Import rules JSON") },
-            text = {
-                OutlinedTextField(
-                    value = jsonInput,
-                    onValueChange = { jsonInput = it },
-                    label = { Text("Paste exported JSON") },
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val res = onImportRulesJson(jsonInput)
-                        showImportDialog = false
-                        scope.launch {
-                            snackbarHostState.showSnackbar(
-                                "Imported ${res.imported} rules (${res.skippedDuplicates} duplicates, ${res.invalid} invalid)"
-                            )
-                        }
-                    },
-                    enabled = jsonInput.isNotBlank(),
-                ) {
-                    Text("Import")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showImportDialog = false }) {
-                    Text("Cancel")
                 }
             },
         )

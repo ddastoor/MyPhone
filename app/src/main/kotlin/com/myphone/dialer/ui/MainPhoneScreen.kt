@@ -159,8 +159,8 @@ fun MainPhoneScreen(
                 onDeleteRule = viewModel::deleteBlockRule,
                 onClearBlockedHistory = viewModel::clearBlockedHistory,
                 onEvaluateTestNumber = viewModel::evaluateTestNumber,
-                onExportRulesJson = viewModel::exportRulesJson,
-                onImportRulesJson = viewModel::importRulesJson,
+                onExportRulesToUri = viewModel::exportRulesToUri,
+                onImportRulesFromUri = viewModel::importRulesFromUri,
                 onBack = viewModel::closeSubDestination,
             )
             return

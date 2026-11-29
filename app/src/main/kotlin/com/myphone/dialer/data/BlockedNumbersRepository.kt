@@ -1,7 +1,9 @@
 package com.myphone.dialer.data
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.provider.BlockedNumberContract
 import android.telecom.Connection
 import android.telecom.TelecomManager
@@ -22,6 +24,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 data class BlockedCallLog(
     val id: Long,
@@ -60,6 +70,7 @@ class BlockedNumbersRepository(
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
+        encodeDefaults = true
     }
 
     private val _rules = MutableStateFlow<List<BlockRule>>(emptyList())
@@ -302,10 +313,10 @@ class BlockedNumbersRepository(
         )
     }
 
-    fun exportRulesJson(): String {
+    private fun encodeExportPayload(rules: List<BlockRule>): String {
         val payload = ExportedRulesPayload(
             version = 1,
-            rules = getRulesSnapshot().map {
+            rules = rules.map {
                 ExportedRuleDto(
                     rawPattern = it.rawPattern,
                     label = it.label,
@@ -316,12 +327,108 @@ class BlockedNumbersRepository(
         return json.encodeToString(payload)
     }
 
+    fun exportRulesJson(): String = encodeExportPayload(getRulesSnapshot())
+
+    fun exportRulesToStream(outputStream: OutputStream): Int {
+        val rules = getRulesSnapshot()
+        val encoded = encodeExportPayload(rules).toByteArray(Charsets.UTF_8)
+        outputStream.write(encoded)
+        outputStream.flush()
+        return rules.size
+    }
+
+    fun exportRulesToFile(file: File): Result<Int> = runCatching {
+        file.parentFile?.mkdirs()
+        FileOutputStream(file, false).use { stream ->
+            exportRulesToStream(stream)
+        }
+    }
+
+    fun exportRulesToUri(contentResolver: ContentResolver, uri: Uri): Result<Int> {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
+            return exportRulesToFile(File(path))
+        }
+        return runCatching {
+            val stream = runCatching { contentResolver.openOutputStream(uri, "wt") }
+                .recoverCatching { contentResolver.openOutputStream(uri, "w") }
+                .recoverCatching { contentResolver.openOutputStream(uri) }
+                .getOrNull()
+                ?: throw IOException("Unable to open destination file for writing")
+            stream.use { exportRulesToStream(it) }
+        }
+    }
+
     fun importRulesJson(jsonString: String): ImportResult {
         val payload = runCatching {
             json.decodeFromString<ExportedRulesPayload>(jsonString)
         }.getOrElse {
             return ImportResult(imported = 0, skippedDuplicates = 0, invalid = 1)
         }
+        return applyImportedPayload(payload)
+    }
+
+    fun importRulesFromStream(inputStream: InputStream): Result<ImportResult> {
+        val buffer = ByteArray(8192)
+        val out = ByteArrayOutputStream()
+        var totalBytes = 0
+        while (true) {
+            val read = inputStream.read(buffer)
+            if (read < 0) break
+            totalBytes += read
+            if (totalBytes > MAX_IMPORT_BYTES) {
+                return Result.failure(IllegalArgumentException("Selected file is too large (max 5 MB)"))
+            }
+            out.write(buffer, 0, read)
+        }
+
+        val text = out.toString(Charsets.UTF_8.name())
+            .removePrefix("\uFEFF")
+            .trim()
+        if (text.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Selected file is empty"))
+        }
+
+        val payload = runCatching {
+            json.decodeFromString<ExportedRulesPayload>(text)
+        }.getOrElse { e ->
+            return Result.failure(IllegalArgumentException("Invalid rules file format (expected JSON)", e))
+        }
+        return Result.success(applyImportedPayload(payload))
+    }
+
+    fun importRulesFromFile(file: File): Result<ImportResult> {
+        if (!file.exists() || !file.isFile) {
+            return Result.failure(FileNotFoundException("Rules file not found"))
+        }
+        return runCatching {
+            FileInputStream(file).use { stream ->
+                importRulesFromStream(stream)
+            }
+        }.fold(
+            onSuccess = { it },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    fun importRulesFromUri(contentResolver: ContentResolver, uri: Uri): Result<ImportResult> {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
+            return importRulesFromFile(File(path))
+        }
+        val stream = runCatching { contentResolver.openInputStream(uri) }.getOrElse {
+            return Result.failure(it)
+        } ?: return Result.failure(IOException("Unable to open selected file for reading"))
+
+        return runCatching {
+            stream.use { importRulesFromStream(it) }
+        }.fold(
+            onSuccess = { it },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    private fun applyImportedPayload(payload: ExportedRulesPayload): ImportResult {
         var imported = 0
         var skipped = 0
         var invalid = 0
@@ -340,6 +447,11 @@ class BlockedNumbersRepository(
         val skippedDuplicates: Int,
         val invalid: Int,
     )
+
+    companion object {
+        const val DEFAULT_EXPORT_FILENAME = "myphone-block-rules.json"
+        const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
+    }
 
     private fun syncExactNumberToSystem(normalizedNumber: String, block: Boolean) {
         runCatching {
