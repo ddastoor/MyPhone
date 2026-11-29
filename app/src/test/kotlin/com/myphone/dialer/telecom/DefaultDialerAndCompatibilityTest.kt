@@ -18,12 +18,15 @@ import android.telecom.Call
 import android.telecom.TelecomManager
 import androidx.test.core.app.ApplicationProvider
 import com.myphone.dialer.BuildConfig
+import com.myphone.dialer.MainActivity
+import com.myphone.dialer.R
 import com.myphone.dialer.domain.telecom.DialUriBuilder
 import com.myphone.dialer.ui.incall.InCallActivity
 import java.io.File
 import java.util.Properties
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -265,5 +268,41 @@ class DefaultDialerAndCompatibilityTest {
         } finally {
             service.onAllCallsEnded()
         }
+    }
+
+    @Test
+    fun `installed app and launcher MainActivity icon labels resolve to MyPhone`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+
+        val appName = context.getString(R.string.app_name)
+        assertEquals("MyPhone", appName)
+        assertNotEquals("Phone", appName)
+
+        val applicationLabel = pm.getApplicationLabel(context.applicationInfo).toString()
+        assertEquals("MyPhone", applicationLabel)
+        assertNotEquals("Phone", applicationLabel)
+
+        val appInfo = pm.getApplicationInfo(context.packageName, 0)
+        assertEquals(R.string.app_name, appInfo.labelRes)
+        assertEquals("MyPhone", appInfo.loadLabel(pm).toString())
+
+        val activityInfo = pm.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
+        assertEquals(R.string.app_name, activityInfo.labelRes)
+        val activityLabel = activityInfo.loadLabel(pm).toString()
+        assertEquals("MyPhone", activityLabel)
+        assertNotEquals("Phone", activityLabel)
+
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setPackage(context.packageName)
+        val resolvedLauncherActivities = pm.queryIntentActivities(launcherIntent, 0)
+        val mainResolveInfo = resolvedLauncherActivities.firstOrNull {
+            it.activityInfo.name == MainActivity::class.java.name
+        }
+        assertNotNull("Expected MainActivity to resolve for MAIN/LAUNCHER intent", mainResolveInfo)
+        val resolvedLabel = mainResolveInfo!!.loadLabel(pm).toString()
+        assertEquals("MyPhone", resolvedLabel)
+        assertNotEquals("Phone", resolvedLabel)
     }
 }
