@@ -1,9 +1,9 @@
-<!-- spec-baseline-commit: c78139ca69d1fd29ac93bb0a30e7596db70129ae -->
-# MyPhone (`Phone`) — Technical Specification
+<!-- spec-baseline-commit: 97fa55e8aebd072ddb1a7ebe96452f84241e475f -->
+# MyPhone — Technical Specification
 
 > **Repository:** `/home/dastoor/Projects/MyPhone` (`https://github.com/ddastoor/MyPhone.git`)  
-> **Application Package / ID:** `com.myphone.dialer` | **App Label:** `Phone`  
-> **Synced Version:** `1.4.1` (`VERSION_CODE = 7`)
+> **Application Package / ID:** `com.myphone.dialer` | **App Label:** `MyPhone`  
+> **Synced Version:** `1.4.2` (`VERSION_CODE = 8`)
 
 ## Table of Contents
 1. [System Overview & Purpose](#1-system-overview--purpose)
@@ -25,7 +25,7 @@
 ## 1. System Overview & Purpose
 
 ### Problem Solved & System Boundaries
-`MyPhone` (installed label `Phone`, Android application ID `com.myphone.dialer`) is a standalone, single-process, offline-first Android default Phone application (`RoleManager.ROLE_DIALER`) written in Kotlin and Jetpack Compose for private device installation as a signed APK. It replicates standard Google Phone dialer and active-call capabilities while adding configurable wildcard regular-expression call blocking using `*` (zero or more digits) and `?` (exact single digit), file-based JSON rule backup/restore via Android Storage Access Framework (SAF), Interactive Voice Response (IVR) DTMF sequencing, anti-pocket-pickup swipe call answering, Dual-SIM account selection, and cross-OEM compatibility across Pixel and non-Pixel Android 10–16+ devices (`minSdk = 29`, `targetSdk = 36`).
+`MyPhone` (installed label `MyPhone`, Android application ID `com.myphone.dialer`) is a standalone, single-process, offline-first Android default Phone application (`RoleManager.ROLE_DIALER`) written in Kotlin and Jetpack Compose for private device installation as a signed APK. It replicates standard Google Phone dialer and active-call capabilities while adding configurable wildcard regular-expression call blocking using `*` (zero or more digits) and `?` (exact single digit), file-based JSON rule backup/restore via Android Storage Access Framework (SAF), Interactive Voice Response (IVR) DTMF sequencing, anti-pocket-pickup swipe call answering, Dual-SIM account selection, and cross-OEM compatibility across Pixel and non-Pixel Android 10–16+ devices (`minSdk = 29`, `targetSdk = 36`).
 
 - **In-Boundary Components:**
   - Android Telecom integration (`InCallService`, `CallScreeningService`, `NotificationCompat.CallStyle`, Dual-SIM account resolver, proximity screen-off wake lock, API 34+ `CallEndpoint` routing with `CallAudioState` fallback).
@@ -194,12 +194,12 @@ Every tracked non-ignored file in the repository is enumerated below:
 | :--- | :--- |
 | `.gitignore` | Excludes IDE files, `.gradle`, `local.properties`, `keystore/`, `*.apk`, `*.idsig`, `/dist`, `/build`, `/captures`, `.cxx` |
 | `AGENTS.md` | Workspace-scoped automation rule mandating version bump, `publish-release.sh` verification, commit, push, and GitHub Release after project code/UI/resource/build changes |
-| `README.md` | Project overview, install steps, feature catalog, and synced release instructions (`v1.4.1`, 87 tests) |
+| `README.md` | Project overview, install steps, feature catalog, and synced release instructions (`v1.4.2`, 88 tests) |
 | `SPEC.md` | Exhaustive code-verified repository technical specification anchored via line-1 `spec-baseline-commit` SHA marker |
 | `build.gradle.kts` | Top-level Gradle plugin declarations (`android.application`, `compose.compiler`, `kotlin.serialization`) |
 | `settings.gradle.kts` | Configures Google, Maven Central, and Gradle Plugin Portal repositories, Foojay resolver, root project `Phone`, and `:app` module |
 | `gradle.properties` | Configures JVM heap (`-Xmx2048m`), build cache, configuration cache, AndroidX, official Kotlin style, and `nonTransitiveRClass` |
-| `version.properties` | Single source of truth for app versioning (`VERSION_NAME=1.4.1`, `VERSION_CODE=7`) |
+| `version.properties` | Single source of truth for app versioning (`VERSION_NAME=1.4.2`, `VERSION_CODE=8`) |
 | `gradle/libs.versions.toml` | Version catalog declaring all plugins and library dependencies |
 | `gradlew` / `gradlew.bat` | Unix and Windows Gradle `9.1.0` wrapper scripts |
 | `gradle/wrapper/gradle-wrapper.jar` / `gradle-wrapper.properties` | Gradle wrapper binary and checksum-validated distribution config |
@@ -207,7 +207,7 @@ Every tracked non-ignored file in the repository is enumerated below:
 | `app/.gitignore` | Ignores `app/build` |
 | `app/build.gradle.kts` | Android `:app` module build config (`com.myphone.dialer`, `minSdk 29`, `targetSdk/compileSdk 36`, `releasePrivate` signing, R8 shrinking, 2048 MB test heap) |
 | `app/proguard-rules.pro` | R8 keep rules preserving `com.myphone.dialer.**`, annotations/signatures, and `kotlinx.serialization` companion/serializer reflection targets |
-| `app/src/main/AndroidManifest.xml` | Declares 18 permissions, `MyPhoneApplication` (`@style/Theme.Phone`), `MainActivity` (`MAIN`, `DIAL`, `VIEW`, `CALL_BUTTON`), `InCallActivity` (`@style/Theme.Phone.InCall`), `PhoneInCallService`, `PhoneCallScreeningService`, `CallNotificationActionReceiver` |
+| `app/src/main/AndroidManifest.xml` | Declares 18 permissions, `MyPhoneApplication` (`android:label="@string/app_name"` -> `"MyPhone"`, `@style/Theme.Phone`), `MainActivity` (`android:label="@string/app_name"`, `MAIN`, `DIAL`, `VIEW`, `CALL_BUTTON`), `InCallActivity` (`@style/Theme.Phone.InCall`), `PhoneInCallService`, `PhoneCallScreeningService`, `CallNotificationActionReceiver` |
 | `app/src/main/kotlin/com/myphone/dialer/MyPhoneApplication.kt` | Defines `AppContainer` manual DI graph and `MyPhoneApplication` entry point initializing notification channels |
 | `app/src/main/kotlin/com/myphone/dialer/MainActivity.kt` | Main launcher/dialer activity handling `ROLE_DIALER` prompt on launch, runtime permission prompts, deep-link `tel:`/`CALL_BUTTON`/`calls` intents, and hosting `MainPhoneScreen` |
 | `app/src/main/kotlin/com/myphone/dialer/data/db/AppDatabaseHelper.kt` | `SQLiteOpenHelper` (`myphone_dialer.db`, v1) creating 5 local tables (`block_rules`, `blocked_call_logs`, `local_contacts`, `local_call_logs`, `local_voicemails`) and indexes |
@@ -243,8 +243,8 @@ Every tracked non-ignored file in the repository is enumerated below:
 | `app/src/main/kotlin/com/myphone/dialer/ui/tabs/VoicemailScreen.kt` | Visual voicemail list, simulated linear playback scrubber, transcription display, dial-back, and speed-dial voicemail button |
 | `app/src/main/kotlin/com/myphone/dialer/ui/components/ContactAvatar.kt` | Exports `ContactAvatar` monogram composable and `PhoneDisplayFormatter` number/timestamp/duration formatter |
 | `app/src/main/kotlin/com/myphone/dialer/ui/theme/{Color.kt,Theme.kt,Type.kt}` | Google Blue light/dark Material 3 palettes, dedicated pure-white `InCall*` surface/container/swipe-track/dark-ink tokens (`Color.kt`), API 31+ dynamic color switch, typography scale, and semantic call status colors |
-| `app/src/main/res/drawable/*`, `mipmap-*/*`, `values/{strings.xml,themes.xml}`, `xml/{backup_rules.xml,data_extraction_rules.xml}` | Adaptive vector & WebP launcher icons, notification phone vector icon, channel/app strings (`Phone`), Force-Dark-disabled `Theme.Phone` and pure-white-window `Theme.Phone.InCall` styles (`themes.xml`), and unreferenced Android backup XML templates |
-| `app/src/test/kotlin/com/myphone/dialer/**/*Test.kt` | 12 JUnit + Robolectric + Compose UI test files containing 87 automated tests covering matcher, normalizer, blocking, T9, grouper, repositories, telecom services, launch intents, WCAG AA contrast, Force-Dark opt-out, native `#FFFFFF` pixel rendering, and both Pixel & compact UI viewports |
+| `app/src/main/res/drawable/*`, `mipmap-*/*`, `values/{strings.xml,themes.xml}`, `xml/{backup_rules.xml,data_extraction_rules.xml}` | Adaptive vector & WebP launcher icons, notification phone vector icon, channel/app strings (`MyPhone`), Force-Dark-disabled `Theme.Phone` and pure-white-window `Theme.Phone.InCall` styles (`themes.xml`), and unreferenced Android backup XML templates |
+| `app/src/test/kotlin/com/myphone/dialer/**/*Test.kt` | 12 JUnit + Robolectric + Compose UI test files containing 88 automated tests covering matcher, normalizer, blocking, T9, grouper, repositories, telecom services, launch intents, installed `MyPhone` application & launcher icon label verification, WCAG AA contrast, Force-Dark opt-out, native `#FFFFFF` pixel rendering, and both Pixel & compact UI viewports |
 
 ---
 
@@ -500,7 +500,7 @@ Backed by `preferencesDataStore(name = "myphone_settings")` (`AppSettings` data 
 
 | Component | Manifest Exported | Launch / Trigger Contract | Extra / Data Schema & Behavior |
 | :--- | :--- | :--- | :--- |
-| `.MainActivity` | `true` (`singleTop`, `adjustResize`) | `MAIN`/`LAUNCHER`, `DIAL` (empty & `scheme="tel"`), `VIEW` (`scheme="tel"` & `BROWSABLE`, or `mimeType="vnd.android.cursor.dir/calls"`), `CALL_BUTTON`, internal `MainActivity.ACTION_OPEN_DIALPAD` | `tel:` opens `DialpadSheet` prefilled with `schemeSpecificPart`; empty `DIAL` / `CALL_BUTTON` / `ACTION_OPEN_DIALPAD` opens dialpad; `dir/calls` selects `PhoneTab.RECENTS` |
+| `.MainActivity` | `true` (`label="@string/app_name"` -> `"MyPhone"`, `singleTop`, `adjustResize`) | `MAIN`/`LAUNCHER`, `DIAL` (empty & `scheme="tel"`), `VIEW` (`scheme="tel"` & `BROWSABLE`, or `mimeType="vnd.android.cursor.dir/calls"`), `CALL_BUTTON`, internal `MainActivity.ACTION_OPEN_DIALPAD` | `tel:` opens `DialpadSheet` prefilled with `schemeSpecificPart`; empty `DIAL` / `CALL_BUTTON` / `ACTION_OPEN_DIALPAD` opens dialpad; `dir/calls` selects `PhoneTab.RECENTS` |
 | `.ui.incall.InCallActivity` | `false` (`singleInstance`, `excludeFromRecents="true"`, `showWhenLocked="true"`, `turnScreenOn="true"`, `taskAffinity=""`, `theme="@style/Theme.Phone.InCall"`) | Started via `PhoneInCallService.launchInCallUi()`, `CallNotificationManager` PendingIntent requestCode `0`, or active-call banner in `MainPhoneScreen` | Configures transparent light system bars, pure white `ColorDrawable` window background, `decorView.isForceDarkAllowed = false` (API 29+), and `MyPhoneTheme(ThemeMode.LIGHT, dynamicColor = false)`; displays live `CallManager.uiState`, auto-finishes when no calls remain, and maps hardware volume up/down to `TelecomManager.silenceRinger()` during ringing |
 | `.telecom.PhoneInCallService` | `true` (`BIND_INCALL_SERVICE`, `foregroundServiceType="phoneCall"`) | Action `android.telecom.InCallService`; meta-data: `IN_CALL_SERVICE_UI=true`, `IN_CALL_SERVICE_RINGING=false`, `INCLUDE_EXTERNAL_CALLS=true` | Binds active Telecom calls to `CallManager` and manages foreground `CallStyle` notifications (ID `1001`) |
 | `.telecom.PhoneCallScreeningService` | `true` (`BIND_SCREENING_SERVICE`) | Action `android.telecom.CallScreeningService` | Screens incoming calls before ringing/UI and returns `CallResponse` |
@@ -663,8 +663,8 @@ All environment variables, build properties, version metadata keys, and runtime 
 
 | Name / Key | Source File | Type | Required | Default Value | Exact Effect |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `VERSION_NAME` | `version.properties` | `String` (SemVer) | Yes | `"1.4.1"` | Sets `android.defaultConfig.versionName`, `BuildConfig.VERSION_NAME`, APK output filename `dist/MyPhone-v<VERSION_NAME>.apk`, and UI/Settings version labels |
-| `VERSION_CODE` | `version.properties` | `Int` | Yes | `7` | Sets `android.defaultConfig.versionCode` and `BuildConfig.VERSION_CODE`; validated by `publish-release.sh` via `aapt2 dump badging` |
+| `VERSION_NAME` | `version.properties` | `String` (SemVer) | Yes | `"1.4.2"` | Sets `android.defaultConfig.versionName`, `BuildConfig.VERSION_NAME`, APK output filename `dist/MyPhone-v<VERSION_NAME>.apk`, and UI/Settings version labels |
+| `VERSION_CODE` | `version.properties` | `Int` | Yes | `8` | Sets `android.defaultConfig.versionCode` and `BuildConfig.VERSION_CODE`; validated by `publish-release.sh` via `aapt2 dump badging` |
 | `versionName` (Gradle property) | `app/build.gradle.kts` | `String` | No | Value from `version.properties` (`"1.0.0"` if missing) | Overrides `VERSION_NAME` when passed via `-PversionName=<value>` |
 | `versionCode` (Gradle property) | `app/build.gradle.kts` | `Int` | No | Value from `version.properties` (`1` if missing) | Overrides `VERSION_CODE` when passed via `-PversionCode=<value>` |
 | `MYPHONE_KEYSTORE_PASS` | `app/build.gradle.kts`, `scripts/publish-release.sh` | `String` (Env) | No | `<REDACTED_LOCAL_DEFAULT>` | Overrides keystore password used by Gradle `releasePrivate` signing config and `apksigner` |
@@ -733,7 +733,7 @@ All environment variables, build properties, version metadata keys, and runtime 
 - **Remote CI Workflows (`.github/workflows`):** None present in repository (`0` GitHub Actions workflows).
 - **Workspace Automation Rule (`AGENTS.md`):** Instructs the coding agent on every code/UI/resource/build edit in `/home/dastoor/Projects/MyPhone` to increment `VERSION_CODE` and bump `VERSION_NAME` in `version.properties`, sync `README.md`, execute `./scripts/publish-release.sh`, verify `git status --short` excludes secrets/APKs/`dist/`, commit and push to `origin/main`, push annotated tag `v<VERSION_NAME>`, run `gh release create v<VERSION_NAME> dist/MyPhone-v<VERSION_NAME>.apk --repo ddastoor/MyPhone`, and verify assets via `gh release view` (explicitly bypassed during `/update-spec` documentation syncs).
 
-### Automated Test Suite Inventory (87 Tests Total)
+### Automated Test Suite Inventory (88 Tests Total)
 Executed via `./gradlew testDebugUnitTest` (uses Robolectric `4.16.1` at `@Config(sdk = [34])`, `isIncludeAndroidResources = true`, `isReturnDefaultValues = true`, `maxHeapSize = "2048m"`):
 
 | Test Suite File | Test Runner / Viewport | Count | Verified Behaviors & Edge Cases |
@@ -742,7 +742,7 @@ Executed via `./gradlew testDebugUnitTest` (uses Robolectric `4.16.1` at `@Confi
 | `domain/blocking/CallBlockingEvaluatorTest.kt` | JUnit4 (pure JVM) | `6` | Emergency numbers allowed under `*`/`911`/`112`/failed verification, outgoing never blocked, unknown/private toggle behavior, disabled rules ignored, saved-contact wildcard bypass vs exact-block override, STIR/SHAKEN spam rejection |
 | `domain/calllog/CallLogGrouperTest.kt` | JUnit4 (pure JVM) | `2` | Consecutive same-number/type/day merging, `TODAY`/`YESTERDAY`/`OLDER` bucketing, `RecentsFilter` filtering |
 | `domain/search/T9DialerSearchEngineTest.kt` | JUnit4 (pure JVM) | `3` | Full T9 name/word-start/diacritic NFD search (`José` -> `5673`), phone exact vs substring ranking, plain-text search |
-| `telecom/DefaultDialerAndCompatibilityTest.kt` | Robolectric SDK 34 | `13` | `DialUriBuilder` USSD `#` percent-encoding and IVR `,`/`;` preservation, `RoleManager.ROLE_DIALER` chooser launch & held detection, API 29 vs API 33+ runtime permission sets, `ACTION_DIAL` constant check, OEM settings fallback intent chains, `PowerManager` battery exemption, `BuildConfig` vs `version.properties` sync check, `CallManager.sanitizeDtmfSequence`, `IN_CALL_SERVICE_RINGING=false` manifest check, `CallNotificationManager` legacy channel purge & silent `CallStyle` channels, single `InCallActivity` launch deduplication |
+| `telecom/DefaultDialerAndCompatibilityTest.kt` | Robolectric SDK 34 | `14` | `DialUriBuilder` USSD `#` percent-encoding and IVR `,`/`;` preservation, `RoleManager.ROLE_DIALER` chooser launch & held detection, API 29 vs API 33+ runtime permission sets, `ACTION_DIAL` constant check, OEM settings fallback intent chains, `PowerManager` battery exemption, `BuildConfig` vs `version.properties` sync check, `CallManager.sanitizeDtmfSequence`, `IN_CALL_SERVICE_RINGING=false` manifest check, `CallNotificationManager` legacy channel purge & silent `CallStyle` channels, single `InCallActivity` launch deduplication, installed app & `MAIN`/`LAUNCHER` `MainActivity` icon labels resolving to `"MyPhone"` |
 | `data/BlockedNumbersRepositoryTest.kt` | Robolectric SDK 34 | `8` | Rule CRUD/deduplication/toggling, blocked call logging + match-count increment + 4s window check, JSON string round-trip, DataStore settings persistence, file export/import preserving enabled & labels, `Uri.fromFile` + `ShadowContentResolver` `content://` streams, overwrite truncation over 4 KB padding, UTF-8 BOM + empty + corrupt + missing + `>5 MB` stream + mixed valid/duplicate/invalid JSON |
 | `data/ContactsAndCallLogRepositoryTest.kt` | Robolectric SDK 34 | `2` | Local SQLite contact save/lookup/favorite/edit/delete & normalized `(415) 555-0101` lookup, local call logging merged with blocked call log entries |
 | `telecom/CallBlockingServiceIntegrationTest.kt` | Robolectric SDK 34 | `2` | `PhoneCallScreeningService.screenCallValues` rejecting matching `*`/`?` rules, allowing valid callers & emergency `911` even with `*` rule, updating `matchCount` and `CallLogRepository` |
@@ -751,7 +751,7 @@ Executed via `./gradlew testDebugUnitTest` (uses Robolectric `4.16.1` at `@Confi
 | `ui/InCallScreenPixelRenderTest.kt` | Robolectric SDK 34 (`411x914` Pixel, Native Graphics) | `4` | Native `Bitmap`/`Canvas` pixel rendering assertions verifying exact `#FFFFFF` pixels (never `#000000`, `#131314`, `#101926`, or `#0E1A2B`) and `isForceDarkAllowed == false` across incoming (`STATE_RINGING`/`STATE_SIMULATED_RINGING`), outgoing (`STATE_DIALING`/`STATE_CONNECTING`/`STATE_SELECT_PHONE_ACCOUNT` + Dual-SIM), active, IVR keypad, holding, ended, and `-night` `InCallActivity` window interiors |
 | `ui/NonPixelCompatibilityUiTest.kt` | Robolectric SDK 34 (`360x640` compact) | `10` | Compact 16:9 `DialpadSheet` & `MainPhoneScreen` rendering, Dual-SIM account picker + selection callback, IVR keypad layout & ordered DTMF emission, `;` post-dial `"Send IVR tones?"` confirmation dialog, 2-tap redial populating last outgoing number, swipe-to-answer on `360x640`, and compact `360x640` dark-theme pure white `#FFFFFF` background + `isForceDarkAllowed == false` + dark ink checks for outgoing, Dual-SIM, and incoming calls |
 
-All `87` unit and Robolectric tests (`21 + 6 + 2 + 3 + 13 + 8 + 2 + 2 + 3 + 13 + 4 + 10`) execute locally on JVM without requiring an Android emulator; `app/src/androidTest` does not exist (`0` instrumented tests).
+All `88` unit and Robolectric tests (`21 + 6 + 2 + 3 + 14 + 8 + 2 + 2 + 3 + 13 + 4 + 10`) execute locally on JVM without requiring an Android emulator; `app/src/androidTest` does not exist (`0` instrumented tests).
 
 ---
 
