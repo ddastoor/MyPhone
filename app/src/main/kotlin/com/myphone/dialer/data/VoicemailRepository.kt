@@ -21,6 +21,7 @@ data class VoicemailItem(
     val transcription: String,
     val isRead: Boolean,
     val isLocalOnly: Boolean = false,
+    val contentUriString: String? = null,
 )
 
 class VoicemailRepository(
@@ -97,6 +98,7 @@ class VoicemailRepository(
                 VoicemailContract.Voicemails.DURATION,
                 VoicemailContract.Voicemails.TRANSCRIPTION,
                 VoicemailContract.Voicemails.IS_READ,
+                VoicemailContract.Voicemails.HAS_CONTENT,
             )
             context.contentResolver.query(
                 VoicemailContract.Voicemails.CONTENT_URI,
@@ -106,10 +108,17 @@ class VoicemailRepository(
                 "${VoicemailContract.Voicemails.DATE} DESC",
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
                     val number = cursor.getString(1)?.trim().orEmpty().ifEmpty { "Unknown" }
+                    val hasContent = cursor.getInt(6) != 0
+                    val contentUri = if (hasContent) {
+                        ContentUris.withAppendedId(VoicemailContract.Voicemails.CONTENT_URI, id).toString()
+                    } else {
+                        null
+                    }
                     list.add(
                         VoicemailItem(
-                            id = cursor.getLong(0),
+                            id = id,
                             number = number,
                             senderName = contactsRepository.lookupDisplayName(number),
                             timestampMillis = cursor.getLong(2),
@@ -117,6 +126,7 @@ class VoicemailRepository(
                             transcription = cursor.getString(4) ?: "",
                             isRead = cursor.getInt(5) != 0,
                             isLocalOnly = false,
+                            contentUriString = contentUri,
                         )
                     )
                 }

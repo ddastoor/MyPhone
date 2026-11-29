@@ -3,8 +3,12 @@ package com.myphone.dialer
 import android.app.Application
 import com.myphone.dialer.data.BlockedNumbersRepository
 import com.myphone.dialer.data.CallLogRepository
+import com.myphone.dialer.data.CallNotesRepository
 import com.myphone.dialer.data.ContactsRepository
+import com.myphone.dialer.data.IvrShortcutsRepository
+import com.myphone.dialer.data.PreferredSimRepository
 import com.myphone.dialer.data.SettingsRepository
+import com.myphone.dialer.data.SpeedDialRepository
 import com.myphone.dialer.data.VoicemailRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
 import com.myphone.dialer.telecom.CallNotificationManager
@@ -21,11 +25,16 @@ class AppContainer(application: Application) {
         context = application,
         dbHelper = databaseHelper,
     )
+    val ivrShortcutsRepository = IvrShortcutsRepository(databaseHelper)
+    val callNotesRepository = CallNotesRepository(databaseHelper)
+    val speedDialRepository = SpeedDialRepository(databaseHelper)
+    val preferredSimRepository = PreferredSimRepository(databaseHelper)
     val callLogRepository = CallLogRepository(
         context = application,
         dbHelper = databaseHelper,
         contactsRepository = contactsRepository,
         blockedNumbersRepository = blockedNumbersRepository,
+        callNotesRepository = callNotesRepository,
     )
     val voicemailRepository = VoicemailRepository(
         context = application,

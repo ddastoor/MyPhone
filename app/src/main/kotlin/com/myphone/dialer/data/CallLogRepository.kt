@@ -1,6 +1,7 @@
 package com.myphone.dialer.data
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
@@ -8,6 +9,8 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import com.myphone.dialer.data.db.AppDatabaseHelper
 import com.myphone.dialer.domain.blocking.BlockReason
@@ -22,6 +25,7 @@ class CallLogRepository(
     private val dbHelper: AppDatabaseHelper,
     private val contactsRepository: ContactsRepository,
     private val blockedNumbersRepository: BlockedNumbersRepository,
+    private val callNotesRepository: CallNotesRepository? = null,
 ) {
     private val _callLogs = MutableStateFlow<List<CallLogEntry>>(emptyList())
     val callLogsFlow: StateFlow<List<CallLogEntry>> = _callLogs.asStateFlow()
@@ -93,8 +97,17 @@ class CallLogRepository(
             }
         }
 
-        _callLogs.value = (filteredSystem + localEntries + blockedEntries)
+        val combined = (filteredSystem + localEntries + blockedEntries)
             .sortedByDescending { it.timestampMillis }
+        val notesByEntry = callNotesRepository?.resolveNotesByCallEntry(combined).orEmpty()
+        _callLogs.value = if (notesByEntry.isEmpty()) {
+            combined
+        } else {
+            combined.map { entry ->
+                val noteText = notesByEntry[entry.id]?.noteText
+                if (noteText != null) entry.copy(note = noteText) else entry
+            }
+        }
     }
 
     fun recordLocalCall(
@@ -103,6 +116,7 @@ class CallLogRepository(
         durationSeconds: Long = 0L,
         timestampMillis: Long = System.currentTimeMillis(),
         blockReasonLabel: String? = null,
+        simLabel: String? = null,
     ) {
         val cachedName = contactsRepository.lookupDisplayName(number)
         val db = dbHelper.writableDatabase
@@ -113,6 +127,7 @@ class CallLogRepository(
             put("timestamp_millis", timestampMillis)
             put("duration_seconds", durationSeconds)
             if (blockReasonLabel != null) put("block_reason_label", blockReasonLabel)
+            if (!simLabel.isNullOrBlank()) put("sim_label", simLabel)
         }
         db.insert(AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS, null, values)
         refresh()
@@ -155,6 +170,8 @@ class CallLogRepository(
     private fun querySystemCallLogs(): List<CallLogEntry> {
         return runCatching {
             val list = mutableListOf<CallLogEntry>()
+            val telecomManager = context.getSystemService(TelecomManager::class.java)
+            val simLabelCache = HashMap<String, String?>()
             val projection = arrayOf(
                 CallLog.Calls._ID,
                 CallLog.Calls.NUMBER,
@@ -165,6 +182,8 @@ class CallLogRepository(
                 CallLog.Calls.CACHED_NUMBER_LABEL,
                 CallLog.Calls.GEOCODED_LOCATION,
                 CallLog.Calls.CACHED_PHOTO_URI,
+                CallLog.Calls.PHONE_ACCOUNT_ID,
+                CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME,
             )
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
@@ -195,6 +214,14 @@ class CallLogRepository(
                     val numberLabel = cursor.getString(6)
                     val geo = cursor.getString(7)
                     val photoUri = cursor.getString(8)
+                    val accountId = cursor.getString(9)?.takeIf { it.isNotBlank() }
+                    val accountComponent = cursor.getString(10)?.takeIf { it.isNotBlank() }
+                    val simLabel = resolveSimLabel(
+                        telecomManager = telecomManager,
+                        accountId = accountId,
+                        componentName = accountComponent,
+                        cache = simLabelCache,
+                    )
 
                     list.add(
                         CallLogEntry(
@@ -209,6 +236,7 @@ class CallLogRepository(
                             photoUri = photoUri,
                             isKnownContact = !cachedName.isNullOrBlank(),
                             isLocalOnly = false,
+                            simLabel = simLabel,
                         )
                     )
                 }
@@ -217,12 +245,30 @@ class CallLogRepository(
         }.getOrDefault(emptyList())
     }
 
+    private fun resolveSimLabel(
+        telecomManager: TelecomManager?,
+        accountId: String?,
+        componentName: String?,
+        cache: MutableMap<String, String?>,
+    ): String? {
+        if (telecomManager == null || accountId.isNullOrBlank() || componentName.isNullOrBlank()) return null
+        val key = "$componentName|$accountId"
+        if (cache.containsKey(key)) return cache[key]
+        val resolved = runCatching {
+            val component = ComponentName.unflattenFromString(componentName) ?: return@runCatching null
+            val handle = PhoneAccountHandle(component, accountId)
+            telecomManager.getPhoneAccount(handle)?.label?.toString()?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+        cache[key] = resolved
+        return resolved
+    }
+
     private fun readLocalCallLogs(): List<CallLogEntry> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<CallLogEntry>()
         db.rawQuery(
             """
-            SELECT id, number, cached_name, call_type, timestamp_millis, duration_seconds, block_reason_label
+            SELECT id, number, cached_name, call_type, timestamp_millis, duration_seconds, block_reason_label, sim_label
             FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS}
             ORDER BY timestamp_millis DESC
             LIMIT 200
@@ -248,6 +294,7 @@ class CallLogRepository(
                         isKnownContact = !cachedName.isNullOrBlank(),
                         blockReasonLabel = cursor.getString(6),
                         isLocalOnly = true,
+                        simLabel = cursor.getString(7)?.takeIf { it.isNotBlank() },
                     )
                 )
             }

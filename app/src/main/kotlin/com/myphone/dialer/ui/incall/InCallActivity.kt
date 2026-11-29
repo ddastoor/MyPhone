@@ -15,9 +15,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 
@@ -45,6 +47,24 @@ class InCallActivity : ComponentActivity() {
         setContent {
             val settings by app.container.settingsRepository.settingsFlow.collectAsState()
             val callState by CallManager.uiState.collectAsState()
+            val allShortcuts by app.container.ivrShortcutsRepository.shortcutsFlow.collectAsState()
+            val allNotes by app.container.callNotesRepository.notesFlow.collectAsState()
+
+            val primaryCall = callState.primaryCall
+            val defaultIso = remember(settings.defaultCountryIsoOverride) {
+                app.container.settingsRepository.resolveDefaultCountryIso()
+            }
+            val matchingShortcuts = remember(allShortcuts, primaryCall?.number, defaultIso) {
+                val number = primaryCall?.number
+                if (number.isNullOrBlank()) emptyList()
+                else allShortcuts.filter {
+                    PhoneNumberNormalizer.numbersMatch(it.phoneNumber, number, defaultIso)
+                }
+            }
+            val currentSessionNote = remember(allNotes, primaryCall?.id) {
+                val p = primaryCall ?: return@remember ""
+                allNotes.firstOrNull { it.sessionKey == p.id }?.noteText.orEmpty()
+            }
 
             LaunchedEffect(callState.hasActiveOrRingingCall) {
                 if (!callState.hasActiveOrRingingCall) {
@@ -82,6 +102,18 @@ class InCallActivity : ComponentActivity() {
                         CallManager.selectSimAccount(idx, setDefault)
                     },
                     onCancelSimSelection = { CallManager.cancelSimSelection() },
+                    ivrShortcuts = matchingShortcuts,
+                    currentNote = currentSessionNote,
+                    onSaveNote = { text ->
+                        val p = primaryCall ?: return@InCallScreen
+                        app.container.callNotesRepository.saveInCallNote(
+                            sessionKey = p.id,
+                            rawNumber = p.number,
+                            noteText = text,
+                            callTimestampMillis = p.addedAtMillis,
+                        )
+                        app.container.callLogRepository.refresh()
+                    },
                 )
             }
         }

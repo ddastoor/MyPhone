@@ -35,6 +35,8 @@ data class PhoneContact(
     val email: String = "",
     val notes: String = "",
     val isLocalOnly: Boolean = false,
+    val preferredSimId: String? = null,
+    val preferredSimLabel: String? = null,
 ) {
     val primaryNumber: String
         get() = phones.firstOrNull()?.number.orEmpty()

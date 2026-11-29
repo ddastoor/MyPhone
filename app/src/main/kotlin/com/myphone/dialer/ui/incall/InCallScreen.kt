@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +19,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -52,6 +56,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +81,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -84,8 +91,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -142,12 +151,17 @@ fun InCallScreen(
     onKeypadVisibilityChanged: (Boolean) -> Unit = {},
     onSelectSimAccount: (index: Int, setDefault: Boolean) -> Unit = { _, _ -> },
     onCancelSimSelection: () -> Unit = {},
+    ivrShortcuts: List<IvrShortcut> = emptyList(),
+    currentNote: String = "",
+    onSaveNote: (String) -> Unit = {},
 ) {
     val primary = state.primaryCall
     var showKeypad by remember { mutableStateOf(false) }
     var dtmfSequence by remember { mutableStateOf("") }
     var showQuickReplies by remember { mutableStateOf(false) }
     var showAudioRoutes by remember { mutableStateOf(false) }
+    var showNoteDialog by remember { mutableStateOf(false) }
+    val isCompactHeight = LocalConfiguration.current.screenHeightDp < 680
 
     val hostView = LocalView.current
     SideEffect {
@@ -277,30 +291,50 @@ fun InCallScreen(
                         Spacer(Modifier.height(10.dp))
                     }
 
-                    Spacer(Modifier.height(if (showKeypad) 6.dp else 20.dp))
+                    Spacer(Modifier.height(if (showKeypad) 6.dp else if (isCompactHeight) 8.dp else 20.dp))
 
-                    Text(
-                        text = when (primary.state) {
-                            Call.STATE_RINGING, Call.STATE_SIMULATED_RINGING -> "Incoming call"
-                            Call.STATE_DIALING, Call.STATE_CONNECTING -> "Calling..."
-                            Call.STATE_HOLDING -> "On hold"
-                            Call.STATE_ACTIVE -> PhoneDisplayFormatter.formatDuration(state.elapsedSeconds)
-                            else -> ""
-                        },
-                        color = InCallStatusAccent,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.testTag("incall_status_label"),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = when (primary.state) {
+                                Call.STATE_RINGING, Call.STATE_SIMULATED_RINGING -> "Incoming call"
+                                Call.STATE_DIALING, Call.STATE_CONNECTING -> "Calling..."
+                                Call.STATE_HOLDING -> "On hold"
+                                Call.STATE_ACTIVE -> PhoneDisplayFormatter.formatDuration(state.elapsedSeconds)
+                                else -> ""
+                            },
+                            color = InCallStatusAccent,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.testTag("incall_status_label"),
+                        )
+                        if (!primary.simLabel.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = InCallBannerContainer,
+                                modifier = Modifier.testTag("incall_sim_badge"),
+                            ) {
+                                Text(
+                                    text = primary.simLabel,
+                                    color = InCallOnBackground,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
 
                     if (!showKeypad) {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
                         ContactAvatar(
                             displayName = primary.displayName,
                             number = primary.number,
-                            size = 88.dp,
+                            size = if (isCompactHeight) 72.dp else 88.dp,
                             modifier = Modifier.testTag("incall_contact_avatar"),
                         )
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(if (isCompactHeight) 10.dp else 18.dp))
                     } else {
                         Spacer(Modifier.height(6.dp))
                     }
@@ -314,13 +348,79 @@ fun InCallScreen(
                     )
 
                     if (!primary.displayName.isNullOrBlank() && !showKeypad) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = PhoneDisplayFormatter.formatNumberForDisplay(primary.number),
                             color = InCallOnBackgroundSecondary,
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.testTag("incall_caller_subtitle"),
                         )
+                    }
+
+                    if (!showKeypad) {
+                        Spacer(Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (currentNote.isNotBlank()) InCallButtonActiveContainer else InCallButtonContainer,
+                            modifier = Modifier
+                                .heightIn(min = 28.dp, max = 34.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showNoteDialog = true }
+                                .testTag("incall_action_note"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Call note",
+                                    tint = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (currentNote.isNotBlank()) "Note saved" else "Note",
+                                    color = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+
+                    if (!isIncoming && ivrShortcuts.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .testTag("incall_ivr_shortcuts_row"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            ivrShortcuts.forEach { shortcut ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = GoogleSurfaceContainerLowLight,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            val sent = onSendDtmfSequence(shortcut.dtmfSequence)
+                                            if (sent.isNotEmpty()) {
+                                                dtmfSequence += sent
+                                            }
+                                        }
+                                        .testTag("incall_ivr_pill_${shortcut.id}"),
+                                ) {
+                                    Text(
+                                        text = shortcut.label,
+                                        color = InCallOnBackground,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Spacer(Modifier.weight(1f))
@@ -445,7 +545,7 @@ fun InCallScreen(
                         } else {
                             // Clean 2-row Google Phone active-call action grid
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 18.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Row(
@@ -516,10 +616,12 @@ fun InCallScreen(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(28.dp))
+                            Spacer(Modifier.height(if (isCompactHeight) 12.dp else 28.dp))
 
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = if (isCompactHeight) 4.dp else 16.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -715,6 +817,77 @@ fun InCallScreen(
             dismissButton = {
                 TextButton(onClick = onCancelSimSelection) {
                     Text("Cancel", color = InCallStatusAccent)
+                }
+            },
+        )
+    }
+
+    if (showNoteDialog) {
+        var noteDraft by remember(currentNote) { mutableStateOf(currentNote) }
+        AlertDialog(
+            onDismissRequest = { showNoteDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            containerColor = Color.White,
+            titleContentColor = InCallOnBackground,
+            textContentColor = InCallOnBackground,
+            title = { Text("Call note", color = InCallOnBackground) },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("incall_note_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = noteDraft,
+                        onValueChange = { noteDraft = it },
+                        label = { Text("Quick scratchpad note", color = InCallOnBackgroundSecondary) },
+                        minLines = 3,
+                        maxLines = 5,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = InCallOnBackground,
+                            unfocusedTextColor = InCallOnBackground,
+                            focusedBorderColor = InCallStatusAccent,
+                            unfocusedBorderColor = InCallOnBackgroundSecondary,
+                            cursorColor = InCallStatusAccent,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("incall_note_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSaveNote(noteDraft)
+                        showNoteDialog = false
+                    },
+                    modifier = Modifier.testTag("incall_note_save_button"),
+                ) {
+                    Text("Save", color = InCallStatusAccent)
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (currentNote.isNotBlank() || noteDraft.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                onSaveNote("")
+                                showNoteDialog = false
+                            },
+                            modifier = Modifier.testTag("incall_note_clear_button"),
+                        ) {
+                            Text("Clear", color = CallEndRed)
+                        }
+                    }
+                    TextButton(
+                        onClick = { showNoteDialog = false },
+                        modifier = Modifier.testTag("incall_note_cancel_button"),
+                    ) {
+                        Text("Cancel", color = InCallStatusAccent)
+                    }
                 }
             },
         )

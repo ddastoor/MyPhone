@@ -29,17 +29,23 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Voicemail
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,11 +53,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
@@ -86,6 +97,10 @@ fun DialpadSheet(
     lastOutgoingNumber: String? = null,
     onPopulateInput: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    speedDials: Map<Int, SpeedDialEntry> = emptyMap(),
+    contacts: List<PhoneContact> = emptyList(),
+    onAssignSpeedDial: ((Int, String, String) -> Unit)? = null,
+    onClearSpeedDial: ((Int) -> Unit)? = null,
 ) {
     val view = LocalView.current
     val clipboard = LocalClipboardManager.current
@@ -93,6 +108,7 @@ fun DialpadSheet(
     val isCompactHeight = screenHeightDp < 680
     val keyHeight = if (isCompactHeight) 50.dp else 62.dp
     val callButtonHeight = if (isCompactHeight) 48.dp else 56.dp
+    var assigningDigit by remember { mutableStateOf<Int?>(null) }
     val toneGenerator = remember {
         runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 65) }.getOrNull()
     }
@@ -277,9 +293,12 @@ fun DialpadSheet(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     row.forEach { key ->
+                        val speedDialDigit = if (key.digit in '2'..'9') key.digit - '0' else null
+                        val speedDialEntry = speedDialDigit?.let { speedDials[it] }
                         Surface(
                             modifier = Modifier
                                 .size(width = 96.dp, height = keyHeight)
+                                .testTag("dialpad_key_${key.digit}")
                                 .clip(RoundedCornerShape(32.dp))
                                 .combinedClickable(
                                     onClick = {
@@ -303,6 +322,17 @@ fun DialpadSheet(
                                             '#' -> {
                                                 playFeedback('#')
                                                 onDigitClick(';')
+                                            }
+                                            in '2'..'9' -> {
+                                                val digit = key.digit - '0'
+                                                val assigned = speedDials[digit]
+                                                if (assigned != null && assigned.phoneNumber.isNotBlank()) {
+                                                    playFeedback(key.digit)
+                                                    onCall(assigned.phoneNumber)
+                                                } else if (onAssignSpeedDial != null) {
+                                                    playFeedback(key.digit)
+                                                    assigningDigit = digit
+                                                }
                                             }
                                         }
                                     },
@@ -329,12 +359,28 @@ fun DialpadSheet(
                                         modifier = Modifier.size(13.dp),
                                     )
                                 } else if (key.letters.isNotEmpty()) {
-                                    Text(
-                                        text = key.letters,
-                                        fontSize = 11.sp,
-                                        letterSpacing = 1.2.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = key.letters,
+                                            fontSize = 11.sp,
+                                            letterSpacing = 1.2.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        if (speedDialEntry != null) {
+                                            Text(
+                                                text = "•",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .semantics(mergeDescendants = true) {}
+                                                    .testTag("dialpad_speed_dial_badge_${key.digit}"),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -371,4 +417,125 @@ fun DialpadSheet(
             Spacer(Modifier.height(6.dp))
         }
     }
+
+    assigningDigit?.let { digit ->
+        SpeedDialAssignDialog(
+            digit = digit,
+            existing = speedDials[digit],
+            contacts = contacts,
+            onDismiss = { assigningDigit = null },
+            onSave = { number, label ->
+                onAssignSpeedDial?.invoke(digit, number, label)
+                assigningDigit = null
+            },
+            onClear = {
+                onClearSpeedDial?.invoke(digit)
+                assigningDigit = null
+            },
+        )
+    }
+}
+
+@Composable
+internal fun SpeedDialAssignDialog(
+    digit: Int,
+    existing: SpeedDialEntry?,
+    contacts: List<PhoneContact> = emptyList(),
+    onDismiss: () -> Unit,
+    onSave: (phoneNumber: String, displayLabel: String) -> Unit,
+    onClear: () -> Unit,
+) {
+    var phoneNumber by remember(digit, existing) { mutableStateOf(existing?.phoneNumber.orEmpty()) }
+    var displayLabel by remember(digit, existing) { mutableStateOf(existing?.displayLabel.orEmpty()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = { Text("Speed dial $digit") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("speed_dial_assign_dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = phoneNumber,
+                    onValueChange = { phoneNumber = it },
+                    label = { Text("Phone number") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("speed_dial_number_input"),
+                )
+                OutlinedTextField(
+                    value = displayLabel,
+                    onValueChange = { displayLabel = it },
+                    label = { Text("Label (optional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("speed_dial_label_input"),
+                )
+                if (contacts.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp),
+                    ) {
+                        items(contacts.take(15), key = { it.id }) { contact ->
+                            if (contact.primaryNumber.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            phoneNumber = contact.primaryNumber
+                                            if (displayLabel.isBlank()) {
+                                                displayLabel = contact.displayName
+                                            }
+                                        }
+                                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(contact.displayName, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        contact.primaryNumber,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(phoneNumber.trim(), displayLabel.trim()) },
+                enabled = phoneNumber.isNotBlank(),
+                modifier = Modifier.testTag("speed_dial_save_button"),
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (existing != null) {
+                    TextButton(
+                        onClick = onClear,
+                        modifier = Modifier.testTag("speed_dial_clear_button"),
+                    ) {
+                        Text("Clear")
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        },
+    )
 }

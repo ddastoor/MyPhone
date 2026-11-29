@@ -39,6 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,15 +52,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.data.AddRuleResult
+import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.BlockedAmber
@@ -77,9 +84,17 @@ fun RecentsScreen(
     onBlockWithPattern: (String) -> Unit,
     onDeleteCallEntry: (CallLogEntry) -> Unit,
     modifier: Modifier = Modifier,
+    allCallLogs: List<CallLogEntry> = emptyList(),
+    contacts: List<PhoneContact> = emptyList(),
+    defaultCountryIso: String = "US",
+    onAddBlockRule: ((pattern: String, label: String) -> AddRuleResult)? = null,
+    onSaveCallNote: ((CallLogEntry, String) -> Unit)? = null,
+    onDeleteCallNote: ((CallLogEntry) -> Unit)? = null,
 ) {
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var detailsGroup by remember { mutableStateOf<GroupedCallLogItem?>(null) }
+    var smartBlockerNumber by remember { mutableStateOf<String?>(null) }
+    var editingNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     val clipboard = LocalClipboardManager.current
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -155,7 +170,18 @@ fun RecentsScreen(
                             onCall = { onCallNumber(item.primaryEntry.number) },
                             onMessage = { onMessageNumber(item.primaryEntry.number) },
                             onCreateContact = { onCreateContact(item.primaryEntry.number) },
-                            onBlockPattern = { onBlockWithPattern(item.primaryEntry.number) },
+                            onBlockPattern = {
+                                if (onAddBlockRule != null) {
+                                    smartBlockerNumber = item.primaryEntry.number
+                                } else {
+                                    onBlockWithPattern(item.primaryEntry.number)
+                                }
+                            },
+                            onEditNote = if (onSaveCallNote != null) {
+                                { editingNoteEntry = item.primaryEntry }
+                            } else {
+                                null
+                            },
                             onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
                             onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
                             onShowDetails = { detailsGroup = item },
@@ -179,7 +205,18 @@ fun RecentsScreen(
                             onCall = { onCallNumber(item.primaryEntry.number) },
                             onMessage = { onMessageNumber(item.primaryEntry.number) },
                             onCreateContact = { onCreateContact(item.primaryEntry.number) },
-                            onBlockPattern = { onBlockWithPattern(item.primaryEntry.number) },
+                            onBlockPattern = {
+                                if (onAddBlockRule != null) {
+                                    smartBlockerNumber = item.primaryEntry.number
+                                } else {
+                                    onBlockWithPattern(item.primaryEntry.number)
+                                }
+                            },
+                            onEditNote = if (onSaveCallNote != null) {
+                                { editingNoteEntry = item.primaryEntry }
+                            } else {
+                                null
+                            },
                             onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
                             onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
                             onShowDetails = { detailsGroup = item },
@@ -203,7 +240,18 @@ fun RecentsScreen(
                             onCall = { onCallNumber(item.primaryEntry.number) },
                             onMessage = { onMessageNumber(item.primaryEntry.number) },
                             onCreateContact = { onCreateContact(item.primaryEntry.number) },
-                            onBlockPattern = { onBlockWithPattern(item.primaryEntry.number) },
+                            onBlockPattern = {
+                                if (onAddBlockRule != null) {
+                                    smartBlockerNumber = item.primaryEntry.number
+                                } else {
+                                    onBlockWithPattern(item.primaryEntry.number)
+                                }
+                            },
+                            onEditNote = if (onSaveCallNote != null) {
+                                { editingNoteEntry = item.primaryEntry }
+                            } else {
+                                null
+                            },
                             onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
                             onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
                             onShowDetails = { detailsGroup = item },
@@ -276,6 +324,102 @@ fun RecentsScreen(
             },
         )
     }
+
+    smartBlockerNumber?.let { targetNumber ->
+        if (onAddBlockRule != null) {
+            SmartSeriesBlockerDialog(
+                rawNumber = targetNumber,
+                callLogs = allCallLogs,
+                contacts = contacts,
+                defaultCountryIso = defaultCountryIso,
+                onDismiss = { smartBlockerNumber = null },
+                onSaveRule = onAddBlockRule,
+                onOpenFullRules = { pattern ->
+                    smartBlockerNumber = null
+                    onBlockWithPattern(pattern)
+                },
+            )
+        }
+    }
+
+    editingNoteEntry?.let { entry ->
+        if (onSaveCallNote != null) {
+            CallNoteEditDialog(
+                initialNote = entry.note.orEmpty(),
+                onDismiss = { editingNoteEntry = null },
+                onSave = { noteText ->
+                    onSaveCallNote(entry, noteText)
+                    editingNoteEntry = null
+                },
+                onDelete = if (!entry.note.isNullOrBlank() && onDeleteCallNote != null) {
+                    {
+                        onDeleteCallNote(entry)
+                        editingNoteEntry = null
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CallNoteEditDialog(
+    initialNote: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onDelete: (() -> Unit)? = null,
+) {
+    var noteDraft by remember(initialNote) { mutableStateOf(initialNote) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = { Text("Call note") },
+        text = {
+            Column(
+                modifier = Modifier.testTag("call_note_dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = noteDraft,
+                    onValueChange = { noteDraft = it },
+                    label = { Text("Note for this call") },
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("call_note_input"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(noteDraft) },
+                modifier = Modifier.testTag("call_note_save_button"),
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (onDelete != null) {
+                    TextButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("call_note_delete_button"),
+                    ) {
+                        Text("Delete")
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -297,6 +441,7 @@ private fun RecentCallRow(
     onMessage: () -> Unit,
     onCreateContact: () -> Unit,
     onBlockPattern: () -> Unit,
+    onEditNote: (() -> Unit)?,
     onCopy: () -> Unit,
     onEditBeforeCall: () -> Unit,
     onShowDetails: () -> Unit,
@@ -390,6 +535,36 @@ private fun RecentCallRow(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (!entry.simLabel.isNullOrBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .semantics(mergeDescendants = true) {}
+                                        .testTag("recent_sim_badge_${entry.id}"),
+                                ) {
+                                    Text(
+                                        text = entry.simLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (!entry.note.isNullOrBlank()) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = entry.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .semantics(mergeDescendants = true) {}
+                                    .testTag("recent_call_note_${entry.id}"),
+                            )
                         }
                     }
                     IconButton(onClick = onCall) {
@@ -419,6 +594,14 @@ private fun RecentCallRow(
                                 ActionChip(Icons.Rounded.PersonAdd, "Add contact", onCreateContact)
                             }
                             ActionChip(Icons.Rounded.Block, "Block / Pattern", onBlockPattern)
+                            if (onEditNote != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.Edit,
+                                    label = "Note",
+                                    onClick = onEditNote,
+                                    modifier = Modifier.testTag("recent_action_note_${entry.id}"),
+                                )
+                            }
                             ActionChip(Icons.Rounded.Info, "Details", onShowDetails)
                             ActionChip(Icons.Rounded.ContentCopy, "Copy", onCopy)
                             ActionChip(Icons.Rounded.Edit, "Edit", onEditBeforeCall)
@@ -436,10 +619,12 @@ private fun ActionChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     TextButton(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = modifier,
     ) {
         Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(5.dp))

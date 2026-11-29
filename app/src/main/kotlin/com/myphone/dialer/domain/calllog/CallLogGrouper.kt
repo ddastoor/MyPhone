@@ -40,6 +40,8 @@ data class CallLogEntry(
     val isKnownContact: Boolean = false,
     val blockReasonLabel: String? = null,
     val isLocalOnly: Boolean = false,
+    val simLabel: String? = null,
+    val note: String? = null,
 )
 
 data class GroupedCallLogItem(

@@ -38,10 +38,27 @@ object DialerCallController {
 
         val telecomManager = context.getSystemService(TelecomManager::class.java)
         val app = context.applicationContext as? MyPhoneApplication
+        val preferredHandle = app?.container?.preferredSimRepository?.resolvePreferredPhoneAccountHandle(
+            context = context,
+            rawNumber = number,
+            defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
+        )
+        val preferredSimLabel = if (preferredHandle != null && telecomManager != null) {
+            runCatching {
+                telecomManager.getPhoneAccount(preferredHandle)?.label?.toString()?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        } else {
+            null
+        }
 
         if (hasCallPhone && telecomManager != null) {
+            val extras = Bundle().apply {
+                if (preferredHandle != null) {
+                    putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, preferredHandle)
+                }
+            }
             val placed = runCatching {
-                telecomManager.placeCall(uri, Bundle())
+                telecomManager.placeCall(uri, extras)
                 true
             }.getOrDefault(false)
 
@@ -52,6 +69,7 @@ object DialerCallController {
                         number = number,
                         type = CallDirectionType.OUTGOING,
                         durationSeconds = 0L,
+                        simLabel = preferredSimLabel,
                     )
                 }
                 return

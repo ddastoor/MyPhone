@@ -11,13 +11,20 @@ import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedCallLog
 import com.myphone.dialer.data.BlockedNumbersRepository
+import com.myphone.dialer.data.CallNote
+import com.myphone.dialer.data.CallerIdAnnouncerMode
 import com.myphone.dialer.data.ContactSortOrder
+import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.NameDisplayFormat
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.PreferredSimRecord
+import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.VoicemailItem
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.BlockRule
+import com.myphone.dialer.domain.blocking.BlockingScheduleMode
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.CallLogGrouper
@@ -28,6 +35,7 @@ import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.InCallUiState
+import com.myphone.dialer.telecom.SimAccountOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,6 +60,11 @@ enum class SubDestination {
     CALL_HISTORY,
 }
 
+data class CallNoteSearchResult(
+    val note: CallNote,
+    val displayName: String?,
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as MyPhoneApplication
@@ -63,6 +76,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val voicemailsFlow: StateFlow<List<VoicemailItem>> = container.voicemailRepository.voicemailsFlow
     val blockRulesFlow: StateFlow<List<BlockRule>> = container.blockedNumbersRepository.rulesFlow
     val blockedLogsFlow: StateFlow<List<BlockedCallLog>> = container.blockedNumbersRepository.blockedLogsFlow
+    val ivrShortcutsFlow: StateFlow<List<IvrShortcut>> = container.ivrShortcutsRepository.shortcutsFlow
+    val callNotesFlow: StateFlow<List<CallNote>> = container.callNotesRepository.notesFlow
+    val speedDialsFlow: StateFlow<Map<Int, SpeedDialEntry>> = container.speedDialRepository.speedDialsFlow
+    val preferredSimsFlow: StateFlow<Map<String, PreferredSimRecord>> = container.preferredSimRepository.preferredSimsFlow
     val inCallState: StateFlow<InCallUiState> = CallManager.uiState
 
     private val _selectedTab = MutableStateFlow(PhoneTab.RECENTS)
@@ -121,6 +138,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val textSearchCallNotes: StateFlow<List<CallNoteSearchResult>> = combine(
+        _searchQuery,
+        callNotesFlow,
+        contactsFlow,
+    ) { query, notes, contacts ->
+        val q = query.trim()
+        if (q.isEmpty()) return@combine emptyList()
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
+        notes.filter { note ->
+            note.noteText.contains(q, ignoreCase = true) ||
+                note.phoneNumber.contains(q, ignoreCase = true)
+        }.map { note ->
+            val matchedContact = contacts.firstOrNull { contact ->
+                contact.phones.any { phone ->
+                    PhoneNumberNormalizer.numbersMatch(phone.number, note.phoneNumber, iso)
+                }
+            }
+            CallNoteSearchResult(
+                note = note,
+                displayName = matchedContact?.displayName,
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val frequentContacts: StateFlow<List<PhoneContact>> = combine(
         contactsFlow,
         callLogsFlow,
@@ -151,6 +192,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isCallScreeningHeld.value = DefaultDialerHelper.isCallScreeningRoleHeld(app)
         container.contactsRepository.refresh()
         container.blockedNumbersRepository.refresh()
+        container.ivrShortcutsRepository.refresh()
+        container.callNotesRepository.refresh()
+        container.speedDialRepository.refresh()
+        container.preferredSimRepository.refresh()
         container.callLogRepository.refresh()
         container.voicemailRepository.refresh()
     }
@@ -372,4 +417,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setQuickResponses(responses: List<String>) = viewModelScope.launch {
         container.settingsRepository.setQuickResponses(responses)
     }
+
+    fun setAllowRepeatCallerBreakthrough(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setAllowRepeatCallerBreakthrough(enabled)
+    }
+
+    fun setBlockingScheduleMode(mode: BlockingScheduleMode) = viewModelScope.launch {
+        container.settingsRepository.setBlockingScheduleMode(mode)
+    }
+
+    fun setCustomScheduleWindow(startMinute: Int, endMinute: Int) = viewModelScope.launch {
+        container.settingsRepository.setCustomScheduleWindow(startMinute, endMinute)
+    }
+
+    fun setFlipToSilenceEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setFlipToSilenceEnabled(enabled)
+    }
+
+    fun setCallerIdAnnouncerMode(mode: CallerIdAnnouncerMode) = viewModelScope.launch {
+        container.settingsRepository.setCallerIdAnnouncerMode(mode)
+    }
+
+    // IVR shortcuts
+    fun saveIvrShortcut(
+        phoneNumber: String,
+        label: String,
+        dtmfSequence: String,
+        existingId: Long? = null,
+    ) {
+        container.ivrShortcutsRepository.saveShortcut(
+            phoneNumber = phoneNumber,
+            label = label,
+            dtmfSequence = dtmfSequence,
+            existingId = existingId,
+        )
+    }
+
+    fun deleteIvrShortcut(id: Long) {
+        container.ivrShortcutsRepository.deleteShortcut(id)
+    }
+
+    // Call notes
+    fun saveCallLogNote(entry: CallLogEntry, noteText: String) {
+        container.callNotesRepository.saveCallLogNote(entry, noteText)
+        container.callLogRepository.refresh()
+    }
+
+    fun deleteCallLogNote(entry: CallLogEntry) {
+        val matched = container.callNotesRepository.resolveNotesByCallEntry(listOf(entry))[entry.id]
+        if (matched != null) {
+            container.callNotesRepository.deleteNote(matched.id)
+            container.callLogRepository.refresh()
+        }
+    }
+
+    // Speed dial (2-9)
+    fun assignSpeedDial(digit: Int, phoneNumber: String, displayLabel: String = "") {
+        container.speedDialRepository.assign(digit, phoneNumber, displayLabel)
+    }
+
+    fun clearSpeedDial(digit: Int) {
+        container.speedDialRepository.clear(digit)
+    }
+
+    // Dual-SIM per contact
+    fun setPreferredSimForContact(contact: PhoneContact, option: SimAccountOption?) {
+        val numbers = contact.phones.map { it.number }
+        if (option == null) {
+            container.preferredSimRepository.clearPreferredSimForNumbers(numbers)
+        } else {
+            container.preferredSimRepository.setPreferredSimForNumbers(numbers, option)
+        }
+    }
+
+    fun getAvailableSimOptions(): List<SimAccountOption> =
+        container.preferredSimRepository.getAvailableSimOptions(app)
+
+    fun resolveDefaultCountryIso(): String =
+        container.settingsRepository.resolveDefaultCountryIso()
 }

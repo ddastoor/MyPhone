@@ -6,8 +6,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.blocking.BlockingSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,12 @@ enum class NameDisplayFormat {
     LAST_FIRST,
 }
 
+enum class CallerIdAnnouncerMode {
+    NEVER,
+    HEADSET_ONLY,
+    ALWAYS,
+}
+
 data class AppSettings(
     val blockUnknownPrivate: Boolean = false,
     val allowContactsBypassPatterns: Boolean = true,
@@ -55,11 +63,21 @@ data class AppSettings(
     val voicemailNumber: String = "*86",
     val quickResponses: List<String> = DEFAULT_QUICK_RESPONSES,
     val defaultCountryIsoOverride: String = "",
+    val allowRepeatCallerBreakthrough: Boolean = false,
+    val blockingScheduleMode: BlockingScheduleMode = BlockingScheduleMode.STRICTLY_ALL,
+    val customScheduleStartMinute: Int = 22 * 60,
+    val customScheduleEndMinute: Int = 7 * 60,
+    val flipToSilenceEnabled: Boolean = true,
+    val callerIdAnnouncerMode: CallerIdAnnouncerMode = CallerIdAnnouncerMode.NEVER,
 ) {
     fun toBlockingSettings(): BlockingSettings = BlockingSettings(
         blockUnknownPrivate = blockUnknownPrivate,
         allowContactsBypassPatterns = allowContactsBypassPatterns,
         filterSuspectedSpam = filterSuspectedSpam,
+        allowRepeatCallerBreakthrough = allowRepeatCallerBreakthrough,
+        blockingScheduleMode = blockingScheduleMode,
+        customScheduleStartMinute = customScheduleStartMinute,
+        customScheduleEndMinute = customScheduleEndMinute,
     )
 
     companion object {
@@ -172,6 +190,31 @@ class SettingsRepository(
         updatePreference { it[KEY_COUNTRY_ISO_OVERRIDE] = iso.trim().uppercase(Locale.ROOT) }
     }
 
+    suspend fun setAllowRepeatCallerBreakthrough(enabled: Boolean) {
+        updatePreference { it[KEY_ALLOW_REPEAT_CALLER] = enabled }
+    }
+
+    suspend fun setBlockingScheduleMode(mode: BlockingScheduleMode) {
+        updatePreference { it[KEY_BLOCKING_SCHEDULE_MODE] = mode.name }
+    }
+
+    suspend fun setCustomScheduleWindow(startMinute: Int, endMinute: Int) {
+        val normStart = ((startMinute % 1440) + 1440) % 1440
+        val normEnd = ((endMinute % 1440) + 1440) % 1440
+        updatePreference {
+            it[KEY_CUSTOM_SCHEDULE_START] = normStart
+            it[KEY_CUSTOM_SCHEDULE_END] = normEnd
+        }
+    }
+
+    suspend fun setFlipToSilenceEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_FLIP_TO_SILENCE] = enabled }
+    }
+
+    suspend fun setCallerIdAnnouncerMode(mode: CallerIdAnnouncerMode) {
+        updatePreference { it[KEY_CALLER_ID_ANNOUNCER_MODE] = mode.name }
+    }
+
     private suspend fun updatePreference(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         val updated = dataStore.edit(block)
         _settings.value = mapPreferences(updated)
@@ -194,6 +237,14 @@ class SettingsRepository(
             NameDisplayFormat.entries.firstOrNull { it.name == name }
         } ?: NameDisplayFormat.FIRST_LAST
 
+        val scheduleMode = prefs[KEY_BLOCKING_SCHEDULE_MODE]?.let { name ->
+            BlockingScheduleMode.entries.firstOrNull { it.name == name }
+        } ?: BlockingScheduleMode.STRICTLY_ALL
+
+        val announcerMode = prefs[KEY_CALLER_ID_ANNOUNCER_MODE]?.let { name ->
+            CallerIdAnnouncerMode.entries.firstOrNull { it.name == name }
+        } ?: CallerIdAnnouncerMode.NEVER
+
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
             allowContactsBypassPatterns = prefs[KEY_ALLOW_CONTACTS_BYPASS] ?: true,
@@ -208,6 +259,12 @@ class SettingsRepository(
             voicemailNumber = prefs[KEY_VOICEMAIL_NUMBER] ?: "*86",
             quickResponses = quickResponses,
             defaultCountryIsoOverride = prefs[KEY_COUNTRY_ISO_OVERRIDE] ?: "",
+            allowRepeatCallerBreakthrough = prefs[KEY_ALLOW_REPEAT_CALLER] ?: false,
+            blockingScheduleMode = scheduleMode,
+            customScheduleStartMinute = prefs[KEY_CUSTOM_SCHEDULE_START] ?: (22 * 60),
+            customScheduleEndMinute = prefs[KEY_CUSTOM_SCHEDULE_END] ?: (7 * 60),
+            flipToSilenceEnabled = prefs[KEY_FLIP_TO_SILENCE] ?: true,
+            callerIdAnnouncerMode = announcerMode,
         )
     }
 
@@ -225,5 +282,11 @@ class SettingsRepository(
         private val KEY_VOICEMAIL_NUMBER = stringPreferencesKey("voicemail_number")
         private val KEY_QUICK_RESPONSES = stringPreferencesKey("quick_responses_json")
         private val KEY_COUNTRY_ISO_OVERRIDE = stringPreferencesKey("default_country_iso_override")
+        private val KEY_ALLOW_REPEAT_CALLER = booleanPreferencesKey("allow_repeat_caller_breakthrough")
+        private val KEY_BLOCKING_SCHEDULE_MODE = stringPreferencesKey("blocking_schedule_mode")
+        private val KEY_CUSTOM_SCHEDULE_START = intPreferencesKey("custom_schedule_start_minute")
+        private val KEY_CUSTOM_SCHEDULE_END = intPreferencesKey("custom_schedule_end_minute")
+        private val KEY_FLIP_TO_SILENCE = booleanPreferencesKey("flip_to_silence_enabled")
+        private val KEY_CALLER_ID_ANNOUNCER_MODE = stringPreferencesKey("caller_id_announcer_mode")
     }
 }

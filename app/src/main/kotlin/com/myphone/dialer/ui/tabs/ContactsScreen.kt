@@ -1,5 +1,6 @@
 package com.myphone.dialer.ui.tabs
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,14 +17,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
@@ -36,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,12 +54,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.ContactSortOrder
+import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.qr.QrCodeGenerator
+import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import java.util.Locale
@@ -209,11 +225,26 @@ fun ContactDetailSheet(
     onEdit: () -> Unit,
     onBlockOrUnblock: () -> Unit,
     onDelete: () -> Unit,
+    ivrShortcuts: List<IvrShortcut> = emptyList(),
+    onSaveIvrShortcut: (phoneNumber: String, label: String, dtmfSequence: String, existingId: Long?) -> Unit = { _, _, _, _ -> },
+    onDeleteIvrShortcut: (Long) -> Unit = {},
+    onSaveCallNote: ((CallLogEntry, String) -> Unit)? = null,
+    onDeleteCallNote: ((CallLogEntry) -> Unit)? = null,
+    availableSimOptions: List<SimAccountOption> = emptyList(),
+    preferredSimLabel: String? = null,
+    onSelectPreferredSim: ((SimAccountOption?) -> Unit)? = null,
 ) {
+    var showQrDialog by remember { mutableStateOf(false) }
+    var showSimDialog by remember { mutableStateOf(false) }
+    var showIvrDialog by remember { mutableStateOf(false) }
+    var editingIvr by remember { mutableStateOf<IvrShortcut?>(null) }
+    var editingCallNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
@@ -240,6 +271,12 @@ fun ContactDetailSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                IconButton(
+                    onClick = { showQrDialog = true },
+                    modifier = Modifier.testTag("contact_share_qr_button"),
+                ) {
+                    Icon(Icons.Rounded.QrCode2, contentDescription = "Share QR")
                 }
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
@@ -288,22 +325,158 @@ fun ContactDetailSheet(
                 }
             }
 
-            if (recentCalls.isNotEmpty()) {
+            if (onSelectPreferredSim != null) {
                 Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showSimDialog = true }
+                        .testTag("contact_preferred_sim_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SimCard,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Preferred SIM", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = preferredSimLabel ?: "Ask / System default",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("contact_ivr_section"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "IVR shortcuts",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = {
+                            editingIvr = null
+                            showIvrDialog = true
+                        },
+                        enabled = contact.primaryNumber.isNotBlank(),
+                        modifier = Modifier.testTag("contact_add_ivr_button"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add IVR")
+                    }
+                }
+                ivrShortcuts.forEach { shortcut ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("contact_ivr_item_${shortcut.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(shortcut.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    shortcut.dtmfSequence,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    editingIvr = shortcut
+                                    showIvrDialog = true
+                                },
+                                modifier = Modifier.testTag("contact_edit_ivr_${shortcut.id}"),
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit IVR shortcut", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { onDeleteIvrShortcut(shortcut.id) },
+                                modifier = Modifier.testTag("contact_delete_ivr_${shortcut.id}"),
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete IVR shortcut", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (recentCalls.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = "Recent history",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(4.dp))
-                recentCalls.take(3).forEach { call ->
-                    Text(
-                        text = "${call.type.name.lowercase().replaceFirstChar { it.uppercase() }} • ${
-                            PhoneDisplayFormatter.formatDateTime(call.timestampMillis)
-                        }",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                recentCalls.take(5).forEach { call ->
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${call.type.name.lowercase().replaceFirstChar { it.uppercase() }} • ${
+                                    PhoneDisplayFormatter.formatDateTime(call.timestampMillis)
+                                }",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (onSaveCallNote != null) {
+                                IconButton(
+                                    onClick = { editingCallNoteEntry = call },
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .testTag("contact_edit_call_note_${call.id}"),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Edit,
+                                        contentDescription = "Edit call note",
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (!call.note.isNullOrBlank()) {
+                            Text(
+                                text = call.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("contact_call_note_${call.id}"),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -332,6 +505,210 @@ fun ContactDetailSheet(
             Spacer(Modifier.height(16.dp))
         }
     }
+
+    if (showQrDialog) {
+        val qrMatrix = remember(contact) {
+            val vcard = QrCodeGenerator.buildVCard30(
+                displayName = contact.displayName,
+                phones = contact.phones.map { it.number to it.label },
+                email = contact.email,
+                notes = contact.notes,
+            )
+            QrCodeGenerator.encode(vcard)
+        }
+        AlertDialog(
+            onDismissRequest = { showQrDialog = false },
+            title = { Text("Share ${contact.displayName}") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_qr_dialog"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White,
+                        modifier = Modifier.padding(4.dp),
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .size(220.dp)
+                                .padding(12.dp)
+                                .testTag("contact_qr_canvas"),
+                        ) {
+                            drawRect(Color.White)
+                            val modulePx = size.width / qrMatrix.size.toFloat()
+                            for (y in 0 until qrMatrix.size) {
+                                for (x in 0 until qrMatrix.size) {
+                                    if (qrMatrix.get(x, y)) {
+                                        drawRect(
+                                            color = Color.Black,
+                                            topLeft = Offset(x * modulePx, y * modulePx),
+                                            size = Size(modulePx + 0.5f, modulePx + 0.5f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = "Scan to import contact offline (vCard 3.0)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQrDialog = false }) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+
+    if (showSimDialog && onSelectPreferredSim != null) {
+        AlertDialog(
+            onDismissRequest = { showSimDialog = false },
+            title = { Text("Preferred SIM") },
+            text = {
+                Column(modifier = Modifier.testTag("contact_preferred_sim_dialog")) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("contact_preferred_sim_option_default")
+                            .clickable {
+                                onSelectPreferredSim(null)
+                                showSimDialog = false
+                            }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = preferredSimLabel == null,
+                            onClick = {
+                                onSelectPreferredSim(null)
+                                showSimDialog = false
+                            },
+                        )
+                        Text("Ask / System default")
+                    }
+                    availableSimOptions.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("contact_preferred_sim_option_${option.index}")
+                                .clickable {
+                                    onSelectPreferredSim(option)
+                                    showSimDialog = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = preferredSimLabel == option.label,
+                                onClick = {
+                                    onSelectPreferredSim(option)
+                                    showSimDialog = false
+                                },
+                            )
+                            Column {
+                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                if (option.description.isNotBlank()) {
+                                    Text(
+                                        option.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSimDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showIvrDialog) {
+        var ivrLabel by remember(editingIvr) { mutableStateOf(editingIvr?.label.orEmpty()) }
+        var ivrSequence by remember(editingIvr) { mutableStateOf(editingIvr?.dtmfSequence.orEmpty()) }
+        val targetPhone = editingIvr?.phoneNumber ?: contact.primaryNumber
+        AlertDialog(
+            onDismissRequest = { showIvrDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text(if (editingIvr == null) "Add IVR shortcut" else "Edit IVR shortcut") },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("ivr_shortcut_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = ivrLabel,
+                        onValueChange = { ivrLabel = it },
+                        label = { Text("Label (e.g. Speak to Agent)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ivr_shortcut_label_input"),
+                    )
+                    OutlinedTextField(
+                        value = ivrSequence,
+                        onValueChange = { ivrSequence = it },
+                        label = { Text("DTMF sequence (e.g. ,1,,0#)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ivr_shortcut_sequence_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSaveIvrShortcut(targetPhone, ivrLabel, ivrSequence, editingIvr?.id)
+                        showIvrDialog = false
+                    },
+                    enabled = ivrLabel.isNotBlank() && ivrSequence.any { it in '0'..'9' || it == '*' || it == '#' },
+                    modifier = Modifier.testTag("ivr_shortcut_save_button"),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIvrDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    editingCallNoteEntry?.let { entry ->
+        if (onSaveCallNote != null) {
+            CallNoteEditDialog(
+                initialNote = entry.note.orEmpty(),
+                onDismiss = { editingCallNoteEntry = null },
+                onSave = { text ->
+                    onSaveCallNote(entry, text)
+                    editingCallNoteEntry = null
+                },
+                onDelete = if (!entry.note.isNullOrBlank() && onDeleteCallNote != null) {
+                    {
+                        onDeleteCallNote(entry)
+                        editingCallNoteEntry = null
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -349,6 +726,10 @@ fun CreateEditContactDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
         title = { Text(if (existingContact == null) "Create contact" else "Edit contact") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

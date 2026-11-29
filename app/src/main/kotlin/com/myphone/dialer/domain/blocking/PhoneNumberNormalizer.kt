@@ -46,9 +46,64 @@ object PhoneNumberNormalizer {
         '\u2066', '\u2067', '\u2068', '\u2069',
     )
 
+    private val SORTED_CALLING_CODES: List<String> =
+        COUNTRY_CALLING_CODES.values.distinct().sortedByDescending { it.length }
+
     fun callingCodeForCountry(countryIso: String?): String? {
         val code = countryIso?.trim()?.uppercase(Locale.ROOT) ?: return null
         return COUNTRY_CALLING_CODES[code]
+    }
+
+    /**
+     * Splits an E.164 digit string (with or without leading `+`) into `(countryCode, nationalNumber)`.
+     */
+    fun splitCountryCode(e164Digits: String): Pair<String, String>? {
+        val cleaned = e164Digits.trim().removePrefix("+")
+        if (cleaned.isEmpty() || !cleaned.all { it in '0'..'9' }) return null
+        for (cc in SORTED_CALLING_CODES) {
+            if (cleaned.startsWith(cc) && cleaned.length > cc.length) {
+                val national = cleaned.substring(cc.length)
+                if (national.isNotEmpty()) {
+                    return cc to national
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Produces a canonical normalized key for local database lookup across formatting variants.
+     */
+    fun normalizeLookupKey(raw: String?, defaultCountryIso: String = "US"): String {
+        val sanitized = sanitizeIncomingHandle(raw)
+        if (sanitized.isEmpty()) return ""
+        if (sanitized.startsWith("+")) {
+            val digits = sanitized.drop(1)
+            return if (digits.isNotEmpty() && digits.all { it in '0'..'9' }) "+$digits" else sanitized
+        }
+        val countryCode = callingCodeForCountry(defaultCountryIso)
+        if (countryCode != null && sanitized.all { it in '0'..'9' }) {
+            return when {
+                sanitized.startsWith("0") && sanitized.length >= 7 -> "+$countryCode${sanitized.drop(1)}"
+                sanitized.startsWith(countryCode) && sanitized.length >= countryCode.length + 7 -> "+$sanitized"
+                sanitized.length >= 7 -> "+$countryCode$sanitized"
+                else -> sanitized
+            }
+        }
+        return sanitized
+    }
+
+    fun numbersMatch(first: String?, second: String?, defaultCountryIso: String = "US"): Boolean {
+        val s1 = sanitizeIncomingHandle(first)
+        val s2 = sanitizeIncomingHandle(second)
+        if (s1.isEmpty() || s2.isEmpty()) return false
+        if (s1 == s2) return true
+        val key1 = normalizeLookupKey(s1, defaultCountryIso)
+        val key2 = normalizeLookupKey(s2, defaultCountryIso)
+        if (key1.isNotEmpty() && key1 == key2) return true
+        val c1 = expandMatchCandidates(s1, defaultCountryIso, patternStartsWithPlus = false).toSet()
+        val c2 = expandMatchCandidates(s2, defaultCountryIso, patternStartsWithPlus = false)
+        return c2.any { it in c1 }
     }
 
     /**

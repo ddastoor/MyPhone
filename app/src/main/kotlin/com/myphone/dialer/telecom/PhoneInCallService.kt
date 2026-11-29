@@ -8,6 +8,7 @@ import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
 import android.telecom.InCallService
+import android.telecom.TelecomManager
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -24,14 +25,19 @@ class PhoneInCallService : InCallService() {
 
     private var proximityWakeLock: PowerManager.WakeLock? = null
     private var lastAutoLaunchedKey: String? = null
+    private var flipToSilenceDetector: FlipToSilenceDetector? = null
+    private var callerIdAnnouncer: CallerIdAnnouncer? = null
 
     override fun onCreate() {
         super.onCreate()
+        flipToSilenceDetector = FlipToSilenceDetector(this)
+        callerIdAnnouncer = CallerIdAnnouncer(this)
         CallManager.attachService(this)
     }
 
     override fun onDestroy() {
         lastAutoLaunchedKey = null
+        stopRingingHelpers()
         releaseProximityWakeLock()
         CallManager.detachService(this)
         super.onDestroy()
@@ -84,6 +90,45 @@ class PhoneInCallService : InCallService() {
 
     override fun onSilenceRinger() {
         super.onSilenceRinger()
+        stopRingingHelpers()
+    }
+
+    private fun stopRingingHelpers() {
+        flipToSilenceDetector?.stop()
+        callerIdAnnouncer?.stopAndShutdown()
+    }
+
+    private fun handleRingingHelpers(primaryCall: ManagedCallUi) {
+        val isRinging = primaryCall.state == Call.STATE_RINGING ||
+            primaryCall.state == Call.STATE_SIMULATED_RINGING
+        if (!isRinging) {
+            stopRingingHelpers()
+            return
+        }
+
+        val app = application as? MyPhoneApplication
+        val settings = app?.container?.settingsRepository?.readSnapshotBlocking()
+            ?: com.myphone.dialer.data.AppSettings()
+
+        if (settings.flipToSilenceEnabled) {
+            flipToSilenceDetector?.start {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    getSystemService(TelecomManager::class.java)?.silenceRinger()
+                }
+                callerIdAnnouncer?.stopAndShutdown()
+            }
+        } else {
+            flipToSilenceDetector?.stop()
+        }
+
+        callerIdAnnouncer?.announceIfEligible(
+            callId = primaryCall.id,
+            displayName = primaryCall.displayName,
+            number = primaryCall.number,
+            mode = settings.callerIdAnnouncerMode,
+            audioRoute = CallManager.uiState.value.audioRoute,
+        )
     }
 
     fun updateProximityWakeLock() {
@@ -166,10 +211,12 @@ class PhoneInCallService : InCallService() {
             }
         }
         updateProximityWakeLock()
+        handleRingingHelpers(primaryCall)
     }
 
     fun onAllCallsEnded() {
         lastAutoLaunchedKey = null
+        stopRingingHelpers()
         releaseProximityWakeLock()
         runCatching {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)

@@ -32,6 +32,8 @@ data class SimAccountOption(
     val index: Int,
     val label: String,
     val description: String = "",
+    val accountId: String = "",
+    val componentName: String = "",
 )
 
 data class ManagedCallUi(
@@ -43,6 +45,8 @@ data class ManagedCallUi(
     val isHoldable: Boolean,
     val isConference: Boolean,
     val verificationStatus: Int,
+    val simLabel: String? = null,
+    val addedAtMillis: Long = System.currentTimeMillis(),
 )
 
 data class InCallUiState(
@@ -76,6 +80,7 @@ object CallManager {
     private var inCallService: InCallService? = null
     private val trackedCalls = linkedMapOf<String, Call>()
     private val callCallbacks = mutableMapOf<String, Call.Callback>()
+    private val callAddedTimes = mutableMapOf<String, Long>()
     private var pendingAccountHandles: List<PhoneAccountHandle> = emptyList()
     private var timerJob: Job? = null
 
@@ -115,6 +120,7 @@ object CallManager {
         }
         trackedCalls.clear()
         callCallbacks.clear()
+        callAddedTimes.clear()
         pendingAccountHandles = emptyList()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             Api34CallEndpointHelper.clear()
@@ -126,6 +132,7 @@ object CallManager {
     fun onCallAdded(call: Call, context: Context) {
         val id = callIdFor(call)
         trackedCalls[id] = call
+        callAddedTimes.putIfAbsent(id, System.currentTimeMillis())
 
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
@@ -154,6 +161,7 @@ object CallManager {
         val id = callIdFor(call)
         callCallbacks.remove(id)?.let { cb -> runCatching { call.unregisterCallback(cb) } }
         trackedCalls.remove(id)
+        callAddedTimes.remove(id)
         refreshState(context)
     }
 
@@ -411,6 +419,25 @@ object CallManager {
             return emptyList()
         }
 
+        val rawNumber = primary.details?.handle?.schemeSpecificPart
+        val app = context.applicationContext as? MyPhoneApplication
+        val preferredHandle = app?.container?.preferredSimRepository?.resolvePreferredPhoneAccountHandle(
+            context = context,
+            rawNumber = rawNumber,
+            defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
+        )
+        if (preferredHandle != null) {
+            val matchedHandle = handles.firstOrNull { candidate ->
+                candidate.id == preferredHandle.id &&
+                    candidate.componentName == preferredHandle.componentName
+            }
+            if (matchedHandle != null) {
+                pendingAccountHandles = emptyList()
+                primary.phoneAccountSelected(matchedHandle, false)
+                return emptyList()
+            }
+        }
+
         pendingAccountHandles = handles
         return handles.mapIndexed { idx, handle ->
             val account = runCatching { telecomManager?.getPhoneAccount(handle) }.getOrNull()
@@ -418,7 +445,13 @@ object CallManager {
             val desc = account?.shortDescription?.toString()?.takeIf { it.isNotBlank() }
                 ?: account?.address?.schemeSpecificPart?.takeIf { it.isNotBlank() }
                 ?: ""
-            SimAccountOption(index = idx, label = label, description = desc)
+            SimAccountOption(
+                index = idx,
+                label = label,
+                description = desc,
+                accountId = handle.id,
+                componentName = handle.componentName.flattenToString(),
+            )
         }
     }
 
@@ -455,8 +488,19 @@ object CallManager {
             else -> null
         }
 
+        val id = callIdFor(call)
+        val simLabel = details.accountHandle?.let { handle ->
+            runCatching {
+                context.getSystemService(TelecomManager::class.java)
+                    ?.getPhoneAccount(handle)
+                    ?.label
+                    ?.toString()
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+
         return ManagedCallUi(
-            id = callIdFor(call),
+            id = id,
             number = rawNumber,
             displayName = displayName,
             state = call.state,
@@ -465,6 +509,8 @@ object CallManager {
                 (details.callCapabilities and Call.Details.CAPABILITY_HOLD) != 0,
             isConference = isConference,
             verificationStatus = details.callerNumberVerificationStatus,
+            simLabel = simLabel,
+            addedAtMillis = callAddedTimes[id] ?: System.currentTimeMillis(),
         )
     }
 

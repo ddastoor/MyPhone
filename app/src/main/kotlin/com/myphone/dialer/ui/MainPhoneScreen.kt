@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,10 +113,17 @@ fun MainPhoneScreen(
     val dialpadInput by viewModel.dialpadInput.collectAsState()
     val t9Matches by viewModel.t9DialpadMatches.collectAsState()
     val searchMatches by viewModel.textSearchContacts.collectAsState()
+    val searchCallNotes by viewModel.textSearchCallNotes.collectAsState()
     val frequentContacts by viewModel.frequentContacts.collectAsState()
+    val ivrShortcuts by viewModel.ivrShortcutsFlow.collectAsState()
+    val speedDials by viewModel.speedDialsFlow.collectAsState()
+    val preferredSims by viewModel.preferredSimsFlow.collectAsState()
     val isDefaultDialer by viewModel.isDefaultDialer.collectAsState()
     val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsState()
     val prefillRulePattern by viewModel.prefillRulePattern.collectAsState()
+    val defaultCountryIso = remember(settings.defaultCountryIsoOverride) {
+        viewModel.resolveDefaultCountryIso()
+    }
 
     var selectedContactForDetail by remember { mutableStateOf<PhoneContact?>(null) }
     var showCreateContactDialog by remember { mutableStateOf(false) }
@@ -162,6 +170,9 @@ fun MainPhoneScreen(
                 onExportRulesToUri = viewModel::exportRulesToUri,
                 onImportRulesFromUri = viewModel::importRulesFromUri,
                 onBack = viewModel::closeSubDestination,
+                onToggleRepeatCallerBreakthrough = viewModel::setAllowRepeatCallerBreakthrough,
+                onSelectBlockingScheduleMode = viewModel::setBlockingScheduleMode,
+                onSetCustomScheduleWindow = viewModel::setCustomScheduleWindow,
             )
             return
         }
@@ -184,6 +195,15 @@ fun MainPhoneScreen(
                 onSetVoicemailNumber = viewModel::setVoicemailNumber,
                 onSetQuickResponses = viewModel::setQuickResponses,
                 onBack = viewModel::closeSubDestination,
+                onSetRepeatCallerBreakthrough = viewModel::setAllowRepeatCallerBreakthrough,
+                onSetBlockingScheduleMode = viewModel::setBlockingScheduleMode,
+                onSetCustomScheduleWindow = viewModel::setCustomScheduleWindow,
+                onSetFlipToSilence = viewModel::setFlipToSilenceEnabled,
+                onSetCallerIdAnnouncerMode = viewModel::setCallerIdAnnouncerMode,
+                speedDials = speedDials,
+                contacts = contacts,
+                onAssignSpeedDial = viewModel::assignSpeedDial,
+                onClearSpeedDial = viewModel::clearSpeedDial,
             )
             return
         }
@@ -224,6 +244,12 @@ fun MainPhoneScreen(
                     onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
                     onDeleteCallEntry = viewModel::deleteCallEntry,
                     modifier = Modifier.padding(padding),
+                    allCallLogs = callLogs,
+                    contacts = contacts,
+                    defaultCountryIso = defaultCountryIso,
+                    onAddBlockRule = viewModel::addBlockRule,
+                    onSaveCallNote = viewModel::saveCallLogNote,
+                    onDeleteCallNote = viewModel::deleteCallLogNote,
                 )
             }
             if (confirmClearAll) {
@@ -369,6 +395,7 @@ fun MainPhoneScreen(
                     SearchResultsOverlay(
                         query = searchQuery,
                         matches = searchMatches,
+                        noteMatches = searchCallNotes,
                         onCallNumber = ::placeCall,
                         onOpenContact = { selectedContactForDetail = it },
                     )
@@ -396,6 +423,12 @@ fun MainPhoneScreen(
                             },
                             onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
                             onDeleteCallEntry = viewModel::deleteCallEntry,
+                            allCallLogs = callLogs,
+                            contacts = contacts,
+                            defaultCountryIso = defaultCountryIso,
+                            onAddBlockRule = viewModel::addBlockRule,
+                            onSaveCallNote = viewModel::saveCallLogNote,
+                            onDeleteCallNote = viewModel::deleteCallLogNote,
                         )
 
                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -454,6 +487,10 @@ fun MainPhoneScreen(
                 onDismiss = viewModel::closeDialpad,
                 lastOutgoingNumber = lastOutgoing,
                 onPopulateInput = viewModel::setDialpadInput,
+                speedDials = speedDials,
+                contacts = contacts,
+                onAssignSpeedDial = viewModel::assignSpeedDial,
+                onClearSpeedDial = viewModel::clearSpeedDial,
             )
         }
     }
@@ -469,6 +506,24 @@ fun MainPhoneScreen(
             }
         }
         val isBlocked = freshContact.phones.any { viewModel.isExactNumberBlocked(it.number) }
+        val contactShortcuts = remember(ivrShortcuts, freshContact, defaultCountryIso) {
+            ivrShortcuts.filter { shortcut ->
+                freshContact.phones.any { phone ->
+                    PhoneNumberNormalizer.numbersMatch(shortcut.phoneNumber, phone.number, defaultCountryIso)
+                }
+            }
+        }
+        val availableSimOptions = remember(freshContact.id) {
+            viewModel.getAvailableSimOptions()
+        }
+        val preferredSimLabel = remember(preferredSims, freshContact, defaultCountryIso) {
+            freshContact.phones.firstNotNullOfOrNull { phone ->
+                val key = PhoneNumberNormalizer.normalizeLookupKey(phone.number, defaultCountryIso)
+                preferredSims[key]?.simLabel ?: preferredSims.values.firstOrNull {
+                    PhoneNumberNormalizer.numbersMatch(it.phoneNumber, phone.number, defaultCountryIso)
+                }?.simLabel
+            }
+        }
 
         ContactDetailSheet(
             contact = freshContact,
@@ -498,6 +553,16 @@ fun MainPhoneScreen(
             onDelete = {
                 viewModel.deleteContact(freshContact)
                 selectedContactForDetail = null
+            },
+            ivrShortcuts = contactShortcuts,
+            onSaveIvrShortcut = viewModel::saveIvrShortcut,
+            onDeleteIvrShortcut = viewModel::deleteIvrShortcut,
+            onSaveCallNote = viewModel::saveCallLogNote,
+            onDeleteCallNote = viewModel::deleteCallLogNote,
+            availableSimOptions = availableSimOptions,
+            preferredSimLabel = preferredSimLabel,
+            onSelectPreferredSim = { option ->
+                viewModel.setPreferredSimForContact(freshContact, option)
             },
         )
     }
@@ -653,6 +718,7 @@ private fun GooglePhoneSearchBar(
 private fun SearchResultsOverlay(
     query: String,
     matches: List<PhoneContact>,
+    noteMatches: List<CallNoteSearchResult> = emptyList(),
     onCallNumber: (String) -> Unit,
     onOpenContact: (PhoneContact) -> Unit,
 ) {
@@ -707,6 +773,50 @@ private fun SearchResultsOverlay(
                         contentDescription = "Call",
                         tint = MaterialTheme.colorScheme.primary,
                     )
+                }
+            }
+        }
+        if (noteMatches.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Call notes",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("search_call_notes_section"),
+                )
+            }
+            items(noteMatches, key = { "note_${it.note.id}" }) { result ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onCallNumber(result.note.phoneNumber) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("search_call_note_${result.note.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = result.displayName
+                                ?: PhoneDisplayFormatter.formatNumberForDisplay(result.note.phoneNumber),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = result.note.noteText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = { onCallNumber(result.note.phoneNumber) }) {
+                        Icon(
+                            Icons.Rounded.Call,
+                            contentDescription = "Call",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         }

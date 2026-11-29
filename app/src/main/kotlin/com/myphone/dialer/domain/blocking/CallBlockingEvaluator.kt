@@ -3,6 +3,17 @@ package com.myphone.dialer.domain.blocking
 import android.telecom.Call
 import android.telecom.Connection
 import android.telecom.TelecomManager
+import java.time.LocalTime
+
+enum class BlockingScheduleMode(
+    val displayName: String,
+    val description: String,
+) {
+    STRICTLY_ALL("Strictly All", "Enforce blocking rules 24/7 at all times"),
+    NIGHT_HOURS("Night Hours", "Enforce blocking only between 22:00 and 07:00"),
+    WORK_HOURS("Work Hours", "Enforce blocking only between 09:00 and 18:00"),
+    CUSTOM("Custom", "Enforce blocking during custom start and end hours"),
+}
 
 data class BlockRule(
     val id: Long = 0L,
@@ -19,6 +30,10 @@ data class BlockingSettings(
     val blockUnknownPrivate: Boolean = false,
     val allowContactsBypassPatterns: Boolean = true,
     val filterSuspectedSpam: Boolean = false,
+    val allowRepeatCallerBreakthrough: Boolean = false,
+    val blockingScheduleMode: BlockingScheduleMode = BlockingScheduleMode.STRICTLY_ALL,
+    val customScheduleStartMinute: Int = 22 * 60,
+    val customScheduleEndMinute: Int = 7 * 60,
 )
 
 data class IncomingCallContext(
@@ -29,6 +44,7 @@ data class IncomingCallContext(
     val isSavedContact: Boolean = false,
     val isEmergency: Boolean = false,
     val defaultCountryIso: String = "US",
+    val isRepeatCallerRecent: Boolean = false,
 )
 
 enum class BlockReason {
@@ -52,10 +68,38 @@ sealed interface BlockDecision {
  */
 object CallBlockingEvaluator {
 
+    const val REPEAT_CALLER_WINDOW_MILLIS: Long = 180_000L
+
+    fun isMinuteInWindow(minuteOfDay: Int, startMinute: Int, endMinute: Int): Boolean {
+        val m = ((minuteOfDay % 1440) + 1440) % 1440
+        val start = ((startMinute % 1440) + 1440) % 1440
+        val end = ((endMinute % 1440) + 1440) % 1440
+        if (start == end) return true
+        return if (start < end) {
+            m in start until end
+        } else {
+            m >= start || m < end
+        }
+    }
+
+    fun isWithinBlockingSchedule(settings: BlockingSettings, minuteOfDay: Int): Boolean {
+        return when (settings.blockingScheduleMode) {
+            BlockingScheduleMode.STRICTLY_ALL -> true
+            BlockingScheduleMode.NIGHT_HOURS -> isMinuteInWindow(minuteOfDay, 22 * 60, 7 * 60)
+            BlockingScheduleMode.WORK_HOURS -> isMinuteInWindow(minuteOfDay, 9 * 60, 18 * 60)
+            BlockingScheduleMode.CUSTOM -> isMinuteInWindow(
+                minuteOfDay = minuteOfDay,
+                startMinute = settings.customScheduleStartMinute,
+                endMinute = settings.customScheduleEndMinute,
+            )
+        }
+    }
+
     fun evaluate(
         context: IncomingCallContext,
         rules: List<BlockRule>,
         settings: BlockingSettings,
+        currentMinuteOfDay: Int? = null,
     ): BlockDecision {
         if (!context.isIncoming) {
             return BlockDecision.Allowed
@@ -65,22 +109,34 @@ object CallBlockingEvaluator {
             return BlockDecision.Allowed
         }
 
+        val minuteNow = currentMinuteOfDay ?: run {
+            val now = LocalTime.now()
+            now.hour * 60 + now.minute
+        }
+        if (!isWithinBlockingSchedule(settings, minuteNow)) {
+            return BlockDecision.Allowed
+        }
+
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(context.rawHandle)
         val isRestrictedOrEmpty =
             context.presentation != TelecomManager.PRESENTATION_ALLOWED || sanitized.isEmpty()
 
+        val breakthroughAllowed = settings.allowRepeatCallerBreakthrough && context.isRepeatCallerRecent
+
         if (isRestrictedOrEmpty) {
-            return if (settings.blockUnknownPrivate) {
-                BlockDecision.Blocked(reason = BlockReason.UNKNOWN_OR_PRIVATE)
-            } else {
+            return if (!settings.blockUnknownPrivate) {
                 // Do not let '*' or other patterns match empty/restricted/private caller IDs.
                 BlockDecision.Allowed
+            } else if (breakthroughAllowed) {
+                BlockDecision.Allowed
+            } else {
+                BlockDecision.Blocked(reason = BlockReason.UNKNOWN_OR_PRIVATE)
             }
         }
 
         val activeRules = rules.filter { it.enabled }
 
-        // Exact blocks always win, even for saved contacts.
+        // Exact blocks always win, even for saved contacts and repeat-caller breakthrough.
         for (rule in activeRules) {
             if (rule.kind == RuleKind.EXACT &&
                 WildcardPhoneMatcher.matchesNormalizedPattern(
@@ -93,8 +149,8 @@ object CallBlockingEvaluator {
             }
         }
 
-        // Wildcard patterns can optionally let saved contacts bypass.
-        if (!(context.isSavedContact && settings.allowContactsBypassPatterns)) {
+        // Wildcard patterns can optionally let saved contacts or recent repeat callers bypass.
+        if (!(context.isSavedContact && settings.allowContactsBypassPatterns) && !breakthroughAllowed) {
             for (rule in activeRules) {
                 if (rule.kind == RuleKind.WILDCARD &&
                     WildcardPhoneMatcher.matchesNormalizedPattern(
@@ -109,7 +165,8 @@ object CallBlockingEvaluator {
         }
 
         if (settings.filterSuspectedSpam &&
-            context.verificationStatus == Connection.VERIFICATION_STATUS_FAILED
+            context.verificationStatus == Connection.VERIFICATION_STATUS_FAILED &&
+            !breakthroughAllowed
         ) {
             return BlockDecision.Blocked(reason = BlockReason.SUSPECTED_SPAM)
         }

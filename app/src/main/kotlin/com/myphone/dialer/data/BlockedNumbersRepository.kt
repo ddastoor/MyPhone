@@ -289,15 +289,110 @@ class BlockedNumbersRepository(
         }
     }
 
+    fun isRecentRepeatCaller(
+        rawNumber: String?,
+        nowMillis: Long = System.currentTimeMillis(),
+        windowMillis: Long = CallBlockingEvaluator.REPEAT_CALLER_WINDOW_MILLIS,
+        defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
+    ): Boolean {
+        val cutoff = nowMillis - windowMillis
+        val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
+
+        // 1. Check blocked_call_logs (excluding EXACT_RULE)
+        val recentBlockedMatch = getBlockedLogsSnapshot().any { log ->
+            log.timestampMillis >= cutoff &&
+                log.timestampMillis <= nowMillis &&
+                log.reason != BlockReason.EXACT_RULE &&
+                if (sanitized.isEmpty()) {
+                    log.reason == BlockReason.UNKNOWN_OR_PRIVATE && log.normalizedNumber.isEmpty()
+                } else {
+                    PhoneNumberNormalizer.numbersMatch(log.rawNumber, rawNumber, defaultCountryIso) ||
+                        PhoneNumberNormalizer.numbersMatch(log.normalizedNumber, sanitized, defaultCountryIso)
+                }
+        }
+        if (recentBlockedMatch) return true
+
+        if (sanitized.isEmpty()) return false
+
+        // 2. Check local_call_logs (MISSED / REJECTED)
+        val db = dbHelper.readableDatabase
+        val localHit = runCatching {
+            db.rawQuery(
+                """
+                SELECT number FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS}
+                WHERE timestamp_millis >= ? AND timestamp_millis <= ?
+                  AND call_type IN ('MISSED', 'REJECTED')
+                """.trimIndent(),
+                arrayOf(cutoff.toString(), nowMillis.toString()),
+            ).use { cursor ->
+                var matched = false
+                while (cursor.moveToNext()) {
+                    if (PhoneNumberNormalizer.numbersMatch(cursor.getString(0), rawNumber, defaultCountryIso)) {
+                        matched = true
+                        break
+                    }
+                }
+                matched
+            }
+        }.getOrDefault(false)
+        if (localHit) return true
+
+        // 3. Check system CallLog.Calls when READ_CALL_LOG is granted
+        val hasReadCallLog = androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.READ_CALL_LOG,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasReadCallLog) return false
+
+        return runCatching {
+            val selection = "${android.provider.CallLog.Calls.DATE} >= ? AND " +
+                "${android.provider.CallLog.Calls.DATE} <= ? AND " +
+                "${android.provider.CallLog.Calls.TYPE} IN (?, ?)"
+            val args = arrayOf(
+                cutoff.toString(),
+                nowMillis.toString(),
+                android.provider.CallLog.Calls.MISSED_TYPE.toString(),
+                android.provider.CallLog.Calls.REJECTED_TYPE.toString(),
+            )
+            context.contentResolver.query(
+                android.provider.CallLog.Calls.CONTENT_URI,
+                arrayOf(android.provider.CallLog.Calls.NUMBER),
+                selection,
+                args,
+                "${android.provider.CallLog.Calls.DATE} DESC",
+            )?.use { cursor ->
+                var matched = false
+                while (cursor.moveToNext()) {
+                    if (PhoneNumberNormalizer.numbersMatch(cursor.getString(0), rawNumber, defaultCountryIso)) {
+                        matched = true
+                        break
+                    }
+                }
+                matched
+            } ?: false
+        }.getOrDefault(false)
+    }
+
     fun evaluateIncomingNumber(
         rawNumber: String?,
         isSavedContact: Boolean = false,
         presentation: Int = TelecomManager.PRESENTATION_ALLOWED,
         verificationStatus: Int = Connection.VERIFICATION_STATUS_NOT_VERIFIED,
         defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
+        currentMinuteOfDay: Int? = null,
+        nowMillis: Long = System.currentTimeMillis(),
     ): BlockDecision {
         val settings = settingsRepository.readSnapshotBlocking().toBlockingSettings()
         val rules = getRulesSnapshot()
+        val isRepeatRecent = if (settings.allowRepeatCallerBreakthrough) {
+            isRecentRepeatCaller(
+                rawNumber = rawNumber,
+                nowMillis = nowMillis,
+                defaultCountryIso = defaultCountryIso,
+            )
+        } else {
+            false
+        }
         return CallBlockingEvaluator.evaluate(
             context = IncomingCallContext(
                 rawHandle = rawNumber,
@@ -307,9 +402,11 @@ class BlockedNumbersRepository(
                 isSavedContact = isSavedContact,
                 isEmergency = PhoneNumberNormalizer.isEmergencyNumber(rawNumber),
                 defaultCountryIso = defaultCountryIso,
+                isRepeatCallerRecent = isRepeatRecent,
             ),
             rules = rules,
             settings = settings,
+            currentMinuteOfDay = currentMinuteOfDay,
         )
     }
 

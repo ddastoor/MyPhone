@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -39,12 +41,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.AppSettings
+import com.myphone.dialer.data.CallerIdAnnouncerMode
 import com.myphone.dialer.data.ContactSortOrder
+import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.telecom.DefaultDialerHelper
+import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,11 +74,24 @@ fun SettingsScreen(
     onSetVoicemailNumber: (String) -> Unit,
     onSetQuickResponses: (List<String>) -> Unit,
     onBack: () -> Unit,
+    onSetRepeatCallerBreakthrough: (Boolean) -> Unit = {},
+    onSetBlockingScheduleMode: (BlockingScheduleMode) -> Unit = {},
+    onSetCustomScheduleWindow: (Int, Int) -> Unit = { _, _ -> },
+    onSetFlipToSilence: (Boolean) -> Unit = {},
+    onSetCallerIdAnnouncerMode: (CallerIdAnnouncerMode) -> Unit = {},
+    speedDials: Map<Int, SpeedDialEntry> = emptyMap(),
+    contacts: List<PhoneContact> = emptyList(),
+    onAssignSpeedDial: ((Int, String, String) -> Unit)? = null,
+    onClearSpeedDial: ((Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var showThemeDialog by remember { mutableStateOf(false) }
     var showVoicemailDialog by remember { mutableStateOf(false) }
     var showQuickResponseDialog by remember { mutableStateOf(false) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var showAnnouncerDialog by remember { mutableStateOf(false) }
+    var showSpeedDialManager by remember { mutableStateOf(false) }
+    var editingSpeedDialDigit by remember { mutableStateOf<Int?>(null) }
 
     Scaffold(
         topBar = {
@@ -110,6 +132,21 @@ fun SettingsScreen(
                         subtitle = "Auto-reject calls failing network STIR/SHAKEN verification",
                         checked = settings.filterSuspectedSpam,
                         onCheckedChange = onSetFilterSpam,
+                    )
+                    HorizontalDivider()
+                    SettingsSwitchRow(
+                        title = "Repeat-caller breakthrough",
+                        subtitle = "Allow 2nd call within 3 min past wildcard/unknown/spam rules",
+                        checked = settings.allowRepeatCallerBreakthrough,
+                        onCheckedChange = onSetRepeatCallerBreakthrough,
+                        switchModifier = Modifier.testTag("settings_repeat_caller_switch"),
+                    )
+                    HorizontalDivider()
+                    SettingsNavRow(
+                        title = "Blocking schedule",
+                        subtitle = settings.blockingScheduleMode.displayName,
+                        onClick = { showScheduleDialog = true },
+                        modifier = Modifier.testTag("settings_blocking_schedule_row"),
                     )
                     if (!isDefaultDialer) {
                         HorizontalDivider()
@@ -182,6 +219,32 @@ fun SettingsScreen(
                         subtitle = "Vibrate on keypad press and call actions",
                         checked = settings.vibrateOnCallActions,
                         onCheckedChange = onSetVibrateActions,
+                    )
+                    HorizontalDivider()
+                    SettingsSwitchRow(
+                        title = "Flip to silence",
+                        subtitle = "Place phone face-down to silence incoming ringtone",
+                        checked = settings.flipToSilenceEnabled,
+                        onCheckedChange = onSetFlipToSilence,
+                        switchModifier = Modifier.testTag("settings_flip_to_silence_switch"),
+                    )
+                    HorizontalDivider()
+                    SettingsNavRow(
+                        title = "Caller ID announcement",
+                        subtitle = when (settings.callerIdAnnouncerMode) {
+                            CallerIdAnnouncerMode.NEVER -> "Never"
+                            CallerIdAnnouncerMode.HEADSET_ONLY -> "Headset only"
+                            CallerIdAnnouncerMode.ALWAYS -> "Always"
+                        },
+                        onClick = { showAnnouncerDialog = true },
+                        modifier = Modifier.testTag("settings_caller_id_announcer_row"),
+                    )
+                    HorizontalDivider()
+                    SettingsNavRow(
+                        title = "Speed dial (2–9)",
+                        subtitle = "${speedDials.size} of 8 slots assigned",
+                        onClick = { showSpeedDialManager = true },
+                        modifier = Modifier.testTag("settings_speed_dial_row"),
                     )
                     HorizontalDivider()
                     SettingsNavRow(
@@ -305,6 +368,10 @@ fun SettingsScreen(
         var vmNum by remember { mutableStateOf(settings.voicemailNumber) }
         AlertDialog(
             onDismissRequest = { showVoicemailDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
             title = { Text("Voicemail number") },
             text = {
                 OutlinedTextField(
@@ -331,6 +398,10 @@ fun SettingsScreen(
         var editedText by remember { mutableStateOf(settings.quickResponses.joinToString("\n")) }
         AlertDialog(
             onDismissRequest = { showQuickResponseDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
             title = { Text("Quick responses (one per line)") },
             text = {
                 OutlinedTextField(
@@ -349,6 +420,164 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showQuickResponseDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showScheduleDialog) {
+        AlertDialog(
+            onDismissRequest = { showScheduleDialog = false },
+            title = { Text("Blocking schedule") },
+            text = {
+                Column(modifier = Modifier.testTag("settings_blocking_schedule_dialog")) {
+                    BlockingScheduleMode.entries.forEach { mode ->
+                        val optionTag = when (mode) {
+                            BlockingScheduleMode.STRICTLY_ALL -> "settings_schedule_option_strictly_all"
+                            BlockingScheduleMode.NIGHT_HOURS -> "settings_schedule_option_night_hours"
+                            BlockingScheduleMode.WORK_HOURS -> "settings_schedule_option_work_hours"
+                            BlockingScheduleMode.CUSTOM -> "settings_schedule_option_custom"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(optionTag)
+                                .clickable {
+                                    onSetBlockingScheduleMode(mode)
+                                    showScheduleDialog = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.blockingScheduleMode == mode,
+                                onClick = {
+                                    onSetBlockingScheduleMode(mode)
+                                    showScheduleDialog = false
+                                },
+                            )
+                            Column {
+                                Text(mode.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showScheduleDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showAnnouncerDialog) {
+        AlertDialog(
+            onDismissRequest = { showAnnouncerDialog = false },
+            title = { Text("Caller ID announcement") },
+            text = {
+                Column(modifier = Modifier.testTag("caller_id_announcer_dialog")) {
+                    CallerIdAnnouncerMode.entries.forEach { mode ->
+                        val optionTag = when (mode) {
+                            CallerIdAnnouncerMode.NEVER -> "caller_id_announcer_option_never"
+                            CallerIdAnnouncerMode.HEADSET_ONLY -> "caller_id_announcer_option_headset_only"
+                            CallerIdAnnouncerMode.ALWAYS -> "caller_id_announcer_option_always"
+                        }
+                        val label = when (mode) {
+                            CallerIdAnnouncerMode.NEVER -> "Never"
+                            CallerIdAnnouncerMode.HEADSET_ONLY -> "Headset only"
+                            CallerIdAnnouncerMode.ALWAYS -> "Always"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(optionTag)
+                                .clickable {
+                                    onSetCallerIdAnnouncerMode(mode)
+                                    showAnnouncerDialog = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.callerIdAnnouncerMode == mode,
+                                onClick = {
+                                    onSetCallerIdAnnouncerMode(mode)
+                                    showAnnouncerDialog = false
+                                },
+                            )
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAnnouncerDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showSpeedDialManager) {
+        AlertDialog(
+            onDismissRequest = { showSpeedDialManager = false },
+            title = { Text("Speed dial (2–9)") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .testTag("speed_dial_manager_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    (2..9).forEach { digit ->
+                        val entry = speedDials[digit]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("speed_dial_slot_$digit")
+                                .clickable { editingSpeedDialDigit = digit }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Key $digit",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = entry?.let {
+                                    if (it.displayLabel.isNotBlank()) "${it.displayLabel} (${it.phoneNumber})"
+                                    else it.phoneNumber
+                                } ?: "Not assigned",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (digit < 9) HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSpeedDialManager = false }) { Text("Done") }
+            },
+        )
+    }
+
+    editingSpeedDialDigit?.let { digit ->
+        SpeedDialAssignDialog(
+            digit = digit,
+            existing = speedDials[digit],
+            contacts = contacts,
+            onDismiss = { editingSpeedDialDigit = null },
+            onSave = { number, label ->
+                onAssignSpeedDial?.invoke(digit, number, label)
+                editingSpeedDialDigit = null
+            },
+            onClear = {
+                onClearSpeedDial?.invoke(digit)
+                editingSpeedDialDigit = null
             },
         )
     }
@@ -381,9 +610,10 @@ private fun SettingsNavRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(16.dp),
@@ -404,9 +634,11 @@ private fun SettingsSwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    switchModifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
             .padding(16.dp),
@@ -421,6 +653,10 @@ private fun SettingsSwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = switchModifier,
+        )
     }
 }

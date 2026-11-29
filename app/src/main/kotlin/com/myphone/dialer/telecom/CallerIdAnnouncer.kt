@@ -1,0 +1,194 @@
+package com.myphone.dialer.telecom
+
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import com.myphone.dialer.data.CallerIdAnnouncerMode
+import java.util.Locale
+
+interface TtsBackend {
+    fun speak(text: String)
+    fun stop()
+    fun shutdown()
+}
+
+/**
+ * Offline on-device caller ID announcer using Android [TextToSpeech] with zero network requests.
+ */
+class CallerIdAnnouncer(
+    private val context: Context,
+    private val backendFactory: ((Context, () -> Unit) -> TtsBackend)? = null,
+) {
+    private var backend: TtsBackend? = null
+    private var pendingText: String? = null
+    private var isReady: Boolean = false
+    private var announcedCallId: String? = null
+
+    fun announceIfEligible(
+        callId: String,
+        displayName: String?,
+        number: String?,
+        mode: CallerIdAnnouncerMode,
+        audioRoute: AudioRouteOption,
+    ) {
+        if (mode == CallerIdAnnouncerMode.NEVER) return
+        if (announcedCallId == callId) return
+
+        val audioManager = context.getSystemService(AudioManager::class.java)
+        val ringerMode = runCatching { audioManager?.ringerMode }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
+        val hasHeadset = hasConnectedHeadset(audioManager, audioRoute)
+
+        if (!shouldAnnounce(mode, ringerMode, audioRoute, hasHeadset)) {
+            return
+        }
+
+        announcedCallId = callId
+        val text = buildAnnouncementText(displayName, number)
+
+        val currentBackend = backend
+        if (currentBackend != null) {
+            if (isReady) {
+                runCatching { currentBackend.speak(text) }
+            } else {
+                pendingText = text
+            }
+            return
+        }
+
+        pendingText = text
+        isReady = false
+        val created = runCatching {
+            val factory = backendFactory ?: { ctx, onReady -> AndroidTtsBackend(ctx, onReady) }
+            factory(context) {
+                isReady = true
+                val queued = pendingText
+                pendingText = null
+                if (!queued.isNullOrBlank()) {
+                    runCatching { backend?.speak(queued) }
+                }
+            }
+        }.getOrNull()
+
+        backend = created
+        if (isReady) {
+            val queued = pendingText
+            pendingText = null
+            if (!queued.isNullOrBlank()) {
+                runCatching { created?.speak(queued) }
+            }
+        }
+    }
+
+    fun stopAndShutdown() {
+        announcedCallId = null
+        pendingText = null
+        isReady = false
+        val current = backend
+        backend = null
+        if (current != null) {
+            runCatching { current.stop() }
+            runCatching { current.shutdown() }
+        }
+    }
+
+    private fun hasConnectedHeadset(
+        audioManager: AudioManager?,
+        audioRoute: AudioRouteOption,
+    ): Boolean {
+        if (audioRoute == AudioRouteOption.BLUETOOTH || audioRoute == AudioRouteOption.WIRED_HEADSET) {
+            return true
+        }
+        val devices = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+            ?: return false
+        return devices.any { info ->
+            when (info.type) {
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_USB_HEADSET -> true
+                else -> info.type >= 26 && info.type <= 30 // BLE / hearing aid headset outputs on newer APIs
+            }
+        }
+    }
+
+    private class AndroidTtsBackend(
+        context: Context,
+        private val onReady: () -> Unit,
+    ) : TtsBackend {
+        private var tts: TextToSpeech? = null
+
+        init {
+            runCatching {
+                tts = TextToSpeech(context.applicationContext) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        configureOfflineLocale()
+                        onReady()
+                    }
+                }
+            }
+        }
+
+        private fun configureOfflineLocale() {
+            val engine = tts ?: return
+            runCatching {
+                val indiaLocale = Locale("en", "IN")
+                val res = engine.setLanguage(indiaLocale)
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    val defaultRes = engine.setLanguage(Locale.getDefault())
+                    if (defaultRes == TextToSpeech.LANG_MISSING_DATA || defaultRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        engine.setLanguage(Locale.US)
+                    }
+                }
+            }
+        }
+
+        override fun speak(text: String) {
+            val engine = tts ?: return
+            val params = Bundle().apply {
+                putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false")
+            }
+            runCatching {
+                engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "caller_id_announce")
+            }
+        }
+
+        override fun stop() {
+            runCatching { tts?.stop() }
+        }
+
+        override fun shutdown() {
+            runCatching { tts?.shutdown() }
+            tts = null
+        }
+    }
+
+    companion object {
+        fun shouldAnnounce(
+            mode: CallerIdAnnouncerMode,
+            ringerMode: Int,
+            audioRoute: AudioRouteOption,
+            hasHeadsetConnected: Boolean,
+        ): Boolean {
+            if (mode == CallerIdAnnouncerMode.NEVER) return false
+            if (ringerMode != AudioManager.RINGER_MODE_NORMAL) return false
+            return when (mode) {
+                CallerIdAnnouncerMode.NEVER -> false
+                CallerIdAnnouncerMode.HEADSET_ONLY ->
+                    audioRoute == AudioRouteOption.BLUETOOTH ||
+                        audioRoute == AudioRouteOption.WIRED_HEADSET ||
+                        hasHeadsetConnected
+                CallerIdAnnouncerMode.ALWAYS -> true
+            }
+        }
+
+        fun buildAnnouncementText(displayName: String?, number: String?): String {
+            val target = displayName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: number?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "unknown caller"
+            return "Incoming call from $target"
+        }
+    }
+}

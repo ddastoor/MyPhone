@@ -38,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,9 +65,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedCallLog
@@ -74,6 +77,7 @@ import com.myphone.dialer.data.BlockedNumbersRepository
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.BlockReason
 import com.myphone.dialer.domain.blocking.BlockRule
+import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.blocking.PatternValidationResult
 import com.myphone.dialer.domain.blocking.RuleKind
 import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
@@ -104,10 +108,14 @@ fun BlockedNumbersScreen(
     onExportRulesToUri: suspend (Uri) -> Result<Int>,
     onImportRulesFromUri: suspend (Uri) -> Result<BlockedNumbersRepository.ImportResult>,
     onBack: () -> Unit,
+    onToggleRepeatCallerBreakthrough: (Boolean) -> Unit = {},
+    onSelectBlockingScheduleMode: (BlockingScheduleMode) -> Unit = {},
+    onSetCustomScheduleWindow: (Int, Int) -> Unit = { _, _ -> },
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var editingRule by remember { mutableStateOf<BlockRule?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showCustomScheduleDialog by remember { mutableStateOf(false) }
     var dialogInitialPattern by remember { mutableStateOf("") }
     var testInput by remember { mutableStateOf("") }
     var testAsSavedContact by remember { mutableStateOf(false) }
@@ -338,6 +346,98 @@ fun BlockedNumbersScreen(
                                         checked = settings.allowContactsBypassPatterns,
                                         onCheckedChange = onToggleAllowContactsBypass,
                                     )
+                                }
+
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("blocked_repeat_caller_row")
+                                        .clickable {
+                                            onToggleRepeatCallerBreakthrough(!settings.allowRepeatCallerBreakthrough)
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Repeat-caller breakthrough",
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            "Allow 2nd call within 3 min (exact blocks stay blocked)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = settings.allowRepeatCallerBreakthrough,
+                                        onCheckedChange = onToggleRepeatCallerBreakthrough,
+                                        modifier = Modifier.testTag("blocked_repeat_caller_switch"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact Blocking Schedule Mode card
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("blocked_schedule_card"),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Blocking schedule: ${settings.blockingScheduleMode.displayName}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    if (settings.blockingScheduleMode == BlockingScheduleMode.CUSTOM) {
+                                        TextButton(
+                                            onClick = { showCustomScheduleDialog = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.testTag("blocked_schedule_custom_edit_button"),
+                                        ) {
+                                            Text(
+                                                "${formatMinuteOfDay(settings.customScheduleStartMinute)}–${
+                                                    formatMinuteOfDay(settings.customScheduleEndMinute)
+                                                }"
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    BlockingScheduleMode.entries.forEach { mode ->
+                                        val chipTag = when (mode) {
+                                            BlockingScheduleMode.STRICTLY_ALL -> "blocked_schedule_chip_strictly_all"
+                                            BlockingScheduleMode.NIGHT_HOURS -> "blocked_schedule_chip_night_hours"
+                                            BlockingScheduleMode.WORK_HOURS -> "blocked_schedule_chip_work_hours"
+                                            BlockingScheduleMode.CUSTOM -> "blocked_schedule_chip_custom"
+                                        }
+                                        FilterChip(
+                                            selected = settings.blockingScheduleMode == mode,
+                                            onClick = {
+                                                onSelectBlockingScheduleMode(mode)
+                                                if (mode == BlockingScheduleMode.CUSTOM) {
+                                                    showCustomScheduleDialog = true
+                                                }
+                                            },
+                                            label = { Text(mode.displayName) },
+                                            modifier = Modifier.testTag(chipTag),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -636,6 +736,93 @@ fun BlockedNumbersScreen(
             },
         )
     }
+
+    if (showCustomScheduleDialog) {
+        var startMinute by remember(settings.customScheduleStartMinute) {
+            mutableIntStateOf(settings.customScheduleStartMinute)
+        }
+        var endMinute by remember(settings.customScheduleEndMinute) {
+            mutableIntStateOf(settings.customScheduleEndMinute)
+        }
+        AlertDialog(
+            onDismissRequest = { showCustomScheduleDialog = false },
+            title = { Text("Custom blocking window") },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("schedule_custom_window_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Start time", style = MaterialTheme.typography.bodyLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = { startMinute = (startMinute - 60 + 1440) % 1440 },
+                                modifier = Modifier.testTag("schedule_custom_start_minus"),
+                            ) { Text("-1h") }
+                            Text(
+                                text = formatMinuteOfDay(startMinute),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.testTag("schedule_custom_start_text"),
+                            )
+                            TextButton(
+                                onClick = { startMinute = (startMinute + 60) % 1440 },
+                                modifier = Modifier.testTag("schedule_custom_start_plus"),
+                            ) { Text("+1h") }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("End time", style = MaterialTheme.typography.bodyLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = { endMinute = (endMinute - 60 + 1440) % 1440 },
+                                modifier = Modifier.testTag("schedule_custom_end_minus"),
+                            ) { Text("-1h") }
+                            Text(
+                                text = formatMinuteOfDay(endMinute),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.testTag("schedule_custom_end_text"),
+                            )
+                            TextButton(
+                                onClick = { endMinute = (endMinute + 60) % 1440 },
+                                modifier = Modifier.testTag("schedule_custom_end_plus"),
+                            ) { Text("+1h") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetCustomScheduleWindow(startMinute, endMinute)
+                        showCustomScheduleDialog = false
+                    },
+                    modifier = Modifier.testTag("schedule_custom_save_button"),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomScheduleDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+private fun formatMinuteOfDay(minuteOfDay: Int): String {
+    val norm = ((minuteOfDay % 1440) + 1440) % 1440
+    val h = norm / 60
+    val m = norm % 60
+    return String.format(java.util.Locale.US, "%02d:%02d", h, m)
 }
 
 @Composable
@@ -655,6 +842,10 @@ private fun AddOrEditBlockRuleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
         title = { Text(if (existingRule == null) "Block a number or pattern" else "Edit blocking rule") },
         text = {
             Column(

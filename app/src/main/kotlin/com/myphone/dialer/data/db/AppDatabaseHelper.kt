@@ -93,20 +93,113 @@ class AppDatabaseHelper(
             )
             """.trimIndent()
         )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_IVR_SHORTCUTS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone_key TEXT NOT NULL,
+                display_number TEXT NOT NULL,
+                label TEXT NOT NULL,
+                dtmf_sequence TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_ivr_shortcuts_phone ON $TABLE_IVR_SHORTCUTS(phone_key)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_CALL_NOTES (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                call_log_id INTEGER,
+                session_key TEXT,
+                phone_key TEXT NOT NULL,
+                display_number TEXT NOT NULL,
+                note_text TEXT NOT NULL,
+                call_timestamp_millis INTEGER NOT NULL,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_call_notes_call_id ON $TABLE_CALL_NOTES(call_log_id)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_call_notes_phone ON $TABLE_CALL_NOTES(phone_key)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_call_notes_ts ON $TABLE_CALL_NOTES(call_timestamp_millis DESC)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_SPEED_DIALS (
+                digit INTEGER PRIMARY KEY,
+                phone_number TEXT NOT NULL,
+                display_label TEXT NOT NULL DEFAULT '',
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_PREFERRED_SIMS (
+                phone_key TEXT PRIMARY KEY,
+                display_number TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                component_name TEXT NOT NULL,
+                sim_label TEXT NOT NULL,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         onCreate(db)
+        ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
+    }
+
+    private fun ensureColumnExists(
+        db: SQLiteDatabase,
+        tableName: String,
+        columnName: String,
+        columnType: String,
+    ) {
+        var exists = false
+        db.rawQuery("PRAGMA table_info($tableName)", null).use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                if (nameIdx >= 0 && cursor.getString(nameIdx) == columnName) {
+                    exists = true
+                    break
+                }
+            }
+        }
+        if (!exists) {
+            db.execSQL("ALTER TABLE $tableName ADD COLUMN $columnName $columnType")
+        }
     }
 
     companion object {
         const val DEFAULT_DB_NAME = "myphone_dialer.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
 
         const val TABLE_BLOCK_RULES = "block_rules"
         const val TABLE_BLOCKED_LOGS = "blocked_call_logs"
         const val TABLE_LOCAL_CONTACTS = "local_contacts"
         const val TABLE_LOCAL_CALL_LOGS = "local_call_logs"
         const val TABLE_LOCAL_VOICEMAILS = "local_voicemails"
+        const val TABLE_IVR_SHORTCUTS = "ivr_shortcuts"
+        const val TABLE_CALL_NOTES = "call_notes"
+        const val TABLE_SPEED_DIALS = "speed_dials"
+        const val TABLE_PREFERRED_SIMS = "preferred_sim_accounts"
     }
 }
