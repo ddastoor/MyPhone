@@ -27,6 +27,7 @@ data class BlockRule(
     val enabled: Boolean = true,
     val matchCount: Int = 0,
     val createdAtMillis: Long = System.currentTimeMillis(),
+    val expiresAtMillis: Long? = null,
 )
 
 data class BlockingSettings(
@@ -106,6 +107,7 @@ object CallBlockingEvaluator {
         rules: List<BlockRule>,
         settings: BlockingSettings,
         currentMinuteOfDay: Int? = null,
+        nowMillis: Long = System.currentTimeMillis(),
     ): BlockDecision {
         if (!context.isIncoming) {
             return BlockDecision.Allowed
@@ -140,7 +142,9 @@ object CallBlockingEvaluator {
             }
         }
 
-        val activeRules = rules.filter { it.enabled }
+        val activeRules = rules.filter {
+            it.enabled && (it.expiresAtMillis == null || nowMillis < it.expiresAtMillis)
+        }
 
         // Exact blocks always win, even for saved contacts and repeat-caller breakthrough.
         for (rule in activeRules) {

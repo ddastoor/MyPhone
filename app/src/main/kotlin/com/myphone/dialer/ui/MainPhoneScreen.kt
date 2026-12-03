@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Search
@@ -70,14 +71,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallActivity
+import com.myphone.dialer.ui.insights.CallInsightsScreen
 import com.myphone.dialer.ui.settings.SettingsScreen
 import com.myphone.dialer.ui.tabs.ContactDetailSheet
 import com.myphone.dialer.ui.tabs.ContactsScreen
@@ -119,6 +123,9 @@ fun MainPhoneScreen(
     val speedDials by viewModel.speedDialsFlow.collectAsState()
     val preferredSims by viewModel.preferredSimsFlow.collectAsState()
     val spamReputations by viewModel.spamReputationsFlow.collectAsState()
+    val activeReminders by viewModel.activeReminders.collectAsState()
+    val stayInTouchStatuses by viewModel.stayInTouchStatuses.collectAsState()
+    val callInsightsReport by viewModel.callInsightsReport.collectAsState()
     val isDefaultDialer by viewModel.isDefaultDialer.collectAsState()
     val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsState()
     val prefillRulePattern by viewModel.prefillRulePattern.collectAsState()
@@ -180,6 +187,8 @@ fun MainPhoneScreen(
                 onEvaluateTestSpam = { num, isContact ->
                     viewModel.evaluateTestNumberDetailed(num, isContact).second
                 },
+                onAddRuleWithExpiry = viewModel::addBlockRule,
+                onUpdateRuleWithExpiry = viewModel::updateBlockRule,
             )
             return
         }
@@ -214,6 +223,20 @@ fun MainPhoneScreen(
                 onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
                 onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
                 onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                onSetVibrateOnCallConnected = viewModel::setVibrateOnCallConnected,
+                onSetAutoSpeakerWhenFlat = viewModel::setAutoSpeakerWhenFlatEnabled,
+                onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
+                onExportVaultToUri = viewModel::exportVaultToUri,
+                onImportVaultFromUri = viewModel::importVaultFromUri,
+            )
+            return
+        }
+
+        SubDestination.CALL_INSIGHTS -> {
+            CallInsightsScreen(
+                report = callInsightsReport,
+                onCallNumber = ::placeCall,
+                onBack = viewModel::closeSubDestination,
             )
             return
         }
@@ -262,6 +285,16 @@ fun MainPhoneScreen(
                     onDeleteCallNote = viewModel::deleteCallLogNote,
                     onReportSpam = viewModel::reportSpam,
                     onMarkNotSpam = viewModel::markNotSpam,
+                    onLaunchDirectChat = { platform, number ->
+                        DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
+                    },
+                    activeReminders = activeReminders,
+                    onScheduleReminder = { num, name, note, atMillis ->
+                        viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+                    },
+                    onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
+                    onCompleteReminder = viewModel::completeCallbackReminder,
+                    onAddBlockRuleWithExpiry = viewModel::addBlockRule,
                 )
             }
             if (confirmClearAll) {
@@ -299,6 +332,7 @@ fun MainPhoneScreen(
                         query = searchQuery,
                         onQueryChange = viewModel::setSearchQuery,
                         onOpenCallHistory = { viewModel.openSubDestination(SubDestination.CALL_HISTORY) },
+                        onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
                         onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
                         onOpenSettings = { viewModel.openSubDestination(SubDestination.SETTINGS) },
                     )
@@ -419,6 +453,8 @@ fun MainPhoneScreen(
                             onCallNumber = ::placeCall,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onOpenContactDetail = { selectedContactForDetail = it },
+                            stayInTouchStatuses = stayInTouchStatuses,
+                            onSelectStayInTouchCadence = viewModel::setStayInTouchCadence,
                         )
 
                         PhoneTab.RECENTS -> RecentsScreen(
@@ -443,6 +479,16 @@ fun MainPhoneScreen(
                             onDeleteCallNote = viewModel::deleteCallLogNote,
                             onReportSpam = viewModel::reportSpam,
                             onMarkNotSpam = viewModel::markNotSpam,
+                            onLaunchDirectChat = { platform, number ->
+                                DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
+                            },
+                            activeReminders = activeReminders,
+                            onScheduleReminder = { num, name, note, atMillis ->
+                                viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+                            },
+                            onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
+                            onCompleteReminder = viewModel::completeCallbackReminder,
+                            onAddBlockRuleWithExpiry = viewModel::addBlockRule,
                         )
 
                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -505,6 +551,10 @@ fun MainPhoneScreen(
                 contacts = contacts,
                 onAssignSpeedDial = viewModel::assignSpeedDial,
                 onClearSpeedDial = viewModel::clearSpeedDial,
+                defaultCountryIso = defaultCountryIso,
+                onLaunchDirectChat = { platform, number ->
+                    DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
+                },
             )
         }
     }
@@ -586,6 +636,13 @@ fun MainPhoneScreen(
             spamAssessment = contactSpamAssessment,
             onReportSpam = viewModel::reportSpam,
             onMarkNotSpam = viewModel::markNotSpam,
+            onScheduleReminder = { num, name, note, atMillis ->
+                viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+            },
+            stayInTouchCadence = stayInTouchStatuses[freshContact.id]?.cadence ?: StayInTouchCadence.OFF,
+            onSelectStayInTouchCadence = { cadence ->
+                viewModel.setStayInTouchCadence(freshContact, cadence)
+            },
         )
     }
 
@@ -605,6 +662,19 @@ fun MainPhoneScreen(
                     isFavorite = isFav,
                     email = email,
                     existing = editingContact,
+                )
+                showCreateContactDialog = false
+                editingContact = null
+            },
+            onSaveWithExpiry = { name, phone, label, isFav, email, expiresAtMillis ->
+                viewModel.saveContact(
+                    displayName = name,
+                    phoneNumber = phone,
+                    numberType = label,
+                    isFavorite = isFav,
+                    email = email,
+                    existing = editingContact,
+                    expiresAtMillis = expiresAtMillis,
                 )
                 showCreateContactDialog = false
                 editingContact = null
@@ -629,6 +699,7 @@ private fun GooglePhoneSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onOpenCallHistory: () -> Unit,
+    onOpenCallInsights: () -> Unit,
     onOpenBlockedNumbers: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -713,6 +784,15 @@ private fun GooglePhoneSearchBar(
                         onClick = {
                             menuExpanded = false
                             onOpenCallHistory()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Call insights") },
+                        leadingIcon = { Icon(Icons.Rounded.Insights, contentDescription = null) },
+                        modifier = Modifier.testTag("menu_call_insights"),
+                        onClick = {
+                            menuExpanded = false
+                            onOpenCallInsights()
                         },
                     )
                     DropdownMenuItem(

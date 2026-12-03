@@ -172,6 +172,44 @@ class SpamReputationRepository(
         )
     }
 
+    fun restoreReputations(records: List<SpamReputationRecord>): Int {
+        if (records.isEmpty()) return 0
+        val db = dbHelper.writableDatabase
+        var restored = 0
+        db.beginTransaction()
+        try {
+            for (record in records) {
+                val key = record.phoneKey.trim().ifEmpty {
+                    PhoneNumberNormalizer.normalizeLookupKey(record.displayNumber)
+                }
+                if (key.isEmpty()) continue
+                val values = ContentValues().apply {
+                    put("phone_key", key)
+                    put("display_number", record.displayNumber.trim().ifEmpty { key })
+                    put("verdict", record.verdict.name)
+                    put("category", record.category.name)
+                    put("reason", record.reason)
+                    put("report_count", record.reportCount)
+                    put("updated_at_millis", record.updatedAtMillis)
+                }
+                val rowId = db.insertWithOnConflict(
+                    AppDatabaseHelper.TABLE_SPAM_REPUTATION,
+                    null,
+                    values,
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+                if (rowId >= 0L) restored++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (restored > 0) {
+            refresh()
+        }
+        return restored
+    }
+
     private fun readRecordsFromDb(): List<SpamReputationRecord> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<SpamReputationRecord>()

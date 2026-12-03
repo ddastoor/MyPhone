@@ -548,7 +548,7 @@ class CallLogCompletionAndSpamUpgradeTest {
 
             AppDatabaseHelper(context, upgradeDbName).use { upgraded ->
                 val db = upgraded.readableDatabase
-                assertEquals(3, db.version)
+                assertTrue(db.version >= 3)
                 assertEquals(AppDatabaseHelper.DATABASE_VERSION, db.version)
 
                 val tables = mutableSetOf<String>()

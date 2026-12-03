@@ -176,12 +176,47 @@ class AppDatabaseHelper(
             "CREATE INDEX IF NOT EXISTS idx_spam_reputation_verdict ON $TABLE_SPAM_REPUTATION(verdict)"
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_CALLBACK_REMINDERS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone_key TEXT NOT NULL,
+                display_number TEXT NOT NULL,
+                display_name TEXT NOT NULL DEFAULT '',
+                note_text TEXT NOT NULL DEFAULT '',
+                remind_at_millis INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                created_at_millis INTEGER NOT NULL,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_callback_reminders_status_ts ON $TABLE_CALLBACK_REMINDERS(status, remind_at_millis ASC)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_STAY_IN_TOUCH_CADENCES (
+                contact_key TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL DEFAULT '',
+                phone_number TEXT NOT NULL DEFAULT '',
+                cadence_days INTEGER NOT NULL,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
         ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
+        ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "expires_at_millis", "INTEGER")
+        ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         onCreate(db)
         ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
+        ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "expires_at_millis", "INTEGER")
+        ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
     }
 
     private fun ensureColumnExists(
@@ -207,7 +242,7 @@ class AppDatabaseHelper(
 
     companion object {
         const val DEFAULT_DB_NAME = "myphone_dialer.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 4
 
         const val TABLE_BLOCK_RULES = "block_rules"
         const val TABLE_BLOCKED_LOGS = "blocked_call_logs"
@@ -219,5 +254,7 @@ class AppDatabaseHelper(
         const val TABLE_SPEED_DIALS = "speed_dials"
         const val TABLE_PREFERRED_SIMS = "preferred_sim_accounts"
         const val TABLE_SPAM_REPUTATION = "spam_reputation"
+        const val TABLE_CALLBACK_REMINDERS = "callback_reminders"
+        const val TABLE_STAY_IN_TOUCH_CADENCES = "stay_in_touch_cadences"
     }
 }

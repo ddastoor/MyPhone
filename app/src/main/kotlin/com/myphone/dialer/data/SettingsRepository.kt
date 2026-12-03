@@ -73,6 +73,8 @@ data class AppSettings(
     val spamProtectionMode: SpamProtectionMode = SpamProtectionMode.WARN_ONLY,
     val strictTelemarketerScreening: Boolean = false,
     val hideBlockedAndSpamInAllRecents: Boolean = false,
+    val vibrateOnCallConnected: Boolean = true,
+    val autoSpeakerWhenFlatEnabled: Boolean = false,
 ) {
     fun toBlockingSettings(): BlockingSettings = BlockingSettings(
         blockUnknownPrivate = blockUnknownPrivate,
@@ -233,6 +235,59 @@ class SettingsRepository(
         updatePreference { it[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = enabled }
     }
 
+    suspend fun setVibrateOnCallConnected(enabled: Boolean) {
+        updatePreference { it[KEY_VIBRATE_ON_CALL_CONNECTED] = enabled }
+    }
+
+    suspend fun setAutoSpeakerWhenFlatEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_AUTO_SPEAKER_WHEN_FLAT] = enabled }
+    }
+
+    suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
+        val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
+        val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
+        val cleanedQuickResponses = dto.quickResponses.map { it.trim() }.filter { it.isNotEmpty() }
+            .ifEmpty { AppSettings.DEFAULT_QUICK_RESPONSES }
+        val theme = ThemeMode.entries.firstOrNull { it.name == dto.themeMode } ?: ThemeMode.SYSTEM
+        val sort = ContactSortOrder.entries.firstOrNull { it.name == dto.contactSortOrder }
+            ?: ContactSortOrder.FIRST_NAME
+        val nameFormat = NameDisplayFormat.entries.firstOrNull { it.name == dto.nameDisplayFormat }
+            ?: NameDisplayFormat.FIRST_LAST
+        val schedule = BlockingScheduleMode.entries.firstOrNull { it.name == dto.blockingScheduleMode }
+            ?: BlockingScheduleMode.STRICTLY_ALL
+        val announcer = CallerIdAnnouncerMode.entries.firstOrNull { it.name == dto.callerIdAnnouncerMode }
+            ?: CallerIdAnnouncerMode.NEVER
+        val spamMode = SpamProtectionMode.entries.firstOrNull { it.name == dto.spamProtectionMode }
+            ?: SpamProtectionMode.WARN_ONLY
+
+        updatePreference { prefs ->
+            prefs[KEY_BLOCK_UNKNOWN_PRIVATE] = dto.blockUnknownPrivate
+            prefs[KEY_ALLOW_CONTACTS_BYPASS] = dto.allowContactsBypassPatterns
+            prefs[KEY_FILTER_SPAM] = dto.filterSuspectedSpam
+            prefs[KEY_CALLER_ID_SPAM] = dto.showCallerAndSpamId
+            prefs[KEY_THEME_MODE] = theme.name
+            prefs[KEY_DYNAMIC_COLOR] = dto.dynamicColorEnabled
+            prefs[KEY_SORT_ORDER] = sort.name
+            prefs[KEY_NAME_FORMAT] = nameFormat.name
+            prefs[KEY_DIALPAD_TONES] = dto.dialpadTonesEnabled
+            prefs[KEY_VIBRATE_ACTIONS] = dto.vibrateOnCallActions
+            prefs[KEY_VOICEMAIL_NUMBER] = dto.voicemailNumber.trim().ifEmpty { "*86" }
+            prefs[KEY_QUICK_RESPONSES] = json.encodeToString(cleanedQuickResponses)
+            prefs[KEY_COUNTRY_ISO_OVERRIDE] = dto.defaultCountryIsoOverride.trim().uppercase(Locale.ROOT)
+            prefs[KEY_ALLOW_REPEAT_CALLER] = dto.allowRepeatCallerBreakthrough
+            prefs[KEY_BLOCKING_SCHEDULE_MODE] = schedule.name
+            prefs[KEY_CUSTOM_SCHEDULE_START] = normStart
+            prefs[KEY_CUSTOM_SCHEDULE_END] = normEnd
+            prefs[KEY_FLIP_TO_SILENCE] = dto.flipToSilenceEnabled
+            prefs[KEY_CALLER_ID_ANNOUNCER_MODE] = announcer.name
+            prefs[KEY_SPAM_PROTECTION_MODE] = spamMode.name
+            prefs[KEY_STRICT_TELEMARKETER_SCREENING] = dto.strictTelemarketerScreening
+            prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = dto.hideBlockedAndSpamInAllRecents
+            prefs[KEY_VIBRATE_ON_CALL_CONNECTED] = dto.vibrateOnCallConnected
+            prefs[KEY_AUTO_SPEAKER_WHEN_FLAT] = dto.autoSpeakerWhenFlatEnabled
+        }
+    }
+
     private suspend fun updatePreference(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         val updated = dataStore.edit(block)
         _settings.value = mapPreferences(updated)
@@ -290,6 +345,8 @@ class SettingsRepository(
             spamProtectionMode = spamMode,
             strictTelemarketerScreening = prefs[KEY_STRICT_TELEMARKETER_SCREENING] ?: false,
             hideBlockedAndSpamInAllRecents = prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] ?: false,
+            vibrateOnCallConnected = prefs[KEY_VIBRATE_ON_CALL_CONNECTED] ?: true,
+            autoSpeakerWhenFlatEnabled = prefs[KEY_AUTO_SPEAKER_WHEN_FLAT] ?: false,
         )
     }
 
@@ -316,5 +373,7 @@ class SettingsRepository(
         private val KEY_SPAM_PROTECTION_MODE = stringPreferencesKey("spam_protection_mode")
         private val KEY_STRICT_TELEMARKETER_SCREENING = booleanPreferencesKey("strict_telemarketer_screening")
         private val KEY_HIDE_BLOCKED_SPAM_IN_ALL = booleanPreferencesKey("hide_blocked_and_spam_in_all_recents")
+        private val KEY_VIBRATE_ON_CALL_CONNECTED = booleanPreferencesKey("vibrate_on_call_connected")
+        private val KEY_AUTO_SPEAKER_WHEN_FLAT = booleanPreferencesKey("auto_speaker_when_flat_enabled")
     }
 }

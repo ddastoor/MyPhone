@@ -8,8 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.telecom.Call
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import com.myphone.dialer.MainActivity
 import com.myphone.dialer.R
+import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.incall.InCallActivity
 
 object CallNotificationManager {
@@ -18,7 +22,9 @@ object CallNotificationManager {
     const val CHANNEL_INCOMING_CALL = "myphone_incoming_call_channel"
     const val CHANNEL_ONGOING_CALL = "myphone_ongoing_call_channel"
     const val CHANNEL_MISSED = "myphone_missed_channel"
+    const val CHANNEL_REMINDERS = "myphone_callback_reminders_channel"
     const val CALL_NOTIFICATION_ID = 1001
+    const val REMINDER_NOTIFICATION_BASE_ID = 2000
 
     const val ACTION_ANSWER = "com.myphone.dialer.action.ANSWER_CALL"
     const val ACTION_DECLINE = "com.myphone.dialer.action.DECLINE_CALL"
@@ -65,6 +71,18 @@ object CallNotificationManager {
                 NotificationManager.IMPORTANCE_DEFAULT,
             )
             nm.createNotificationChannel(missedChannel)
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_REMINDERS) == null) {
+            val remindersChannel = NotificationChannel(
+                CHANNEL_REMINDERS,
+                context.getString(R.string.reminder_channel_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Scheduled callback reminders"
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(remindersChannel)
         }
     }
 
@@ -157,5 +175,91 @@ object CallNotificationManager {
     fun cancelCallNotification(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm?.cancel(CALL_NOTIFICATION_ID)
+    }
+
+    fun buildCallbackReminderNotification(
+        context: Context,
+        reminder: CallbackReminder,
+    ): Notification {
+        ensureChannels(context)
+        val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminder.id.toInt() and 0x7FFF)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val callNowIntent = PendingIntent.getBroadcast(
+            context,
+            notifId + 10_000,
+            Intent(context, CallbackReminderReceiver::class.java).apply {
+                action = CallbackReminderReceiver.ACTION_CALL_NOW
+                putExtra(CallbackReminderReceiver.EXTRA_REMINDER_ID, reminder.id)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val snoozeIntent = PendingIntent.getBroadcast(
+            context,
+            notifId + 20_000,
+            Intent(context, CallbackReminderReceiver::class.java).apply {
+                action = CallbackReminderReceiver.ACTION_SNOOZE_15M
+                putExtra(CallbackReminderReceiver.EXTRA_REMINDER_ID, reminder.id)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val dismissIntent = PendingIntent.getBroadcast(
+            context,
+            notifId + 30_000,
+            Intent(context, CallbackReminderReceiver::class.java).apply {
+                action = CallbackReminderReceiver.ACTION_DISMISS
+                putExtra(CallbackReminderReceiver.EXTRA_REMINDER_ID, reminder.id)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val targetName = reminder.displayName.takeIf { it.isNotBlank() }
+            ?: PhoneDisplayFormatter.formatNumberForDisplay(reminder.phoneNumber)
+        val body = reminder.noteText.takeIf { it.isNotBlank() }
+            ?: "Scheduled callback • ${PhoneDisplayFormatter.formatNumberForDisplay(reminder.phoneNumber)}"
+
+        return NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_phone_notification)
+            .setContentTitle("Call back $targetName")
+            .setContentText(body)
+            .setContentIntent(contentPendingIntent)
+            .setDeleteIntent(dismissIntent)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .addAction(0, "Call Now", callNowIntent)
+            .addAction(0, "Snooze 15m", snoozeIntent)
+            .build()
+    }
+
+    fun showCallbackReminderNotification(
+        context: Context,
+        reminder: CallbackReminder,
+    ) {
+        val notification = buildCallbackReminderNotification(context, reminder)
+        val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminder.id.toInt() and 0x7FFF)
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+        }
+    }
+
+    fun cancelCallbackReminderNotification(
+        context: Context,
+        reminderId: Long,
+    ) {
+        val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminderId.toInt() and 0x7FFF)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm?.cancel(notifId)
     }
 }

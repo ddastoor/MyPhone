@@ -162,6 +162,45 @@ class PreferredSimRepository(
         return PhoneAccountHandle(component, record.accountId)
     }
 
+    fun getAllRecordsSnapshot(): List<PreferredSimRecord> = readAllFromDb().values.toList()
+
+    fun restorePreferredSims(records: List<PreferredSimRecord>): Int {
+        if (records.isEmpty()) return 0
+        val db = dbHelper.writableDatabase
+        var restored = 0
+        db.beginTransaction()
+        try {
+            for (record in records) {
+                val key = record.phoneKey.trim().ifEmpty {
+                    PhoneNumberNormalizer.normalizeLookupKey(record.phoneNumber)
+                }
+                if (key.isEmpty() || record.accountId.isBlank() || record.componentName.isBlank()) continue
+                val values = ContentValues().apply {
+                    put("phone_key", key)
+                    put("display_number", record.phoneNumber.trim())
+                    put("account_id", record.accountId)
+                    put("component_name", record.componentName)
+                    put("sim_label", record.simLabel)
+                    put("updated_at_millis", record.updatedAtMillis)
+                }
+                val rowId = db.insertWithOnConflict(
+                    AppDatabaseHelper.TABLE_PREFERRED_SIMS,
+                    null,
+                    values,
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+                if (rowId >= 0L) restored++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (restored > 0) {
+            refresh()
+        }
+        return restored
+    }
+
     private fun readAllFromDb(): Map<String, PreferredSimRecord> {
         val db = dbHelper.readableDatabase
         val map = LinkedHashMap<String, PreferredSimRecord>()

@@ -21,12 +21,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,11 +40,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.StayInTouchCadence
+import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.ui.components.ContactAvatar
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -54,9 +59,12 @@ fun FavoritesScreen(
     onToggleFavorite: (PhoneContact) -> Unit,
     onOpenContactDetail: (PhoneContact) -> Unit,
     modifier: Modifier = Modifier,
+    stayInTouchStatuses: Map<Long, StayInTouchStatus> = emptyMap(),
+    onSelectStayInTouchCadence: ((PhoneContact, StayInTouchCadence) -> Unit)? = null,
 ) {
     val favorites = remember(contacts) { contacts.filter { it.isFavorite } }
     var showAddFavoriteDialog by remember { mutableStateOf(false) }
+    var cadenceEditingContact by remember { mutableStateOf<PhoneContact?>(null) }
 
     if (favorites.isEmpty() && frequentContacts.isEmpty()) {
         Box(
@@ -161,6 +169,43 @@ fun FavoritesScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
+                                    val sitStatus = stayInTouchStatuses[contact.id]
+                                    if (sitStatus?.isOverdue == true) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.errorContainer,
+                                            modifier = Modifier.testTag("favorite_overdue_badge_${contact.id}"),
+                                        ) {
+                                            val label = sitStatus.daysSinceLastCall?.let { "${it}d ago" } ?: "Overdue"
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    if (onSelectStayInTouchCadence != null) {
+                                        Spacer(Modifier.height(2.dp))
+                                        IconButton(
+                                            onClick = { cadenceEditingContact = contact },
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .testTag("favorite_cadence_button_${contact.id}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Schedule,
+                                                contentDescription = "Stay in touch cadence",
+                                                tint = if (sitStatus != null && sitStatus.cadence != StayInTouchCadence.OFF) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -271,5 +316,49 @@ fun FavoritesScreen(
                 }
             },
         )
+    }
+
+    cadenceEditingContact?.let { target ->
+        if (onSelectStayInTouchCadence != null) {
+            val currentCadence = stayInTouchStatuses[target.id]?.cadence ?: StayInTouchCadence.OFF
+            AlertDialog(
+                onDismissRequest = { cadenceEditingContact = null },
+                title = { Text("Stay in touch • ${target.displayName}") },
+                text = {
+                    Column(modifier = Modifier.testTag("favorite_cadence_dialog")) {
+                        listOf(
+                            StayInTouchCadence.OFF to "favorite_cadence_option_off",
+                            StayInTouchCadence.EVERY_7_DAYS to "favorite_cadence_option_7",
+                            StayInTouchCadence.EVERY_14_DAYS to "favorite_cadence_option_14",
+                            StayInTouchCadence.EVERY_30_DAYS to "favorite_cadence_option_30",
+                        ).forEach { (cadence, tag) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag(tag)
+                                    .clickable {
+                                        onSelectStayInTouchCadence(target, cadence)
+                                        cadenceEditingContact = null
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = currentCadence == cadence,
+                                    onClick = {
+                                        onSelectStayInTouchCadence(target, cadence)
+                                        cadenceEditingContact = null
+                                    },
+                                )
+                                Text(cadence.label, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { cadenceEditingContact = null }) { Text("Close") }
+                },
+            )
+        }
     }
 }

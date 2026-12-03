@@ -111,6 +111,53 @@ class IvrShortcutsRepository(
         refresh()
     }
 
+    fun restoreShortcuts(shortcuts: List<IvrShortcut>): Int {
+        if (shortcuts.isEmpty()) return 0
+        val existingSigs = getShortcutsSnapshot().map { s ->
+            Triple(
+                PhoneNumberNormalizer.normalizeLookupKey(s.phoneNumber),
+                s.label.trim().lowercase(),
+                s.dtmfSequence.trim(),
+            )
+        }.toMutableSet()
+
+        val db = dbHelper.writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            for (s in shortcuts) {
+                val cleanNumber = s.phoneNumber.trim()
+                val cleanLabel = s.label.trim()
+                val cleanDtmf = CallManager.sanitizeDtmfSequence(s.dtmfSequence.trim())
+                val phoneKey = PhoneNumberNormalizer.normalizeLookupKey(cleanNumber)
+                if (cleanNumber.isEmpty() || phoneKey.isEmpty() || cleanLabel.isEmpty() || cleanDtmf.isEmpty()) {
+                    continue
+                }
+                val sig = Triple(phoneKey, cleanLabel.lowercase(), cleanDtmf)
+                if (sig in existingSigs) continue
+                val values = ContentValues().apply {
+                    put("phone_key", phoneKey)
+                    put("display_number", cleanNumber)
+                    put("label", cleanLabel)
+                    put("dtmf_sequence", cleanDtmf)
+                    put("sort_order", 0)
+                    put("created_at_millis", s.createdAtMillis)
+                }
+                if (db.insert(AppDatabaseHelper.TABLE_IVR_SHORTCUTS, null, values) > 0L) {
+                    existingSigs.add(sig)
+                    inserted++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (inserted > 0) {
+            refresh()
+        }
+        return inserted
+    }
+
     private fun readAllFromDb(): List<IvrShortcut> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<IvrShortcut>()

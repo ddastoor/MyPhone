@@ -53,6 +53,7 @@ fun SmartSeriesBlockerDialog(
     onDismiss: () -> Unit,
     onSaveRule: (pattern: String, label: String) -> AddRuleResult,
     onOpenFullRules: ((String) -> Unit)? = null,
+    onSaveRuleWithExpiry: ((pattern: String, label: String, expiresAtMillis: Long?) -> AddRuleResult)? = null,
 ) {
     val presets = remember(rawNumber, defaultCountryIso) {
         SmartBlockPresetGenerator.generatePresets(rawNumber, defaultCountryIso)
@@ -66,6 +67,7 @@ fun SmartSeriesBlockerDialog(
     var label by remember(rawNumber, presets) {
         mutableStateOf(presets.firstOrNull()?.defaultLabel.orEmpty())
     }
+    var selectedTtlHours by remember { mutableStateOf<Int?>(null) }
     var submitError by remember { mutableStateOf<String?>(null) }
 
     val impact = remember(pattern, callLogs, contacts, defaultCountryIso) {
@@ -153,6 +155,31 @@ fun SmartSeriesBlockerDialog(
                         .testTag("smart_blocker_label_input"),
                 )
 
+                Text(
+                    text = "Duration",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        null to ("Permanent" to "smart_blocker_ttl_permanent"),
+                        1 to ("1 hour" to "smart_blocker_ttl_1h"),
+                        24 to ("24 hours" to "smart_blocker_ttl_24h"),
+                        168 to ("7 days" to "smart_blocker_ttl_7d"),
+                    ).forEach { (hours, meta) ->
+                        FilterChip(
+                            selected = selectedTtlHours == hours,
+                            onClick = { selectedTtlHours = hours },
+                            label = { Text(meta.first) },
+                            modifier = Modifier.testTag(meta.second),
+                        )
+                    }
+                }
+
                 if (submitError != null) {
                     Text(
                         text = submitError!!,
@@ -230,7 +257,15 @@ fun SmartSeriesBlockerDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    when (val res = onSaveRule(pattern, label)) {
+                    val expiresAt = selectedTtlHours?.let { hours ->
+                        System.currentTimeMillis() + hours * 3_600_000L
+                    }
+                    val res = if (onSaveRuleWithExpiry != null) {
+                        onSaveRuleWithExpiry(pattern, label, expiresAt)
+                    } else {
+                        onSaveRule(pattern, label)
+                    }
+                    when (res) {
                         is AddRuleResult.Success -> onDismiss()
                         is AddRuleResult.Duplicate ->
                             submitError = "Rule already exists (${res.existingRule.rawPattern})"

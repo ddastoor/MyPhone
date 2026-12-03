@@ -196,6 +196,57 @@ class CallNotesRepository(
         }
     }
 
+    fun restoreNotes(notes: List<CallNote>): Int {
+        if (notes.isEmpty()) return 0
+        val existing = getNotesSnapshot()
+        val existingSessions = existing.mapNotNull { it.sessionKey?.takeIf(String::isNotBlank) }.toMutableSet()
+        val existingSigs = existing.map {
+            Triple(
+                PhoneNumberNormalizer.normalizeLookupKey(it.phoneNumber).ifEmpty { it.phoneNumber.trim() },
+                it.callTimestampMillis,
+                it.noteText.trim(),
+            )
+        }.toMutableSet()
+
+        val db = dbHelper.writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            for (note in notes) {
+                val cleanText = note.noteText.trim()
+                val cleanNumber = note.phoneNumber.trim()
+                if (cleanText.isEmpty() || cleanNumber.isEmpty()) continue
+                val phoneKey = PhoneNumberNormalizer.normalizeLookupKey(cleanNumber).ifEmpty { cleanNumber }
+                val sig = Triple(phoneKey, note.callTimestampMillis, cleanText)
+                val sessionKey = note.sessionKey?.takeIf { it.isNotBlank() }
+                if ((sessionKey != null && sessionKey in existingSessions) || sig in existingSigs) {
+                    continue
+                }
+                val values = ContentValues().apply {
+                    if (note.callLogId != null) put("call_log_id", note.callLogId) else putNull("call_log_id")
+                    if (sessionKey != null) put("session_key", sessionKey) else putNull("session_key")
+                    put("phone_key", phoneKey)
+                    put("display_number", cleanNumber)
+                    put("note_text", cleanText)
+                    put("call_timestamp_millis", note.callTimestampMillis)
+                    put("updated_at_millis", note.updatedAtMillis)
+                }
+                if (db.insert(AppDatabaseHelper.TABLE_CALL_NOTES, null, values) > 0L) {
+                    if (sessionKey != null) existingSessions.add(sessionKey)
+                    existingSigs.add(sig)
+                    inserted++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (inserted > 0) {
+            refresh()
+        }
+        return inserted
+    }
+
     private fun readAllFromDb(): List<CallNote> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<CallNote>()

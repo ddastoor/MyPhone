@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -32,7 +33,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Message
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -56,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -64,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.AddRuleResult
+import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
@@ -72,8 +77,12 @@ import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
+import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.BlockedAmber
 import com.myphone.dialer.ui.theme.MissedCallRed
@@ -98,12 +107,21 @@ fun RecentsScreen(
     onDeleteCallNote: ((CallLogEntry) -> Unit)? = null,
     onReportSpam: ((number: String, category: SpamCategory, alsoBlock: Boolean) -> Unit)? = null,
     onMarkNotSpam: ((number: String) -> Unit)? = null,
+    onLaunchDirectChat: ((DirectChatPlatform, String) -> Unit)? = null,
+    activeReminders: List<CallbackReminder> = emptyList(),
+    onScheduleReminder: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long) -> Unit)? = null,
+    onSnoozeReminder: ((Long) -> Unit)? = null,
+    onCompleteReminder: ((Long) -> Unit)? = null,
+    onAddBlockRuleWithExpiry: ((pattern: String, label: String, expiresAtMillis: Long?) -> AddRuleResult)? = null,
 ) {
+    val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var detailsGroup by remember { mutableStateOf<GroupedCallLogItem?>(null) }
     var smartBlockerNumber by remember { mutableStateOf<String?>(null) }
     var editingNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     var reportingSpamNumber by remember { mutableStateOf<String?>(null) }
+    var directChatNumber by remember { mutableStateOf<String?>(null) }
+    var reminderEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     val clipboard = LocalClipboardManager.current
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -131,6 +149,18 @@ fun RecentsScreen(
                     modifier = Modifier.testTag(chipTag),
                 )
             }
+        }
+
+        if (activeReminders.isNotEmpty()) {
+            ActiveRemindersSection(
+                reminders = activeReminders,
+                onCallReminder = { reminder ->
+                    onCompleteReminder?.invoke(reminder.id)
+                    onCallNumber(reminder.phoneNumber)
+                },
+                onSnoozeReminder = { id -> onSnoozeReminder?.invoke(id) },
+                onCompleteReminder = { id -> onCompleteReminder?.invoke(id) },
+            )
         }
 
         if (groupedCalls.isEmpty()) {
@@ -208,6 +238,12 @@ fun RecentsScreen(
                             onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
                             onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
                             onShowDetails = { detailsGroup = item },
+                            onDirectChat = { directChatNumber = item.primaryEntry.number },
+                            onRemind = if (onScheduleReminder != null) {
+                                { reminderEntry = item.primaryEntry }
+                            } else {
+                                null
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -253,6 +289,12 @@ fun RecentsScreen(
                             onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
                             onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
                             onShowDetails = { detailsGroup = item },
+                            onDirectChat = { directChatNumber = item.primaryEntry.number },
+                            onRemind = if (onScheduleReminder != null) {
+                                { reminderEntry = item.primaryEntry }
+                            } else {
+                                null
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -298,6 +340,12 @@ fun RecentsScreen(
                             onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
                             onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
                             onShowDetails = { detailsGroup = item },
+                            onDirectChat = { directChatNumber = item.primaryEntry.number },
+                            onRemind = if (onScheduleReminder != null) {
+                                { reminderEntry = item.primaryEntry }
+                            } else {
+                                null
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -380,6 +428,42 @@ fun RecentsScreen(
                 onOpenFullRules = { pattern ->
                     smartBlockerNumber = null
                     onBlockWithPattern(pattern)
+                },
+                onSaveRuleWithExpiry = onAddBlockRuleWithExpiry,
+            )
+        }
+    }
+
+    directChatNumber?.let { targetNumber ->
+        DirectChatChooserDialog(
+            rawNumber = targetNumber,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { directChatNumber = null },
+            onSelectPlatform = { platform, number ->
+                if (onLaunchDirectChat != null) {
+                    onLaunchDirectChat(platform, number)
+                } else {
+                    DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
+                }
+            },
+        )
+    }
+
+    reminderEntry?.let { entry ->
+        if (onScheduleReminder != null) {
+            CallbackReminderDialog(
+                phoneNumber = entry.number,
+                displayName = entry.cachedName.orEmpty(),
+                initialNote = entry.note.orEmpty(),
+                onDismiss = { reminderEntry = null },
+                onConfirm = { noteText, remindAtMillis ->
+                    onScheduleReminder(
+                        entry.number,
+                        entry.cachedName.orEmpty(),
+                        noteText,
+                        remindAtMillis,
+                    )
+                    reminderEntry = null
                 },
             )
         }
@@ -567,6 +651,100 @@ internal fun CallNoteEditDialog(
 }
 
 @Composable
+private fun ActiveRemindersSection(
+    reminders: List<CallbackReminder>,
+    onCallReminder: (CallbackReminder) -> Unit,
+    onSnoozeReminder: (Long) -> Unit,
+    onCompleteReminder: (Long) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("recents_active_reminders_section"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "Callback reminders (${reminders.size})",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        reminders.take(3).forEach { reminder ->
+            val who = reminder.displayName.takeIf { it.isNotBlank() }
+                ?: PhoneDisplayFormatter.formatNumberForDisplay(reminder.phoneNumber)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("recents_reminder_item_${reminder.id}"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = who,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val detail = buildString {
+                            append(PhoneDisplayFormatter.formatDateTime(reminder.remindAtMillis))
+                            if (reminder.noteText.isNotBlank()) {
+                                append(" • ${reminder.noteText}")
+                            }
+                        }
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = { onCallReminder(reminder) },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("recents_reminder_call_${reminder.id}"),
+                    ) {
+                        Icon(Icons.Rounded.Call, contentDescription = "Call now", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = { onSnoozeReminder(reminder.id) },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("recents_reminder_snooze_${reminder.id}"),
+                    ) {
+                        Icon(Icons.Rounded.Snooze, contentDescription = "Snooze 15m", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = { onCompleteReminder(reminder.id) },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("recents_reminder_done_${reminder.id}"),
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Done", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SectionHeader(title: String) {
     Text(
         text = title,
@@ -591,6 +769,8 @@ private fun RecentCallRow(
     onCopy: () -> Unit,
     onEditBeforeCall: () -> Unit,
     onShowDetails: () -> Unit,
+    onDirectChat: (() -> Unit)? = null,
+    onRemind: (() -> Unit)? = null,
     onDelete: () -> Unit,
 ) {
     val entry = item.primaryEntry
@@ -760,6 +940,22 @@ private fun RecentCallRow(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             ActionChip(Icons.Rounded.Message, "Message", onMessage)
+                            if (onDirectChat != null) {
+                                ActionChip(
+                                    icon = Icons.AutoMirrored.Rounded.Chat,
+                                    label = "Direct Chat",
+                                    onClick = onDirectChat,
+                                    modifier = Modifier.testTag("recent_direct_chat_button"),
+                                )
+                            }
+                            if (onRemind != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    label = "Remind",
+                                    onClick = onRemind,
+                                    modifier = Modifier.testTag("recent_remind_button"),
+                                )
+                            }
                             if (entry.cachedName.isNullOrBlank()) {
                                 ActionChip(Icons.Rounded.PersonAdd, "Add contact", onCreateContact)
                             }

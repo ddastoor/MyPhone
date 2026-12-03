@@ -10,6 +10,8 @@ import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import androidx.core.os.BundleCompat
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.domain.calllog.CallContextSummarizer
+import com.myphone.dialer.domain.calllog.CallContextSummary
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
@@ -72,6 +74,7 @@ data class InCallUiState(
     val canAddCall: Boolean = true,
     val canMergeConference: Boolean = false,
     val elapsedSeconds: Long = 0L,
+    val callContext: CallContextSummary? = null,
 ) {
     val hasActiveOrRingingCall: Boolean
         get() = primaryCall != null
@@ -454,6 +457,7 @@ object CallManager {
                 isInCallKeypadOpen = false,
                 canMergeConference = false,
                 elapsedSeconds = 0L,
+                callContext = null,
             )
             (inCallService as? PhoneInCallService)?.onAllCallsEnded()
             return
@@ -476,6 +480,22 @@ object CallManager {
             0L
         }
 
+        val app = context.applicationContext as? MyPhoneApplication
+        val callContext = if (app != null) {
+            runCatching {
+                CallContextSummarizer.summarize(
+                    rawNumber = primaryUi.number,
+                    callLogs = app.container.callLogRepository.callLogsFlow.value,
+                    notes = app.container.callNotesRepository.getNotesSnapshot(),
+                    defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
+                    excludeSessionKey = primaryUi.id,
+                    excludeCallStartedAtMillis = primaryUi.addedAtMillis,
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+
         _uiState.value = _uiState.value.copy(
             primaryCall = primaryUi,
             secondaryCall = secondaryUi,
@@ -483,6 +503,7 @@ object CallManager {
             canAddCall = inCallService?.canAddCall() ?: true,
             canMergeConference = canMerge,
             elapsedSeconds = elapsed,
+            callContext = callContext,
         )
 
         if (primary.state == Call.STATE_ACTIVE) {

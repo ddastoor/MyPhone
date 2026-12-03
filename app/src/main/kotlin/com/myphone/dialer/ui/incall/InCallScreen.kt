@@ -96,6 +96,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.myphone.dialer.data.IvrShortcut
+import com.myphone.dialer.domain.calllog.CallContextSummary
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
@@ -156,6 +157,7 @@ fun InCallScreen(
     ivrShortcuts: List<IvrShortcut> = emptyList(),
     currentNote: String = "",
     onSaveNote: (String) -> Unit = {},
+    callContext: CallContextSummary? = state.callContext,
 ) {
     val primary = state.primaryCall
     var showKeypad by remember { mutableStateOf(false) }
@@ -433,11 +435,58 @@ fun InCallScreen(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = if (currentNote.isNotBlank()) "Note saved" else "Note",
-                                    color = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                                    Text(
+                                        text = if (currentNote.isNotBlank()) "Note saved" else "Note",
+                                        color = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                        }
+
+                    if (callContext != null && callContext.hasContent && !showKeypad) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = InCallBannerContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (isCompactHeight) 6.dp else 10.dp)
+                                .testTag("incall_context_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                if (!callContext.latestNoteText.isNullOrBlank()) {
+                                    Text(
+                                        text = "Note: ${callContext.latestNoteText}",
+                                        color = InCallOnBackground,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("incall_context_note"),
+                                    )
+                                }
+                                val historyLine = buildString {
+                                    if (!callContext.lastCallSummary.isNullOrBlank()) {
+                                        append(callContext.lastCallSummary)
+                                    }
+                                    if (callContext.missedTodayCount > 0) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("${callContext.missedTodayCount} missed today")
+                                    }
+                                }
+                                if (historyLine.isNotEmpty()) {
+                                    Text(
+                                        text = historyLine,
+                                        color = InCallOnBackgroundSecondary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("incall_context_last_call"),
+                                    )
+                                }
                             }
                         }
                     }

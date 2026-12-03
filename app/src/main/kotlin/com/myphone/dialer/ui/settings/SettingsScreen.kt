@@ -1,8 +1,11 @@
 package com.myphone.dialer.ui.settings
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -37,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,10 +57,14 @@ import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.data.VaultBackupRepository
+import com.myphone.dialer.data.VaultExportSummary
+import com.myphone.dialer.data.VaultImportSummary
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,8 +97,15 @@ fun SettingsScreen(
     onSetSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
     onSetStrictTelemarketerScreening: (Boolean) -> Unit = {},
     onSetHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
+    onSetVibrateOnCallConnected: (Boolean) -> Unit = {},
+    onSetAutoSpeakerWhenFlat: (Boolean) -> Unit = {},
+    onOpenCallInsights: (() -> Unit)? = null,
+    onExportVaultToUri: (suspend (Uri) -> Result<VaultExportSummary>)? = null,
+    onImportVaultFromUri: (suspend (Uri) -> Result<VaultImportSummary>)? = null,
 ) {
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var showThemeDialog by remember { mutableStateOf(false) }
     var showVoicemailDialog by remember { mutableStateOf(false) }
     var showQuickResponseDialog by remember { mutableStateOf(false) }
@@ -97,6 +114,38 @@ fun SettingsScreen(
     var showSpamModeDialog by remember { mutableStateOf(false) }
     var showSpeedDialManager by remember { mutableStateOf(false) }
     var editingSpeedDialDigit by remember { mutableStateOf<Int?>(null) }
+
+    val exportVaultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null || onExportVaultToUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            onExportVaultToUri(uri).fold(
+                onSuccess = { summary ->
+                    snackbarHostState.showSnackbar("Exported MyPhone Vault (${summary.totalRecords} items)")
+                },
+                onFailure = { error ->
+                    snackbarHostState.showSnackbar("Vault export failed: ${error.message ?: "Unable to write file"}")
+                },
+            )
+        }
+    }
+
+    val importVaultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null || onImportVaultFromUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            onImportVaultFromUri(uri).fold(
+                onSuccess = { summary ->
+                    snackbarHostState.showSnackbar("Restored MyPhone Vault (${summary.totalRestored} items)")
+                },
+                onFailure = { error ->
+                    snackbarHostState.showSnackbar("Vault import failed: ${error.message ?: "Invalid Vault file"}")
+                },
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -109,6 +158,7 @@ fun SettingsScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -252,6 +302,22 @@ fun SettingsScreen(
                     )
                     HorizontalDivider()
                     SettingsSwitchRow(
+                        title = "Vibrate on call answer & hangup",
+                        subtitle = "Pulse vibration when outgoing call connects or active call ends",
+                        checked = settings.vibrateOnCallConnected,
+                        onCheckedChange = onSetVibrateOnCallConnected,
+                        switchModifier = Modifier.testTag("settings_vibrate_connected_switch"),
+                    )
+                    HorizontalDivider()
+                    SettingsSwitchRow(
+                        title = "Auto-speakerphone when placed flat",
+                        subtitle = "Switch to speaker when phone rests face-up on a desk during active calls",
+                        checked = settings.autoSpeakerWhenFlatEnabled,
+                        onCheckedChange = onSetAutoSpeakerWhenFlat,
+                        switchModifier = Modifier.testTag("settings_auto_speaker_flat_switch"),
+                    )
+                    HorizontalDivider()
+                    SettingsSwitchRow(
                         title = "Flip to silence",
                         subtitle = "Place phone face-down to silence incoming ringtone",
                         checked = settings.flipToSilenceEnabled,
@@ -334,6 +400,54 @@ fun SettingsScreen(
                             onClick = { DefaultDialerHelper.openFullScreenIntentSettings(context) },
                         )
                     }
+                }
+            }
+
+            item {
+                SettingsGroupCard(title = "Insights & Vault backup") {
+                    SettingsNavRow(
+                        title = "Call Insights & Dual-SIM stats",
+                        subtitle = "Talk time per SIM, top contacts, and offline spam analytics",
+                        onClick = { onOpenCallInsights?.invoke() },
+                        modifier = Modifier.testTag("settings_call_insights_row"),
+                    )
+                    HorizontalDivider()
+                    SettingsNavRow(
+                        title = "Export MyPhone Vault (.json)",
+                        subtitle = "Back up settings, block rules, reminders, notes, speed dials, and contacts",
+                        onClick = {
+                            runCatching {
+                                exportVaultLauncher.launch(VaultBackupRepository.DEFAULT_EXPORT_FILENAME)
+                            }.onFailure {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("No file manager app available on this device")
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_export_vault_button"),
+                    )
+                    HorizontalDivider()
+                    SettingsNavRow(
+                        title = "Import MyPhone Vault (.json)",
+                        subtitle = "Restore preferences, rules, notes, reminders, and local contacts offline",
+                        onClick = {
+                            runCatching {
+                                importVaultLauncher.launch(
+                                    arrayOf(
+                                        "application/json",
+                                        "text/plain",
+                                        "application/octet-stream",
+                                        "*/*",
+                                    )
+                                )
+                            }.onFailure {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("No file manager app available on this device")
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_import_vault_button"),
+                    )
                 }
             }
 

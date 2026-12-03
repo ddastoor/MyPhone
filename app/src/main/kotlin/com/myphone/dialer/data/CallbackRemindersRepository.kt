@@ -1,0 +1,229 @@
+package com.myphone.dialer.data
+
+import android.content.ContentValues
+import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class CallbackReminderStatus {
+    PENDING,
+    COMPLETED,
+    DISMISSED,
+}
+
+data class CallbackReminder(
+    val id: Long,
+    val phoneKey: String,
+    val phoneNumber: String,
+    val displayName: String = "",
+    val noteText: String = "",
+    val remindAtMillis: Long,
+    val status: CallbackReminderStatus = CallbackReminderStatus.PENDING,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+)
+
+class CallbackRemindersRepository(
+    private val dbHelper: AppDatabaseHelper,
+    private val nowProvider: () -> Long = { System.currentTimeMillis() },
+) {
+    private val _reminders = MutableStateFlow<List<CallbackReminder>>(emptyList())
+    val remindersFlow: StateFlow<List<CallbackReminder>> = _reminders.asStateFlow()
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        _reminders.value = readAllFromDb()
+    }
+
+    fun getAllRemindersSnapshot(): List<CallbackReminder> = readAllFromDb()
+
+    fun getActiveRemindersSnapshot(): List<CallbackReminder> =
+        readAllFromDb()
+            .filter { it.status == CallbackReminderStatus.PENDING }
+            .sortedBy { it.remindAtMillis }
+
+    fun getReminderById(id: Long): CallbackReminder? =
+        readAllFromDb().firstOrNull { it.id == id }
+
+    fun scheduleReminder(
+        phoneNumber: String,
+        displayName: String = "",
+        noteText: String = "",
+        remindAtMillis: Long,
+        defaultCountryIso: String = "US",
+        nowMillis: Long = nowProvider(),
+    ): CallbackReminder? {
+        val cleanNumber = phoneNumber.trim()
+        if (cleanNumber.isEmpty()) return null
+        val phoneKey = PhoneNumberNormalizer.normalizeLookupKey(cleanNumber, defaultCountryIso)
+            .ifEmpty { cleanNumber }
+
+        val values = ContentValues().apply {
+            put("phone_key", phoneKey)
+            put("display_number", cleanNumber)
+            put("display_name", displayName.trim())
+            put("note_text", noteText.trim())
+            put("remind_at_millis", remindAtMillis)
+            put("status", CallbackReminderStatus.PENDING.name)
+            put("created_at_millis", nowMillis)
+            put("updated_at_millis", nowMillis)
+        }
+        val newId = dbHelper.writableDatabase.insert(
+            AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+            null,
+            values,
+        )
+        if (newId <= 0L) return null
+        refresh()
+        return getReminderById(newId)
+    }
+
+    fun snoozeReminder(
+        reminderId: Long,
+        snoozeMinutes: Int = 15,
+        nowMillis: Long = nowProvider(),
+    ): CallbackReminder? {
+        val existing = getReminderById(reminderId) ?: return null
+        val nextRemindAt = nowMillis + snoozeMinutes.coerceAtLeast(1) * 60_000L
+        val values = ContentValues().apply {
+            put("remind_at_millis", nextRemindAt)
+            put("status", CallbackReminderStatus.PENDING.name)
+            put("updated_at_millis", nowMillis)
+        }
+        val rows = dbHelper.writableDatabase.update(
+            AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+            values,
+            "id = ?",
+            arrayOf(existing.id.toString()),
+        )
+        if (rows <= 0) return null
+        refresh()
+        return getReminderById(reminderId)
+    }
+
+    fun markCompleted(
+        reminderId: Long,
+        nowMillis: Long = nowProvider(),
+    ): Boolean {
+        val values = ContentValues().apply {
+            put("status", CallbackReminderStatus.COMPLETED.name)
+            put("updated_at_millis", nowMillis)
+        }
+        val rows = dbHelper.writableDatabase.update(
+            AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+            values,
+            "id = ?",
+            arrayOf(reminderId.toString()),
+        )
+        if (rows > 0) refresh()
+        return rows > 0
+    }
+
+    fun dismissReminder(
+        reminderId: Long,
+        nowMillis: Long = nowProvider(),
+    ): Boolean {
+        val values = ContentValues().apply {
+            put("status", CallbackReminderStatus.DISMISSED.name)
+            put("updated_at_millis", nowMillis)
+        }
+        val rows = dbHelper.writableDatabase.update(
+            AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+            values,
+            "id = ?",
+            arrayOf(reminderId.toString()),
+        )
+        if (rows > 0) refresh()
+        return rows > 0
+    }
+
+    fun deleteReminder(reminderId: Long) {
+        dbHelper.writableDatabase.delete(
+            AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+            "id = ?",
+            arrayOf(reminderId.toString()),
+        )
+        refresh()
+    }
+
+    fun restoreReminders(reminders: List<CallbackReminder>) {
+        if (reminders.isEmpty()) return
+        val existing = readAllFromDb()
+        val existingSignatures = existing.map {
+            Triple(it.phoneKey, it.remindAtMillis, it.noteText.trim())
+        }.toMutableSet()
+
+        val db = dbHelper.writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            for (r in reminders) {
+                val cleanNumber = r.phoneNumber.trim()
+                if (cleanNumber.isEmpty()) continue
+                val key = r.phoneKey.trim().ifEmpty {
+                    PhoneNumberNormalizer.normalizeLookupKey(cleanNumber).ifEmpty { cleanNumber }
+                }
+                val sig = Triple(key, r.remindAtMillis, r.noteText.trim())
+                if (sig in existingSignatures) continue
+                val values = ContentValues().apply {
+                    put("phone_key", key)
+                    put("display_number", cleanNumber)
+                    put("display_name", r.displayName.trim())
+                    put("note_text", r.noteText.trim())
+                    put("remind_at_millis", r.remindAtMillis)
+                    put("status", r.status.name)
+                    put("created_at_millis", r.createdAtMillis)
+                    put("updated_at_millis", r.updatedAtMillis)
+                }
+                if (db.insert(AppDatabaseHelper.TABLE_CALLBACK_REMINDERS, null, values) > 0L) {
+                    existingSignatures.add(sig)
+                    inserted++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (inserted > 0) {
+            refresh()
+        }
+    }
+
+    private fun readAllFromDb(): List<CallbackReminder> {
+        val db = dbHelper.readableDatabase
+        val list = mutableListOf<CallbackReminder>()
+        db.rawQuery(
+            """
+            SELECT id, phone_key, display_number, display_name, note_text, remind_at_millis, status, created_at_millis, updated_at_millis
+            FROM ${AppDatabaseHelper.TABLE_CALLBACK_REMINDERS}
+            ORDER BY remind_at_millis ASC, id DESC
+            """.trimIndent(),
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val statusName = cursor.getString(6)
+                val status = CallbackReminderStatus.entries.firstOrNull { it.name == statusName }
+                    ?: CallbackReminderStatus.PENDING
+                list.add(
+                    CallbackReminder(
+                        id = cursor.getLong(0),
+                        phoneKey = cursor.getString(1),
+                        phoneNumber = cursor.getString(2),
+                        displayName = cursor.getString(3) ?: "",
+                        noteText = cursor.getString(4) ?: "",
+                        remindAtMillis = cursor.getLong(5),
+                        status = status,
+                        createdAtMillis = cursor.getLong(7),
+                        updatedAtMillis = cursor.getLong(8),
+                    )
+                )
+            }
+        }
+        return list
+    }
+}

@@ -102,6 +102,7 @@ class BlockedNumbersRepository(
         label: String = "",
         enabled: Boolean = true,
         createdAtMillis: Long = System.currentTimeMillis(),
+        expiresAtMillis: Long? = null,
     ): AddRuleResult {
         val validation = WildcardPhoneMatcher.validateAndNormalizePattern(rawPattern)
         if (validation is PatternValidationResult.Invalid) {
@@ -123,6 +124,11 @@ class BlockedNumbersRepository(
             put("enabled", if (enabled) 1 else 0)
             put("match_count", 0)
             put("created_at_millis", createdAtMillis)
+            if (expiresAtMillis != null) {
+                put("expires_at_millis", expiresAtMillis)
+            } else {
+                putNull("expires_at_millis")
+            }
         }
         val newId = db.insert(AppDatabaseHelper.TABLE_BLOCK_RULES, null, values)
         if (newId <= 0L) {
@@ -138,6 +144,7 @@ class BlockedNumbersRepository(
             enabled = enabled,
             matchCount = 0,
             createdAtMillis = createdAtMillis,
+            expiresAtMillis = expiresAtMillis,
         )
 
         if (enabled && valid.kind == RuleKind.EXACT) {
@@ -153,6 +160,7 @@ class BlockedNumbersRepository(
         rawPattern: String,
         label: String,
         enabled: Boolean,
+        expiresAtMillis: Long? = null,
     ): AddRuleResult {
         val validation = WildcardPhoneMatcher.validateAndNormalizePattern(rawPattern)
         if (validation is PatternValidationResult.Invalid) {
@@ -172,6 +180,11 @@ class BlockedNumbersRepository(
             put("kind", valid.kind.name)
             put("label", label.trim())
             put("enabled", if (enabled) 1 else 0)
+            if (expiresAtMillis != null) {
+                put("expires_at_millis", expiresAtMillis)
+            } else {
+                putNull("expires_at_millis")
+            }
         }
         db.update(
             AppDatabaseHelper.TABLE_BLOCK_RULES,
@@ -226,11 +239,12 @@ class BlockedNumbersRepository(
         refresh()
     }
 
-    fun isExactNumberBlocked(rawNumber: String): Boolean {
+    fun isExactNumberBlocked(rawNumber: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
         val normalized = PhoneNumberNormalizer.normalizeForExactComparison(rawNumber)
         if (normalized.isEmpty()) return false
         return getRulesSnapshot().any {
             it.enabled && it.kind == RuleKind.EXACT &&
+                (it.expiresAtMillis == null || nowMillis < it.expiresAtMillis) &&
                 (it.normalizedPattern == normalized ||
                     it.normalizedPattern.removePrefix("+") == normalized.removePrefix("+"))
         }
@@ -468,6 +482,7 @@ class BlockedNumbersRepository(
             rules = rules,
             settings = blockingSettings,
             currentMinuteOfDay = currentMinuteOfDay,
+            nowMillis = nowMillis,
         )
         return decision to spamAssessment
     }
@@ -632,6 +647,35 @@ class BlockedNumbersRepository(
         )
     }
 
+    fun restoreRulesFromVault(
+        rules: List<VaultBlockRuleDto>,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): ImportResult {
+        var imported = 0
+        var skipped = 0
+        var invalid = 0
+        for (dto in rules) {
+            if (dto.expiresAtMillis != null && dto.expiresAtMillis <= nowMillis) {
+                skipped++
+                continue
+            }
+            when (
+                addRule(
+                    rawPattern = dto.rawPattern,
+                    label = dto.label,
+                    enabled = dto.enabled,
+                    createdAtMillis = dto.createdAtMillis,
+                    expiresAtMillis = dto.expiresAtMillis,
+                )
+            ) {
+                is AddRuleResult.Success -> imported++
+                is AddRuleResult.Duplicate -> skipped++
+                is AddRuleResult.ValidationError -> invalid++
+            }
+        }
+        return ImportResult(imported = imported, skippedDuplicates = skipped, invalid = invalid)
+    }
+
     private fun applyImportedPayload(payload: ExportedRulesPayload): ImportResult {
         var imported = 0
         var skipped = 0
@@ -683,7 +727,7 @@ class BlockedNumbersRepository(
         val list = mutableListOf<BlockRule>()
         db.rawQuery(
             """
-            SELECT id, raw_pattern, normalized_pattern, kind, label, enabled, match_count, created_at_millis
+            SELECT id, raw_pattern, normalized_pattern, kind, label, enabled, match_count, created_at_millis, expires_at_millis
             FROM ${AppDatabaseHelper.TABLE_BLOCK_RULES}
             ORDER BY created_at_millis DESC, id DESC
             """.trimIndent(),
@@ -702,6 +746,7 @@ class BlockedNumbersRepository(
                         enabled = cursor.getInt(5) != 0,
                         matchCount = cursor.getInt(6),
                         createdAtMillis = cursor.getLong(7),
+                        expiresAtMillis = if (cursor.isNull(8)) null else cursor.getLong(8),
                     )
                 )
             }

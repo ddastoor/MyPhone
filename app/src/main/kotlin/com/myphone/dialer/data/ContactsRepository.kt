@@ -37,6 +37,7 @@ data class PhoneContact(
     val isLocalOnly: Boolean = false,
     val preferredSimId: String? = null,
     val preferredSimLabel: String? = null,
+    val expiresAtMillis: Long? = null,
 ) {
     val primaryNumber: String
         get() = phones.firstOrNull()?.number.orEmpty()
@@ -54,6 +55,7 @@ data class PhoneContact(
 class ContactsRepository(
     private val context: Context,
     private val dbHelper: AppDatabaseHelper,
+    private val nowProvider: () -> Long = { System.currentTimeMillis() },
 ) {
     private val _contacts = MutableStateFlow<List<PhoneContact>>(emptyList())
     val contactsFlow: StateFlow<List<PhoneContact>> = _contacts.asStateFlow()
@@ -92,16 +94,16 @@ class ContactsRepository(
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) ==
             PackageManager.PERMISSION_GRANTED
 
-    fun refresh() {
+    fun refresh(nowMillis: Long = nowProvider()) {
         ensureObserverRegistered()
         val systemContacts = if (hasReadContactsPermission()) querySystemContacts() else emptyList()
-        val localContacts = readLocalContacts()
+        val localContacts = readLocalContacts(nowMillis = nowMillis, includeExpired = false)
         _contacts.value = (systemContacts + localContacts).sortedBy {
             it.displayName.lowercase(Locale.ROOT)
         }
     }
 
-    fun isSavedPhoneNumber(rawNumber: String?): Boolean {
+    fun isSavedPhoneNumber(rawNumber: String?, nowMillis: Long = nowProvider()): Boolean {
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
         if (sanitized.isEmpty()) return false
 
@@ -110,7 +112,7 @@ class ContactsRepository(
             patternStartsWithPlus = false,
         ).toSet()
 
-        if (readLocalContacts().any { contact ->
+        if (readLocalContacts(nowMillis = nowMillis, includeExpired = false).any { contact ->
                 contact.phones.any { phone ->
                     val phoneCandidates = PhoneNumberNormalizer.expandMatchCandidates(
                         raw = phone.number,
@@ -142,7 +144,7 @@ class ContactsRepository(
         }.getOrDefault(false)
     }
 
-    fun lookupDisplayName(rawNumber: String?): String? {
+    fun lookupDisplayName(rawNumber: String?, nowMillis: Long = nowProvider()): String? {
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
         if (sanitized.isEmpty()) return null
         val queryCandidates = PhoneNumberNormalizer.expandMatchCandidates(
@@ -150,7 +152,7 @@ class ContactsRepository(
             patternStartsWithPlus = false,
         ).toSet()
 
-        val cachedMatch = _contacts.value.firstOrNull { contact ->
+        val activeLocalMatch = readLocalContacts(nowMillis = nowMillis, includeExpired = false).firstOrNull { contact ->
             contact.phones.any { phone ->
                 val phoneCandidates = PhoneNumberNormalizer.expandMatchCandidates(
                     raw = phone.number,
@@ -158,6 +160,18 @@ class ContactsRepository(
                 )
                 phoneCandidates.any { it in queryCandidates }
             }
+        }
+        if (activeLocalMatch != null) return activeLocalMatch.displayName
+
+        val cachedMatch = _contacts.value.firstOrNull { contact ->
+            (contact.expiresAtMillis == null || nowMillis < contact.expiresAtMillis) &&
+                contact.phones.any { phone ->
+                    val phoneCandidates = PhoneNumberNormalizer.expandMatchCandidates(
+                        raw = phone.number,
+                        patternStartsWithPlus = false,
+                    )
+                    phoneCandidates.any { it in queryCandidates }
+                }
         }
         if (cachedMatch != null) return cachedMatch.displayName
 
@@ -187,12 +201,15 @@ class ContactsRepository(
         email: String = "",
         notes: String = "",
         existingContact: PhoneContact? = null,
+        expiresAtMillis: Long? = null,
     ): Boolean {
         val cleanName = displayName.trim()
         val cleanPhone = phoneNumber.trim()
         if (cleanName.isEmpty() || cleanPhone.isEmpty()) return false
 
-        if (existingContact != null && !existingContact.isLocalOnly && hasWriteContactsPermission()) {
+        val forceLocalForTtl = expiresAtMillis != null || existingContact?.isLocalOnly == true
+
+        if (!forceLocalForTtl && existingContact != null && !existingContact.isLocalOnly && hasWriteContactsPermission()) {
             val updated = updateSystemContact(existingContact.id, cleanName, cleanPhone, isFavorite)
             if (updated) {
                 refresh()
@@ -200,7 +217,7 @@ class ContactsRepository(
             }
         }
 
-        if (existingContact == null && hasWriteContactsPermission()) {
+        if (!forceLocalForTtl && existingContact == null && hasWriteContactsPermission()) {
             val inserted = insertSystemContact(cleanName, cleanPhone, email.trim(), isFavorite)
             if (inserted) {
                 refresh()
@@ -208,7 +225,7 @@ class ContactsRepository(
             }
         }
 
-        // Local SQLite fallback (used when editing local contacts or when ContactsProvider is unavailable)
+        // Local SQLite persistence (used for temporary TTL contacts, local contacts, or when ContactsProvider is unavailable)
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
             put("display_name", cleanName)
@@ -217,7 +234,12 @@ class ContactsRepository(
             put("is_favorite", if (isFavorite) 1 else 0)
             put("email", email.trim())
             put("notes", notes.trim())
-            put("created_at_millis", System.currentTimeMillis())
+            put("created_at_millis", nowProvider())
+            if (expiresAtMillis != null) {
+                put("expires_at_millis", expiresAtMillis)
+            } else {
+                putNull("expires_at_millis")
+            }
         }
         if (existingContact != null && existingContact.isLocalOnly) {
             val localId = -existingContact.id
@@ -232,6 +254,74 @@ class ContactsRepository(
         }
         refresh()
         return true
+    }
+
+    fun purgeExpiredLocalContacts(nowMillis: Long = nowProvider()): Int {
+        val deleted = dbHelper.writableDatabase.delete(
+            AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
+            "expires_at_millis IS NOT NULL AND expires_at_millis <= ?",
+            arrayOf(nowMillis.toString()),
+        )
+        refresh(nowMillis)
+        return deleted
+    }
+
+    fun getLocalContactsSnapshot(
+        includeExpired: Boolean = false,
+        nowMillis: Long = nowProvider(),
+    ): List<PhoneContact> = readLocalContacts(nowMillis = nowMillis, includeExpired = includeExpired)
+
+    fun restoreLocalContacts(
+        contacts: List<PhoneContact>,
+        nowMillis: Long = nowProvider(),
+    ): Int {
+        if (contacts.isEmpty()) return 0
+        val existing = readLocalContacts(nowMillis = nowMillis, includeExpired = true)
+        val existingKeys = existing.map { c ->
+            c.displayName.trim().lowercase(Locale.ROOT) to
+                PhoneNumberNormalizer.sanitizeIncomingHandle(c.primaryNumber)
+        }.toMutableSet()
+
+        val db = dbHelper.writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            for (c in contacts) {
+                if (c.expiresAtMillis != null && c.expiresAtMillis <= nowMillis) continue
+                val cleanName = c.displayName.trim()
+                val cleanPhone = c.primaryNumber.trim()
+                if (cleanName.isEmpty() || cleanPhone.isEmpty()) continue
+                val key = cleanName.lowercase(Locale.ROOT) to
+                    PhoneNumberNormalizer.sanitizeIncomingHandle(cleanPhone)
+                if (key in existingKeys) continue
+
+                val values = ContentValues().apply {
+                    put("display_name", cleanName)
+                    put("phone_number", cleanPhone)
+                    put("number_type", c.phones.firstOrNull()?.label?.trim().orEmpty().ifEmpty { "Mobile" })
+                    put("is_favorite", if (c.isFavorite) 1 else 0)
+                    put("email", c.email.trim())
+                    put("notes", c.notes.trim())
+                    put("created_at_millis", nowMillis)
+                    if (c.expiresAtMillis != null) {
+                        put("expires_at_millis", c.expiresAtMillis)
+                    } else {
+                        putNull("expires_at_millis")
+                    }
+                }
+                if (db.insert(AppDatabaseHelper.TABLE_LOCAL_CONTACTS, null, values) > 0L) {
+                    existingKeys.add(key)
+                    inserted++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (inserted > 0) {
+            refresh(nowMillis)
+        }
+        return inserted
     }
 
     fun toggleFavorite(contact: PhoneContact) {
@@ -435,12 +525,15 @@ class ContactsRepository(
         }.getOrDefault(false)
     }
 
-    private fun readLocalContacts(): List<PhoneContact> {
+    private fun readLocalContacts(
+        nowMillis: Long = nowProvider(),
+        includeExpired: Boolean = false,
+    ): List<PhoneContact> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<PhoneContact>()
         db.rawQuery(
             """
-            SELECT id, display_name, phone_number, number_type, is_favorite, email, notes
+            SELECT id, display_name, phone_number, number_type, is_favorite, email, notes, expires_at_millis
             FROM ${AppDatabaseHelper.TABLE_LOCAL_CONTACTS}
             ORDER BY display_name COLLATE NOCASE ASC
             """.trimIndent(),
@@ -448,6 +541,10 @@ class ContactsRepository(
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(0)
+                val expiresAt = if (cursor.isNull(7)) null else cursor.getLong(7)
+                if (!includeExpired && expiresAt != null && expiresAt <= nowMillis) {
+                    continue
+                }
                 list.add(
                     PhoneContact(
                         id = -id, // Negative ID space prevents collisions with ContactsContract IDs
@@ -462,6 +559,7 @@ class ContactsRepository(
                         email = cursor.getString(5) ?: "",
                         notes = cursor.getString(6) ?: "",
                         isLocalOnly = true,
+                        expiresAtMillis = expiresAt,
                     )
                 )
             }

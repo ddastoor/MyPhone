@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -118,6 +120,8 @@ fun BlockedNumbersScreen(
     onToggleStrictTelemarketerScreening: (Boolean) -> Unit = {},
     onToggleHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
     onEvaluateTestSpam: ((number: String, isSavedContact: Boolean) -> SpamAssessment)? = null,
+    onAddRuleWithExpiry: ((pattern: String, label: String, expiresAtMillis: Long?) -> AddRuleResult)? = null,
+    onUpdateRuleWithExpiry: ((id: Long, pattern: String, label: String, enabled: Boolean, expiresAtMillis: Long?) -> AddRuleResult)? = null,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var editingRule by remember { mutableStateOf<BlockRule?>(null) }
@@ -535,6 +539,21 @@ fun BlockedNumbersScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
+                                        if (rule.expiresAtMillis != null) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                modifier = Modifier.testTag("block_rule_expiry_badge_${rule.id}"),
+                                            ) {
+                                                Text(
+                                                    text = "Expires ${PhoneDisplayFormatter.formatDateTime(rule.expiresAtMillis)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                     Switch(
                                         checked = rule.enabled,
@@ -870,11 +889,19 @@ fun BlockedNumbersScreen(
                 showAddDialog = false
                 editingRule = null
             },
-            onSave = { pattern, label ->
+            onSave = { pattern, label, expiresAtMillis ->
                 val result = if (editingRule != null) {
-                    onUpdateRule(editingRule!!.id, pattern, label, editingRule!!.enabled)
+                    if (onUpdateRuleWithExpiry != null) {
+                        onUpdateRuleWithExpiry(editingRule!!.id, pattern, label, editingRule!!.enabled, expiresAtMillis)
+                    } else {
+                        onUpdateRule(editingRule!!.id, pattern, label, editingRule!!.enabled)
+                    }
                 } else {
-                    onAddRule(pattern, label)
+                    if (onAddRuleWithExpiry != null) {
+                        onAddRuleWithExpiry(pattern, label, expiresAtMillis)
+                    } else {
+                        onAddRule(pattern, label)
+                    }
                 }
                 when (result) {
                     is AddRuleResult.Success -> {
@@ -980,15 +1007,28 @@ private fun formatMinuteOfDay(minuteOfDay: Int): String {
     return String.format(java.util.Locale.US, "%02d:%02d", h, m)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddOrEditBlockRuleDialog(
     existingRule: BlockRule?,
     initialPattern: String,
     onDismiss: () -> Unit,
-    onSave: (pattern: String, label: String) -> String?,
+    onSave: (pattern: String, label: String, expiresAtMillis: Long?) -> String?,
 ) {
     var pattern by remember { mutableStateOf(existingRule?.rawPattern ?: initialPattern) }
     var label by remember { mutableStateOf(existingRule?.label ?: "") }
+    var selectedTtlHours by remember(existingRule) {
+        mutableStateOf<Int?>(
+            existingRule?.expiresAtMillis?.let { exp ->
+                val remainingHours = ((exp - System.currentTimeMillis()) / 3_600_000L).coerceAtLeast(1L)
+                when {
+                    remainingHours <= 2 -> 1
+                    remainingHours <= 36 -> 24
+                    else -> 168
+                }
+            }
+        )
+    }
     var submitError by remember { mutableStateOf<String?>(null) }
 
     val validation = remember(pattern) {
@@ -1045,6 +1085,31 @@ private fun AddOrEditBlockRuleDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                Text(
+                    text = "Rule duration",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        null to ("Permanent" to "block_rule_ttl_permanent"),
+                        1 to ("1 hour" to "block_rule_ttl_1h"),
+                        24 to ("24 hours" to "block_rule_ttl_24h"),
+                        168 to ("7 days" to "block_rule_ttl_7d"),
+                    ).forEach { (hours, meta) ->
+                        FilterChip(
+                            selected = selectedTtlHours == hours,
+                            onClick = { selectedTtlHours = hours },
+                            label = { Text(meta.first) },
+                            modifier = Modifier.testTag(meta.second),
+                        )
+                    }
+                }
+
                 val errorText = submitError ?: (validation as? PatternValidationResult.Invalid)?.errorMessage
                 if (errorText != null) {
                     Text(
@@ -1080,7 +1145,10 @@ private fun AddOrEditBlockRuleDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val err = onSave(pattern, label)
+                    val expiresAt = selectedTtlHours?.let { hours ->
+                        System.currentTimeMillis() + hours * 3_600_000L
+                    }
+                    val err = onSave(pattern, label, expiresAt)
                     if (err != null) submitError = err
                 },
                 enabled = validation is PatternValidationResult.Valid,

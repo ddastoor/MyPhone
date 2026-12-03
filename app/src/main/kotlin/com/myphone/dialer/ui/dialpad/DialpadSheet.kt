@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -67,7 +71,11 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.domain.search.T9MatchResult
+import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.domain.telecom.DirectChatPlatform
+import com.myphone.dialer.domain.telecom.SmartDialClipParser
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 
@@ -104,7 +112,10 @@ fun DialpadSheet(
     contacts: List<PhoneContact> = emptyList(),
     onAssignSpeedDial: ((Int, String, String) -> Unit)? = null,
     onClearSpeedDial: ((Int) -> Unit)? = null,
+    defaultCountryIso: String = "US",
+    onLaunchDirectChat: ((DirectChatPlatform, String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val view = LocalView.current
     val clipboard = LocalClipboardManager.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
@@ -112,6 +123,9 @@ fun DialpadSheet(
     val keyHeight = if (isCompactHeight) 50.dp else 62.dp
     val callButtonHeight = if (isCompactHeight) 48.dp else 56.dp
     var assigningDigit by remember { mutableStateOf<Int?>(null) }
+    var showDirectChatDialog by remember { mutableStateOf(false) }
+    val clipText = clipboard.getText()?.text.orEmpty()
+    val parsedClip = remember(clipText) { SmartDialClipParser.parse(clipText) }
     val toneGenerator = remember {
         runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 65) }.getOrNull()
     }
@@ -226,6 +240,41 @@ fun DialpadSheet(
                     )
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            } else if (input.isEmpty() && parsedClip != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .heightIn(max = 34.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onPopulateInput(parsedClip.dialableString) }
+                        .testTag("dialpad_smart_paste_chip"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (parsedClip.hasExtension) {
+                                "Paste ${parsedClip.dialableString}"
+                            } else {
+                                "Paste ${PhoneDisplayFormatter.formatNumberForDisplay(parsedClip.dialableString)}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
             }
 
             // Number display row
@@ -251,8 +300,8 @@ fun DialpadSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                val clipText = clipboard.getText()?.text.orEmpty()
-                val pasteable = clipText.filter { it in '0'..'9' || it in "+*#,;" }
+                val pasteable = parsedClip?.dialableString
+                    ?: clipText.filter { it in '0'..'9' || it in "+*#,;" }
                 if (input.isEmpty() && pasteable.isNotEmpty()) {
                     IconButton(onClick = { onPopulateInput(pasteable) }) {
                         Icon(
@@ -395,30 +444,63 @@ fun DialpadSheet(
 
             // Green Google Phone Call button (also supports 2-tap redial when input is empty)
             val canTapCall = input.isNotBlank() || !lastOutgoingNumber.isNullOrBlank()
-            Button(
-                onClick = {
-                    if (input.isNotBlank()) {
-                        onCall(input)
-                    } else if (!lastOutgoingNumber.isNullOrBlank()) {
-                        onPopulateInput(lastOutgoingNumber)
-                    }
-                },
-                enabled = canTapCall,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CallAnswerGreen,
-                    contentColor = Color.White,
-                ),
-                shape = RoundedCornerShape(32.dp),
-                modifier = Modifier
-                    .width(128.dp)
-                    .height(callButtonHeight),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Rounded.Call, contentDescription = "Call")
-                Spacer(Modifier.width(8.dp))
-                Text("Call", style = MaterialTheme.typography.titleMedium)
+                Button(
+                    onClick = {
+                        if (input.isNotBlank()) {
+                            onCall(input)
+                        } else if (!lastOutgoingNumber.isNullOrBlank()) {
+                            onPopulateInput(lastOutgoingNumber)
+                        }
+                    },
+                    enabled = canTapCall,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CallAnswerGreen,
+                        contentColor = Color.White,
+                    ),
+                    shape = RoundedCornerShape(32.dp),
+                    modifier = Modifier
+                        .width(128.dp)
+                        .height(callButtonHeight),
+                ) {
+                    Icon(Icons.Rounded.Call, contentDescription = "Call")
+                    Spacer(Modifier.width(8.dp))
+                    Text("Call", style = MaterialTheme.typography.titleMedium)
+                }
+                if (input.isNotBlank()) {
+                    FilledTonalIconButton(
+                        onClick = { showDirectChatDialog = true },
+                        modifier = Modifier
+                            .size(callButtonHeight)
+                            .testTag("dialpad_direct_chat_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Chat,
+                            contentDescription = "Direct chat",
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(6.dp))
         }
+    }
+
+    if (showDirectChatDialog && input.isNotBlank()) {
+        DirectChatChooserDialog(
+            rawNumber = input,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { showDirectChatDialog = false },
+            onSelectPlatform = { platform, number ->
+                if (onLaunchDirectChat != null) {
+                    onLaunchDirectChat(platform, number)
+                } else {
+                    DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
+                }
+            },
+        )
     }
 
     assigningDigit?.let { digit ->

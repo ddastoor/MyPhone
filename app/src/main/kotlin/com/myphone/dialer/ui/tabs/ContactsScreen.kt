@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Message
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.SimCard
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,12 +72,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.qr.QrCodeGenerator
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.telecom.SimAccountOption
+import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import java.util.Locale
@@ -193,6 +199,21 @@ fun ContactsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (contact.expiresAtMillis != null) {
+                                Spacer(Modifier.height(2.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    modifier = Modifier.testTag("contact_expiry_badge_${contact.id}"),
+                                ) {
+                                    Text(
+                                        text = "Temporary • Expires ${PhoneDisplayFormatter.formatDateTime(contact.expiresAtMillis)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
                         }
                         if (contact.isFavorite) {
                             Icon(
@@ -217,7 +238,7 @@ fun ContactsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ContactDetailSheet(
     contact: PhoneContact,
@@ -241,6 +262,9 @@ fun ContactDetailSheet(
     spamAssessment: SpamAssessment? = null,
     onReportSpam: ((number: String, category: SpamCategory, alsoBlock: Boolean) -> Unit)? = null,
     onMarkNotSpam: ((number: String) -> Unit)? = null,
+    onScheduleReminder: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long) -> Unit)? = null,
+    stayInTouchCadence: StayInTouchCadence = StayInTouchCadence.OFF,
+    onSelectStayInTouchCadence: ((StayInTouchCadence) -> Unit)? = null,
 ) {
     var showQrDialog by remember { mutableStateOf(false) }
     var showSimDialog by remember { mutableStateOf(false) }
@@ -248,6 +272,7 @@ fun ContactDetailSheet(
     var editingIvr by remember { mutableStateOf<IvrShortcut?>(null) }
     var editingCallNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     var showReportSpamDialog by remember { mutableStateOf(false) }
+    var showReminderDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -279,6 +304,21 @@ fun ContactDetailSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (contact.expiresAtMillis != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier.testTag("contact_detail_expiry_badge"),
+                        ) {
+                            Text(
+                                text = "Temporary • Expires ${PhoneDisplayFormatter.formatDateTime(contact.expiresAtMillis)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                     if (spamAssessment?.isSpam == true) {
                         Spacer(Modifier.height(4.dp))
@@ -380,6 +420,41 @@ fun ContactDetailSheet(
                                 text = preferredSimLabel ?: "Ask / System default",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (onSelectStayInTouchCadence != null) {
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_stay_in_touch_row"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Stay in touch",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(
+                            StayInTouchCadence.OFF to "contact_cadence_chip_off",
+                            StayInTouchCadence.EVERY_7_DAYS to "contact_cadence_chip_7",
+                            StayInTouchCadence.EVERY_14_DAYS to "contact_cadence_chip_14",
+                            StayInTouchCadence.EVERY_30_DAYS to "contact_cadence_chip_30",
+                        ).forEach { (cadence, tag) ->
+                            FilterChip(
+                                selected = stayInTouchCadence == cadence,
+                                onClick = { onSelectStayInTouchCadence(cadence) },
+                                label = { Text(cadence.label) },
+                                modifier = Modifier.testTag(tag),
                             )
                         }
                     }
@@ -558,6 +633,30 @@ fun ContactDetailSheet(
                             Text("Report spam")
                         }
                     }
+                    if (onScheduleReminder != null) {
+                        OutlinedButton(
+                            onClick = { showReminderDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("contact_remind_button"),
+                        ) {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Remind")
+                        }
+                    }
+                }
+            } else if (contact.primaryNumber.isNotBlank() && onScheduleReminder != null) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { showReminderDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_remind_button"),
+                ) {
+                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Remind to call back")
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -778,20 +877,48 @@ fun ContactDetailSheet(
             },
         )
     }
+
+    if (showReminderDialog && onScheduleReminder != null && contact.primaryNumber.isNotBlank()) {
+        val latestNote = recentCalls.firstOrNull { !it.note.isNullOrBlank() }?.note.orEmpty()
+        CallbackReminderDialog(
+            phoneNumber = contact.primaryNumber,
+            displayName = contact.displayName,
+            initialNote = latestNote,
+            onDismiss = { showReminderDialog = false },
+            onConfirm = { noteText, remindAtMillis ->
+                onScheduleReminder(contact.primaryNumber, contact.displayName, noteText, remindAtMillis)
+                showReminderDialog = false
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreateEditContactDialog(
     initialNumber: String = "",
     existingContact: PhoneContact? = null,
     onDismiss: () -> Unit,
     onSave: (name: String, phone: String, label: String, isFavorite: Boolean, email: String) -> Unit,
+    onSaveWithExpiry: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, expiresAtMillis: Long?) -> Unit)? = null,
 ) {
     var name by remember { mutableStateOf(existingContact?.displayName ?: "") }
     var phone by remember { mutableStateOf(existingContact?.primaryNumber ?: initialNumber) }
     var label by remember { mutableStateOf(existingContact?.phones?.firstOrNull()?.label ?: "Mobile") }
     var isFavorite by remember { mutableStateOf(existingContact?.isFavorite ?: false) }
     var email by remember { mutableStateOf(existingContact?.email ?: "") }
+    var selectedTtlHours by remember(existingContact) {
+        mutableStateOf<Int?>(
+            existingContact?.expiresAtMillis?.let { exp ->
+                val remainingHours = ((exp - System.currentTimeMillis()) / 3_600_000L).coerceAtLeast(1L)
+                when {
+                    remainingHours <= 36 -> 24
+                    remainingHours <= 96 -> 72
+                    else -> 168
+                }
+            }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -801,7 +928,10 @@ fun CreateEditContactDialog(
             .padding(horizontal = 24.dp),
         title = { Text(if (existingContact == null) "Create contact" else "Edit contact") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -830,6 +960,30 @@ fun CreateEditContactDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Text(
+                    text = "Keep contact",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(
+                        null to ("Permanent" to "contact_ttl_permanent"),
+                        24 to ("24 hours" to "contact_ttl_24h"),
+                        72 to ("3 days" to "contact_ttl_3d"),
+                        168 to ("7 days" to "contact_ttl_7d"),
+                    ).forEach { (hours, meta) ->
+                        FilterChip(
+                            selected = selectedTtlHours == hours,
+                            onClick = { selectedTtlHours = hours },
+                            label = { Text(meta.first) },
+                            modifier = Modifier.testTag(meta.second),
+                        )
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clickable { isFavorite = !isFavorite },
@@ -841,7 +995,16 @@ fun CreateEditContactDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name, phone, label, isFavorite, email) },
+                onClick = {
+                    val expiresAt = selectedTtlHours?.let { hours ->
+                        System.currentTimeMillis() + hours * 3_600_000L
+                    }
+                    if (onSaveWithExpiry != null) {
+                        onSaveWithExpiry(name, phone, label, isFavorite, email, expiresAt)
+                    } else {
+                        onSave(name, phone, label, isFavorite, email)
+                    }
+                },
                 enabled = name.isNotBlank() && phone.isNotBlank(),
             ) {
                 Text("Save")

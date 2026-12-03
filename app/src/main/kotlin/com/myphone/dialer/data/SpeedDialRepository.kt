@@ -62,6 +62,40 @@ class SpeedDialRepository(
         refresh()
     }
 
+    fun restoreSpeedDials(entries: List<SpeedDialEntry>): Int {
+        if (entries.isEmpty()) return 0
+        val db = dbHelper.writableDatabase
+        var restored = 0
+        db.beginTransaction()
+        try {
+            for (entry in entries) {
+                if (entry.digit !in 2..9) continue
+                val cleanNumber = entry.phoneNumber.trim()
+                if (cleanNumber.isEmpty()) continue
+                val values = ContentValues().apply {
+                    put("digit", entry.digit)
+                    put("phone_number", cleanNumber)
+                    put("display_label", entry.displayLabel.trim())
+                    put("updated_at_millis", entry.updatedAtMillis)
+                }
+                val rowId = db.insertWithOnConflict(
+                    AppDatabaseHelper.TABLE_SPEED_DIALS,
+                    null,
+                    values,
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+                if (rowId >= 0L) restored++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (restored > 0) {
+            refresh()
+        }
+        return restored
+    }
+
     private fun readAllFromDb(): Map<Int, SpeedDialEntry> {
         val db = dbHelper.readableDatabase
         val map = LinkedHashMap<Int, SpeedDialEntry>()

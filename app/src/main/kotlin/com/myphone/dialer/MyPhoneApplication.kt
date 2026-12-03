@@ -4,12 +4,15 @@ import android.app.Application
 import com.myphone.dialer.data.BlockedNumbersRepository
 import com.myphone.dialer.data.CallLogRepository
 import com.myphone.dialer.data.CallNotesRepository
+import com.myphone.dialer.data.CallbackRemindersRepository
 import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.IvrShortcutsRepository
 import com.myphone.dialer.data.PreferredSimRepository
 import com.myphone.dialer.data.SettingsRepository
 import com.myphone.dialer.data.SpamReputationRepository
 import com.myphone.dialer.data.SpeedDialRepository
+import com.myphone.dialer.data.StayInTouchRepository
+import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VoicemailRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
 import com.myphone.dialer.telecom.CallNotificationManager
@@ -47,6 +50,20 @@ class AppContainer(application: Application) {
     val voicemailRepository = VoicemailRepository(
         context = application,
         dbHelper = databaseHelper,
+        contactsRepository = contactsRepository,
+    )
+    val callbackRemindersRepository = CallbackRemindersRepository(databaseHelper)
+    val stayInTouchRepository = StayInTouchRepository(databaseHelper)
+    val vaultBackupRepository = VaultBackupRepository(
+        settingsRepository = settingsRepository,
+        blockedNumbersRepository = blockedNumbersRepository,
+        ivrShortcutsRepository = ivrShortcutsRepository,
+        callNotesRepository = callNotesRepository,
+        speedDialRepository = speedDialRepository,
+        preferredSimRepository = preferredSimRepository,
+        spamReputationRepository = spamReputationRepository,
+        stayInTouchRepository = stayInTouchRepository,
+        callbackRemindersRepository = callbackRemindersRepository,
         contactsRepository = contactsRepository,
     )
 }

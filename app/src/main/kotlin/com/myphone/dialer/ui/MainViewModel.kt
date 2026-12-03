@@ -12,6 +12,8 @@ import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedCallLog
 import com.myphone.dialer.data.BlockedNumbersRepository
 import com.myphone.dialer.data.CallNote
+import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.data.CallbackReminderStatus
 import com.myphone.dialer.data.CallerIdAnnouncerMode
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.IvrShortcut
@@ -19,13 +21,20 @@ import com.myphone.dialer.data.NameDisplayFormat
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.PreferredSimRecord
 import com.myphone.dialer.data.SpeedDialEntry
+import com.myphone.dialer.data.StayInTouchCadence
+import com.myphone.dialer.data.StayInTouchRecord
+import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.data.VaultExportSummary
+import com.myphone.dialer.data.VaultImportSummary
 import com.myphone.dialer.data.VoicemailItem
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.BlockRule
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.calllog.CallInsightsCalculator
+import com.myphone.dialer.domain.calllog.CallInsightsReport
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.CallLogGrouper
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
@@ -37,6 +46,8 @@ import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamReputationRecord
 import com.myphone.dialer.telecom.CallManager
+import com.myphone.dialer.telecom.CallNotificationManager
+import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.SimAccountOption
@@ -46,6 +57,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,6 +74,7 @@ enum class SubDestination {
     BLOCKED_NUMBERS,
     SETTINGS,
     CALL_HISTORY,
+    CALL_INSIGHTS,
 }
 
 data class CallNoteSearchResult(
@@ -86,6 +99,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preferredSimsFlow: StateFlow<Map<String, PreferredSimRecord>> = container.preferredSimRepository.preferredSimsFlow
     val spamReputationsFlow: StateFlow<Map<String, SpamReputationRecord>> =
         container.spamReputationRepository.reputationFlow
+    val callbackRemindersFlow: StateFlow<List<CallbackReminder>> =
+        container.callbackRemindersRepository.remindersFlow
+    val activeReminders: StateFlow<List<CallbackReminder>> = callbackRemindersFlow
+        .map { list ->
+            list.filter { it.status == CallbackReminderStatus.PENDING }
+                .sortedBy { it.remindAtMillis }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val stayInTouchFlow: StateFlow<Map<String, StayInTouchRecord>> =
+        container.stayInTouchRepository.cadencesFlow
     val inCallState: StateFlow<InCallUiState> = CallManager.uiState
 
     private val _selectedTab = MutableStateFlow(PhoneTab.RECENTS)
@@ -200,16 +223,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .map { it.first }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val stayInTouchStatuses: StateFlow<Map<Long, StayInTouchStatus>> = combine(
+        contactsFlow,
+        callLogsFlow,
+        stayInTouchFlow,
+        settingsFlow,
+    ) { contacts, logs, _, _ ->
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
+        contacts.associate { contact ->
+            contact.id to container.stayInTouchRepository.computeStatusForContact(
+                contact = contact,
+                callLogs = logs,
+                defaultCountryIso = iso,
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val callInsightsReport: StateFlow<CallInsightsReport> = combine(
+        callLogsFlow,
+        blockedLogsFlow,
+        contactsFlow,
+        settingsFlow,
+    ) { logs, blocked, contacts, _ ->
+        CallInsightsCalculator.compute(
+            callLogs = logs,
+            blockedLogs = blocked,
+            contacts = contacts,
+            defaultCountryIso = container.settingsRepository.resolveDefaultCountryIso(),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallInsightsReport())
+
     fun refreshAll() {
         _isDefaultDialer.value = DefaultDialerHelper.isDefaultDialer(app)
         _isCallScreeningHeld.value = DefaultDialerHelper.isCallScreeningRoleHeld(app)
-        container.contactsRepository.refresh()
+        container.contactsRepository.purgeExpiredLocalContacts()
         container.blockedNumbersRepository.refresh()
         container.ivrShortcutsRepository.refresh()
         container.callNotesRepository.refresh()
         container.speedDialRepository.refresh()
         container.preferredSimRepository.refresh()
         container.spamReputationRepository.refresh()
+        container.callbackRemindersRepository.refresh()
+        container.stayInTouchRepository.refresh()
         container.callLogRepository.refresh()
         container.voicemailRepository.refresh()
     }
@@ -283,6 +338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         email: String = "",
         notes: String = "",
         existing: PhoneContact? = null,
+        expiresAtMillis: Long? = null,
     ): Boolean {
         val ok = container.contactsRepository.saveContact(
             displayName = displayName,
@@ -292,6 +348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             email = email,
             notes = notes,
             existingContact = existing,
+            expiresAtMillis = expiresAtMillis,
         )
         container.callLogRepository.refresh()
         return ok
@@ -324,14 +381,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Blocking & wildcard rule actions
-    fun addBlockRule(rawPattern: String, label: String): AddRuleResult {
-        val result = container.blockedNumbersRepository.addRule(rawPattern, label)
+    fun addBlockRule(
+        rawPattern: String,
+        label: String,
+        expiresAtMillis: Long? = null,
+    ): AddRuleResult {
+        val result = container.blockedNumbersRepository.addRule(
+            rawPattern = rawPattern,
+            label = label,
+            expiresAtMillis = expiresAtMillis,
+        )
         container.callLogRepository.refresh()
         return result
     }
 
-    fun updateBlockRule(ruleId: Long, rawPattern: String, label: String, enabled: Boolean): AddRuleResult {
-        return container.blockedNumbersRepository.updateRule(ruleId, rawPattern, label, enabled)
+    fun updateBlockRule(
+        ruleId: Long,
+        rawPattern: String,
+        label: String,
+        enabled: Boolean,
+        expiresAtMillis: Long? = null,
+    ): AddRuleResult {
+        return container.blockedNumbersRepository.updateRule(
+            ruleId = ruleId,
+            rawPattern = rawPattern,
+            label = label,
+            enabled = enabled,
+            expiresAtMillis = expiresAtMillis,
+        )
     }
 
     fun toggleBlockRule(ruleId: Long, enabled: Boolean) {
@@ -505,6 +582,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
+    }
+
+    fun setVibrateOnCallConnected(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setVibrateOnCallConnected(enabled)
+    }
+
+    fun setAutoSpeakerWhenFlatEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setAutoSpeakerWhenFlatEnabled(enabled)
+    }
+
+    // Callback reminders
+    fun scheduleCallbackReminder(
+        phoneNumber: String,
+        displayName: String,
+        noteText: String,
+        remindAtMillis: Long,
+    ): CallbackReminder? {
+        val created = container.callbackRemindersRepository.scheduleReminder(
+            phoneNumber = phoneNumber,
+            displayName = displayName,
+            noteText = noteText,
+            remindAtMillis = remindAtMillis,
+            defaultCountryIso = resolveDefaultCountryIso(),
+        )
+        if (created != null) {
+            CallbackReminderScheduler.schedule(app, created)
+        }
+        return created
+    }
+
+    fun snoozeCallbackReminder(reminderId: Long, snoozeMinutes: Int = 15) {
+        CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+        val updated = container.callbackRemindersRepository.snoozeReminder(reminderId, snoozeMinutes)
+        if (updated != null) {
+            CallbackReminderScheduler.schedule(app, updated)
+        }
+    }
+
+    fun completeCallbackReminder(reminderId: Long) {
+        CallbackReminderScheduler.cancel(app, reminderId)
+        CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+        container.callbackRemindersRepository.markCompleted(reminderId)
+    }
+
+    fun dismissCallbackReminder(reminderId: Long) {
+        CallbackReminderScheduler.cancel(app, reminderId)
+        CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+        container.callbackRemindersRepository.dismissReminder(reminderId)
+    }
+
+    // Stay-in-touch cadences
+    fun setStayInTouchCadence(contact: PhoneContact, cadence: StayInTouchCadence) {
+        container.stayInTouchRepository.setCadenceForContact(
+            contact = contact,
+            cadence = cadence,
+            defaultCountryIso = resolveDefaultCountryIso(),
+        )
+    }
+
+    // MyPhone Vault SAF export / import
+    suspend fun exportVaultToUri(uri: Uri): Result<VaultExportSummary> = withContext(Dispatchers.IO) {
+        container.vaultBackupRepository.exportVaultToUri(
+            contentResolver = app.contentResolver,
+            uri = uri,
+        )
+    }
+
+    suspend fun importVaultFromUri(uri: Uri): Result<VaultImportSummary> = withContext(Dispatchers.IO) {
+        val result = container.vaultBackupRepository.importVaultFromUri(
+            contentResolver = app.contentResolver,
+            uri = uri,
+        )
+        if (result.isSuccess) {
+            container.contactsRepository.refresh()
+            container.blockedNumbersRepository.refresh()
+            container.ivrShortcutsRepository.refresh()
+            container.callNotesRepository.refresh()
+            container.speedDialRepository.refresh()
+            container.preferredSimRepository.refresh()
+            container.spamReputationRepository.refresh()
+            container.stayInTouchRepository.refresh()
+            container.callbackRemindersRepository.refresh()
+            container.callLogRepository.refresh()
+        }
+        result
     }
 
     // IVR shortcuts

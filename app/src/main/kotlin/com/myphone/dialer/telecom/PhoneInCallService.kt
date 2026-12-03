@@ -28,17 +28,22 @@ class PhoneInCallService : InCallService() {
     private var lastAutoLaunchedKey: String? = null
     private var flipToSilenceDetector: FlipToSilenceDetector? = null
     private var callerIdAnnouncer: CallerIdAnnouncer? = null
+    private var deskAutoSpeakerDetector: DeskAutoSpeakerDetector? = null
+    private val trackedCallStates = mutableMapOf<String, Int>()
 
     override fun onCreate() {
         super.onCreate()
         flipToSilenceDetector = FlipToSilenceDetector(this)
         callerIdAnnouncer = CallerIdAnnouncer(this)
+        deskAutoSpeakerDetector = DeskAutoSpeakerDetector(this)
         CallManager.attachService(this)
     }
 
     override fun onDestroy() {
         lastAutoLaunchedKey = null
+        trackedCallStates.clear()
         stopRingingHelpers()
+        deskAutoSpeakerDetector?.stop()
         releaseProximityWakeLock()
         CallManager.detachService(this)
         super.onDestroy()
@@ -57,11 +62,21 @@ class PhoneInCallService : InCallService() {
             return
         }
 
+        trackedCallStates[System.identityHashCode(call).toString()] = call.state
         CallManager.onCallAdded(call, applicationContext)
     }
 
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)
+        val id = System.identityHashCode(call).toString()
+        val prevState = trackedCallStates.remove(id)
+        val settings = (application as? MyPhoneApplication)?.container?.settingsRepository?.readSnapshotBlocking()
+        if (settings?.vibrateOnCallConnected != false) {
+            val pulse = CallHapticTransitionEvaluator.evaluateTransition(prevState, Call.STATE_DISCONNECTED)
+            if (pulse != CallHapticPulse.NONE) {
+                CallHapticTransitionEvaluator.triggerPulse(this, pulse)
+            }
+        }
         CallManager.onCallRemoved(call, applicationContext)
     }
 
@@ -156,6 +171,27 @@ class PhoneInCallService : InCallService() {
         } else {
             releaseProximityWakeLock()
         }
+        updateDeskAutoSpeaker(state.primaryCall)
+    }
+
+    private fun updateDeskAutoSpeaker(primaryCall: ManagedCallUi?) {
+        val app = application as? MyPhoneApplication
+        val settings = app?.container?.settingsRepository?.readSnapshotBlocking()
+            ?: com.myphone.dialer.data.AppSettings()
+        val state = CallManager.uiState.value
+        val hasHeadsetOrBt = state.audioRoute == AudioRouteOption.BLUETOOTH ||
+            state.audioRoute == AudioRouteOption.WIRED_HEADSET
+        val shouldListen = settings.autoSpeakerWhenFlatEnabled &&
+            primaryCall?.state == Call.STATE_ACTIVE &&
+            !hasHeadsetOrBt
+
+        if (shouldListen) {
+            deskAutoSpeakerDetector?.start { suggestedRoute ->
+                CallManager.setAudioRoute(suggestedRoute)
+            }
+        } else {
+            deskAutoSpeakerDetector?.stop()
+        }
     }
 
     private fun acquireProximityWakeLock() {
@@ -223,13 +259,25 @@ class PhoneInCallService : InCallService() {
                 launchInCallUi()
             }
         }
+        val prevState = trackedCallStates[primaryCall.id]
+        trackedCallStates[primaryCall.id] = primaryCall.state
+        val settings = (application as? MyPhoneApplication)?.container?.settingsRepository?.readSnapshotBlocking()
+        if (settings?.vibrateOnCallConnected != false) {
+            val pulse = CallHapticTransitionEvaluator.evaluateTransition(prevState, primaryCall.state)
+            if (pulse != CallHapticPulse.NONE) {
+                CallHapticTransitionEvaluator.triggerPulse(this, pulse)
+            }
+        }
+
         updateProximityWakeLock()
         handleRingingHelpers(primaryCall)
     }
 
     fun onAllCallsEnded() {
         lastAutoLaunchedKey = null
+        trackedCallStates.clear()
         stopRingingHelpers()
+        deskAutoSpeakerDetector?.stop()
         releaseProximityWakeLock()
         runCatching {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)

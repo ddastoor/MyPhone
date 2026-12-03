@@ -20,6 +20,7 @@ import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.calllog.CallContextSummarizer
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 
@@ -49,10 +50,22 @@ class InCallActivity : ComponentActivity() {
             val callState by CallManager.uiState.collectAsState()
             val allShortcuts by app.container.ivrShortcutsRepository.shortcutsFlow.collectAsState()
             val allNotes by app.container.callNotesRepository.notesFlow.collectAsState()
+            val allCallLogs by app.container.callLogRepository.callLogsFlow.collectAsState()
 
             val primaryCall = callState.primaryCall
             val defaultIso = remember(settings.defaultCountryIsoOverride) {
                 app.container.settingsRepository.resolveDefaultCountryIso()
+            }
+            val resolvedCallContext = remember(primaryCall, allCallLogs, allNotes, defaultIso, callState.callContext) {
+                val p = primaryCall ?: return@remember null
+                CallContextSummarizer.summarize(
+                    rawNumber = p.number,
+                    callLogs = allCallLogs,
+                    notes = allNotes,
+                    defaultCountryIso = defaultIso,
+                    excludeSessionKey = p.id,
+                    excludeCallStartedAtMillis = p.addedAtMillis,
+                ) ?: callState.callContext
             }
             val matchingShortcuts = remember(allShortcuts, primaryCall?.number, defaultIso) {
                 val number = primaryCall?.number
@@ -114,6 +127,7 @@ class InCallActivity : ComponentActivity() {
                         )
                         app.container.callLogRepository.refresh()
                     },
+                    callContext = resolvedCallContext,
                 )
             }
         }
