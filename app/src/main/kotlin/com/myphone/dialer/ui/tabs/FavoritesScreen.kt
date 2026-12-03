@@ -1,6 +1,7 @@
 package com.myphone.dialer.ui.tabs
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -25,8 +27,11 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -49,6 +54,11 @@ import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.theme.SectionOverlineStyle
+import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -72,16 +82,24 @@ fun FavoritesScreen(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Rounded.StarOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(64.dp),
-                )
-                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.StarOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(40.dp),
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
                 Text(
                     text = "Call your favorite contacts with just one tap",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -91,11 +109,14 @@ fun FavoritesScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(16.dp))
-                TextButton(onClick = { showAddFavoriteDialog = true }) {
+                Spacer(Modifier.height(20.dp))
+                FilledTonalButton(
+                    onClick = { showAddFavoriteDialog = true },
+                    shape = RoundedCornerShape(18.dp),
+                ) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Add a favorite")
+                    Text("Add a favorite", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -113,7 +134,7 @@ fun FavoritesScreen(
                 ) {
                     Text(
                         text = "Favorites",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = SectionOverlineStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = { showAddFavoriteDialog = true }) {
@@ -133,7 +154,7 @@ fun FavoritesScreen(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(20.dp))
                                     .combinedClickable(
                                         onClick = {
                                             if (contact.primaryNumber.isNotEmpty()) {
@@ -143,7 +164,8 @@ fun FavoritesScreen(
                                         onLongClick = { onOpenContactDetail(contact) },
                                     ),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                shape = RoundedCornerShape(16.dp),
+                                border = myPhoneCardBorder(),
+                                shape = RoundedCornerShape(20.dp),
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
@@ -157,8 +179,7 @@ fun FavoritesScreen(
                                     Spacer(Modifier.height(8.dp))
                                     Text(
                                         text = contact.displayName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center,
@@ -180,16 +201,23 @@ fun FavoritesScreen(
                                             val label = sitStatus.daysSinceLastCall?.let { "${it}d ago" } ?: "Overdue"
                                             Text(
                                                 text = label,
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = TabularLabelStyle,
                                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             )
                                         }
                                     }
                                     if (onSelectStayInTouchCadence != null) {
-                                        Spacer(Modifier.height(2.dp))
+                                        Spacer(Modifier.height(4.dp))
                                         IconButton(
                                             onClick = { cadenceEditingContact = contact },
+                                            colors = IconButtonDefaults.iconButtonColors(
+                                                containerColor = if (sitStatus != null && sitStatus.cadence != StayInTouchCadence.OFF) {
+                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                },
+                                            ),
                                             modifier = Modifier
                                                 .size(28.dp)
                                                 .testTag("favorite_cadence_button_${contact.id}"),
@@ -221,43 +249,53 @@ fun FavoritesScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Frequents",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = SectionOverlineStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 items(frequentContacts, key = { it.id }) { contact ->
-                    Row(
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = myPhoneCardBorder(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onOpenContactDetail(contact) }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onOpenContactDetail(contact) },
                     ) {
-                        ContactAvatar(
-                            displayName = contact.displayName,
-                            number = contact.primaryNumber,
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = contact.displayName,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ContactAvatar(
+                                displayName = contact.displayName,
+                                number = contact.primaryNumber,
                             )
-                            Text(
-                                text = contact.primaryNumber,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Call,
-                                contentDescription = "Call ${contact.displayName}",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = contact.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
+                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            FilledTonalIconButton(
+                                onClick = { onCallNumber(contact.primaryNumber) },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Call,
+                                    contentDescription = "Call ${contact.displayName}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -269,6 +307,7 @@ fun FavoritesScreen(
         val nonFavorites = contacts.filter { !it.isFavorite }
         AlertDialog(
             onDismissRequest = { showAddFavoriteDialog = false },
+            shape = MaterialTheme.shapes.large,
             title = { Text("Add to favorites") },
             text = {
                 if (nonFavorites.isEmpty()) {
@@ -296,7 +335,7 @@ fun FavoritesScreen(
                                     Text(contact.displayName, style = MaterialTheme.typography.bodyLarge)
                                     Text(
                                         contact.primaryNumber,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -323,6 +362,7 @@ fun FavoritesScreen(
             val currentCadence = stayInTouchStatuses[target.id]?.cadence ?: StayInTouchCadence.OFF
             AlertDialog(
                 onDismissRequest = { cadenceEditingContact = null },
+                shape = MaterialTheme.shapes.large,
                 title = { Text("Stay in touch • ${target.displayName}") },
                 text = {
                     Column(modifier = Modifier.testTag("favorite_cadence_dialog")) {

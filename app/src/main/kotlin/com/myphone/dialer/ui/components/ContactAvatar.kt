@@ -1,6 +1,7 @@
 package com.myphone.dialer.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -38,7 +39,8 @@ fun ContactAvatar(
             modifier = modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.errorContainer),
+                .background(MaterialTheme.colorScheme.errorContainer)
+                .border(1.dp, MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.18f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -60,15 +62,19 @@ fun ContactAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(bg),
+            .background(bg)
+            .border(1.dp, fg.copy(alpha = 0.16f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (initial != null) {
             Text(
                 text = initial.toString(),
                 color = fg,
-                fontWeight = FontWeight.Medium,
-                fontSize = (size.value * 0.42f).sp,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (size.value * 0.41f).sp,
+                    letterSpacing = (-0.2).sp,
+                ),
             )
         } else {
             Icon(

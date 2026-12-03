@@ -5,10 +5,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -42,6 +45,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,6 +94,11 @@ import com.myphone.dialer.ui.tabs.FavoritesScreen
 import com.myphone.dialer.ui.tabs.RecentsScreen
 import com.myphone.dialer.ui.tabs.VoicemailScreen
 import com.myphone.dialer.ui.theme.CallAnswerGreen
+import com.myphone.dialer.ui.theme.SectionOverlineStyle
+import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.TabularNumeralStyle
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -342,7 +351,7 @@ fun MainPhoneScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .clickable {
                                     context.startActivity(
                                         Intent(context, InCallActivity::class.java).apply {
@@ -351,21 +360,34 @@ fun MainPhoneScreen(
                                     )
                                 },
                             color = CallAnswerGreen,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.PhoneInTalk, contentDescription = null, tint = Color.White)
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PhoneInTalk,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                                 Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = "Tap to return to active call • ${
                                         inCallState.primaryCall?.displayName ?: inCallState.primaryCall?.number.orEmpty()
                                     }",
                                     color = Color.White,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
                         }
@@ -377,7 +399,8 @@ fun MainPhoneScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(16.dp),
+                            border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(18.dp),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -390,8 +413,12 @@ fun MainPhoneScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Button(onClick = onRequestDefaultDialer) {
-                                    Text("Set default")
+                                Button(
+                                    onClick = onRequestDefaultDialer,
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                ) {
+                                    Text("Set default", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
@@ -400,21 +427,32 @@ fun MainPhoneScreen(
             },
             bottomBar = {
                 if (!dialpadOpen) {
-                    NavigationBar {
-                        PhoneTab.entries.forEach { tab ->
-                            val selected = selectedTab == tab
-                            val icon = when (tab) {
-                                PhoneTab.FAVORITES -> if (selected) Icons.Rounded.Star else Icons.Rounded.StarOutline
-                                PhoneTab.RECENTS -> Icons.Rounded.History
-                                PhoneTab.CONTACTS -> Icons.Rounded.Contacts
-                                PhoneTab.VOICEMAIL -> Icons.Rounded.Voicemail
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            PhoneTab.entries.forEach { tab ->
+                                val selected = selectedTab == tab
+                                val icon = when (tab) {
+                                    PhoneTab.FAVORITES -> if (selected) Icons.Rounded.Star else Icons.Rounded.StarOutline
+                                    PhoneTab.RECENTS -> Icons.Rounded.History
+                                    PhoneTab.CONTACTS -> Icons.Rounded.Contacts
+                                    PhoneTab.VOICEMAIL -> Icons.Rounded.Voicemail
+                                }
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { viewModel.selectTab(tab) },
+                                    icon = { Icon(icon, contentDescription = tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        )
+                                    },
+                                )
                             }
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(tab) },
-                                icon = { Icon(icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) },
-                            )
                         }
                     }
                 }
@@ -709,9 +747,10 @@ private fun GooglePhoneSearchBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .height(52.dp),
+            .height(54.dp),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = myPhoneCardBorder(),
     ) {
         Row(
             modifier = Modifier
@@ -722,7 +761,7 @@ private fun GooglePhoneSearchBar(
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = "Search",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.width(12.dp))
             Box(
@@ -756,14 +795,15 @@ private fun GooglePhoneSearchBar(
             } else {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = myPhoneCardBorder(),
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpenSettings),
                 ) {
                     Text(
                         text = "v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = TabularLabelStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -824,57 +864,75 @@ private fun SearchResultsOverlay(
     onCallNumber: (String) -> Unit,
     onOpenContact: (PhoneContact) -> Unit,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         if (query.any { it.isDigit() }) {
             item {
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onCallNumber(query) }
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onCallNumber(query) },
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Call,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        text = "Call $query",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            text = "Call $query",
+                            style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         }
         items(matches, key = { it.id }) { contact ->
-            Row(
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = myPhoneCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpenContact(contact) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { onOpenContact(contact) },
             ) {
-                ContactAvatar(
-                    displayName = contact.displayName,
-                    number = contact.primaryNumber,
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(contact.displayName, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ContactAvatar(
+                        displayName = contact.displayName,
+                        number = contact.primaryNumber,
                     )
-                }
-                IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
-                    Icon(
-                        Icons.Rounded.Call,
-                        contentDescription = "Call",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(contact.displayName, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
+                            style = TabularNumeralStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
+                        Icon(
+                            Icons.Rounded.Call,
+                            contentDescription = "Call",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         }
@@ -882,42 +940,49 @@ private fun SearchResultsOverlay(
             item {
                 Text(
                     text = "Call notes",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = SectionOverlineStyle,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                         .testTag("search_call_notes_section"),
                 )
             }
             items(noteMatches, key = { "note_${it.note.id}" }) { result ->
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = myPhoneCardBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { onCallNumber(result.note.phoneNumber) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
                         .testTag("search_call_note_${result.note.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = result.displayName
-                                ?: PhoneDisplayFormatter.formatNumberForDisplay(result.note.phoneNumber),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = result.note.noteText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconButton(onClick = { onCallNumber(result.note.phoneNumber) }) {
-                        Icon(
-                            Icons.Rounded.Call,
-                            contentDescription = "Call",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = result.displayName
+                                    ?: PhoneDisplayFormatter.formatNumberForDisplay(result.note.phoneNumber),
+                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                            )
+                            Text(
+                                text = result.note.noteText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = { onCallNumber(result.note.phoneNumber) }) {
+                            Icon(
+                                Icons.Rounded.Call,
+                                contentDescription = "Call",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }

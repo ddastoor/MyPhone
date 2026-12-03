@@ -14,8 +14,10 @@ val GoogleBlueOnSecondaryContainerLight = Color(0xFF001D35)
 
 val GoogleSurfaceLight = Color(0xFFFFFFFF)
 val GoogleSurfaceVariantLight = Color(0xFFF0F4F9)
+val GoogleSurfaceContainerLowestLight = Color(0xFFFFFFFF)
 val GoogleSurfaceContainerLowLight = Color(0xFFF8FAFD)
 val GoogleSurfaceContainerHighLight = Color(0xFFE9EEF6)
+val GoogleSurfaceContainerHighestLight = Color(0xFFE1E7F0)
 val GoogleOnSurfaceLight = Color(0xFF1F1F1F)
 val GoogleOnSurfaceVariantLight = Color(0xFF444746)
 val GoogleOutlineLight = Color(0xFF747775)
@@ -32,8 +34,10 @@ val GoogleBlueOnSecondaryContainerDark = Color(0xFFC2E7FF)
 
 val GoogleSurfaceDark = Color(0xFF131314)
 val GoogleSurfaceVariantDark = Color(0xFF1E1F20)
+val GoogleSurfaceContainerLowestDark = Color(0xFF0E0E0F)
 val GoogleSurfaceContainerLowDark = Color(0xFF1B1C1D)
 val GoogleSurfaceContainerHighDark = Color(0xFF282A2C)
+val GoogleSurfaceContainerHighestDark = Color(0xFF333538)
 val GoogleOnSurfaceDark = Color(0xFFE3E3E3)
 val GoogleOnSurfaceVariantDark = Color(0xFFC4C7C5)
 val GoogleOutlineDark = Color(0xFF8E918F)
@@ -44,6 +48,11 @@ val CallEndRed = Color(0xFFD93025)
 val MissedCallRed = Color(0xFFB3261E)
 val BlockedAmber = Color(0xFFB06000)
 
+val SpamHighContainer = Color(0xFFFFDAD6)
+val SpamHighOnContainer = Color(0xFF410002)
+val SpamWarningContainer = Color(0xFFFEEFC3)
+val SpamWarningOnContainer = Color(0xFF3E2800)
+
 // Pastel Google Contacts monogram avatar palette
 val AvatarPalette = listOf(
     Color(0xFFD3E3FD) to Color(0xFF041E49),
@@ -53,6 +62,8 @@ val AvatarPalette = listOf(
     Color(0xFFEADDFF) to Color(0xFF21005D),
     Color(0xFFC2E7FF) to Color(0xFF001D35),
     Color(0xFFFFDAD6) to Color(0xFF410002),
+    Color(0xFFD0F2EC) to Color(0xFF002923),
+    Color(0xFFDCE1FF) to Color(0xFF0F1B4C),
 )
 
 // Pure white call screen surface & high-contrast foreground palette

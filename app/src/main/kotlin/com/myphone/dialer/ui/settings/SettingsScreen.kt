@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.BuildConfig
@@ -64,6 +66,9 @@ import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
+import com.myphone.dialer.ui.theme.SectionOverlineStyle
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,7 +179,10 @@ fun SettingsScreen(
                         subtitle = "Manage exact numbers and * / ? patterns",
                         onClick = onOpenBlockedNumbers,
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "See caller and spam ID",
                         subtitle = "Display network verification & contact lookup info",
@@ -182,7 +190,10 @@ fun SettingsScreen(
                         onCheckedChange = onSetCallerIdSpam,
                         switchModifier = Modifier.testTag("settings_caller_spam_id_switch"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Filter suspected spam calls",
                         subtitle = "Auto-reject calls failing network STIR/SHAKEN verification",
@@ -190,14 +201,20 @@ fun SettingsScreen(
                         onCheckedChange = onSetFilterSpam,
                         switchModifier = Modifier.testTag("settings_filter_spam_switch"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Spam protection mode",
                         subtitle = settings.spamProtectionMode.displayName,
                         onClick = { showSpamModeDialog = true },
                         modifier = Modifier.testTag("settings_spam_mode_row"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Strict 140/1600 telemarketer screening",
                         subtitle = "Treat TRAI commercial telemarketer series as high-confidence spam",
@@ -205,7 +222,10 @@ fun SettingsScreen(
                         onCheckedChange = onSetStrictTelemarketerScreening,
                         switchModifier = Modifier.testTag("settings_strict_telemarketer_switch"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Hide blocked & spam calls in All",
                         subtitle = "Keep All recents focused on normal calls (Spam & Blocked tabs stay available)",
@@ -213,7 +233,10 @@ fun SettingsScreen(
                         onCheckedChange = onSetHideBlockedAndSpamInAll,
                         switchModifier = Modifier.testTag("settings_hide_blocked_spam_all_switch"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Repeat-caller breakthrough",
                         subtitle = "Allow 2nd call within 3 min past wildcard/unknown/spam rules",
@@ -221,7 +244,10 @@ fun SettingsScreen(
                         onCheckedChange = onSetRepeatCallerBreakthrough,
                         switchModifier = Modifier.testTag("settings_repeat_caller_switch"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Blocking schedule",
                         subtitle = settings.blockingScheduleMode.displayName,
@@ -229,7 +255,10 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_blocking_schedule_row"),
                     )
                     if (!isDefaultDialer) {
-                        HorizontalDivider()
+                        HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                         SettingsNavRow(
                             title = "Set as default phone app",
                             subtitle = "Required to manage calls and in-call UI",
@@ -237,7 +266,10 @@ fun SettingsScreen(
                         )
                     }
                     if (!isCallScreeningHeld) {
-                        HorizontalDivider()
+                        HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                         SettingsNavRow(
                             title = "Enable Call Screening service",
                             subtitle = "Grant Caller ID & Spam role for background blocking",
@@ -259,7 +291,10 @@ fun SettingsScreen(
                         onClick = { showThemeDialog = true },
                     )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        HorizontalDivider()
+                        HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                         SettingsSwitchRow(
                             title = "Dynamic color (Material You)",
                             subtitle = "Match system wallpaper palette",
@@ -267,7 +302,10 @@ fun SettingsScreen(
                             onCheckedChange = onSetDynamicColor,
                         )
                     }
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Sort contacts by last name",
                         subtitle = if (settings.contactSortOrder == ContactSortOrder.LAST_NAME) {
@@ -293,14 +331,20 @@ fun SettingsScreen(
                         checked = settings.dialpadTonesEnabled,
                         onCheckedChange = onSetDialpadTones,
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Haptic feedback",
                         subtitle = "Vibrate on keypad press and call actions",
                         checked = settings.vibrateOnCallActions,
                         onCheckedChange = onSetVibrateActions,
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Vibrate on call answer & hangup",
                         subtitle = "Pulse vibration when outgoing call connects or active call ends",
@@ -308,7 +352,10 @@ fun SettingsScreen(
                         onCheckedChange = onSetVibrateOnCallConnected,
                         switchModifier = Modifier.testTag("settings_vibrate_connected_switch"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Auto-speakerphone when placed flat",
                         subtitle = "Switch to speaker when phone rests face-up on a desk during active calls",
@@ -316,7 +363,10 @@ fun SettingsScreen(
                         onCheckedChange = onSetAutoSpeakerWhenFlat,
                         switchModifier = Modifier.testTag("settings_auto_speaker_flat_switch"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsSwitchRow(
                         title = "Flip to silence",
                         subtitle = "Place phone face-down to silence incoming ringtone",
@@ -324,7 +374,10 @@ fun SettingsScreen(
                         onCheckedChange = onSetFlipToSilence,
                         switchModifier = Modifier.testTag("settings_flip_to_silence_switch"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Caller ID announcement",
                         subtitle = when (settings.callerIdAnnouncerMode) {
@@ -335,32 +388,47 @@ fun SettingsScreen(
                         onClick = { showAnnouncerDialog = true },
                         modifier = Modifier.testTag("settings_caller_id_announcer_row"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Speed dial (2–9)",
                         subtitle = "${speedDials.size} of 8 slots assigned",
                         onClick = { showSpeedDialManager = true },
                         modifier = Modifier.testTag("settings_speed_dial_row"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Quick responses",
                         subtitle = "${settings.quickResponses.size} SMS templates for declining calls",
                         onClick = { showQuickResponseDialog = true },
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Voicemail number",
                         subtitle = settings.voicemailNumber,
                         onClick = { showVoicemailDialog = true },
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Calling accounts",
                         subtitle = "SIM cards, Wi-Fi calling, and call forwarding",
                         onClick = { DefaultDialerHelper.openCallingAccountsSettings(context) },
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "System sound & vibration settings",
                         subtitle = "Ringtone and Do Not Disturb preferences",
@@ -389,7 +457,10 @@ fun SettingsScreen(
                         onClick = { DefaultDialerHelper.openBatteryOptimizationSettings(context) },
                     )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        HorizontalDivider()
+                        HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                         SettingsNavRow(
                             title = "Full-screen incoming call alerts",
                             subtitle = if (fullScreenAllowed) {
@@ -411,7 +482,10 @@ fun SettingsScreen(
                         onClick = { onOpenCallInsights?.invoke() },
                         modifier = Modifier.testTag("settings_call_insights_row"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Export MyPhone Vault (.json)",
                         subtitle = "Back up settings, block rules, reminders, notes, speed dials, and contacts",
@@ -426,7 +500,10 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.testTag("settings_export_vault_button"),
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
                     SettingsNavRow(
                         title = "Import MyPhone Vault (.json)",
                         subtitle = "Restore preferences, rules, notes, reminders, and local contacts offline",
@@ -458,7 +535,7 @@ fun SettingsScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             "Version v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • Compatible with all Android 10+ phones (Pixel, Samsung, OnePlus, Xiaomi, Oppo, Vivo, Motorola, Sony, Nothing, and future Android versions) • Includes * and ? wildcard call blocking.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -470,6 +547,7 @@ fun SettingsScreen(
     if (showThemeDialog) {
         AlertDialog(
             onDismissRequest = { showThemeDialog = false },
+            shape = MaterialTheme.shapes.large,
             title = { Text("Choose theme") },
             text = {
                 Column {
@@ -512,6 +590,7 @@ fun SettingsScreen(
         var vmNum by remember { mutableStateOf(settings.voicemailNumber) }
         AlertDialog(
             onDismissRequest = { showVoicemailDialog = false },
+            shape = MaterialTheme.shapes.large,
             properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier
                 .fillMaxWidth()
@@ -523,6 +602,7 @@ fun SettingsScreen(
                     onValueChange = { vmNum = it },
                     label = { Text("Speed-dial voicemail number") },
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -542,6 +622,7 @@ fun SettingsScreen(
         var editedText by remember { mutableStateOf(settings.quickResponses.joinToString("\n")) }
         AlertDialog(
             onDismissRequest = { showQuickResponseDialog = false },
+            shape = MaterialTheme.shapes.large,
             properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier
                 .fillMaxWidth()
@@ -571,6 +652,7 @@ fun SettingsScreen(
     if (showScheduleDialog) {
         AlertDialog(
             onDismissRequest = { showScheduleDialog = false },
+            shape = MaterialTheme.shapes.large,
             title = { Text("Blocking schedule") },
             text = {
                 Column(modifier = Modifier.testTag("settings_blocking_schedule_dialog")) {
@@ -620,6 +702,7 @@ fun SettingsScreen(
     if (showAnnouncerDialog) {
         AlertDialog(
             onDismissRequest = { showAnnouncerDialog = false },
+            shape = MaterialTheme.shapes.large,
             title = { Text("Caller ID announcement") },
             text = {
                 Column(modifier = Modifier.testTag("caller_id_announcer_dialog")) {
@@ -666,6 +749,7 @@ fun SettingsScreen(
     if (showSpeedDialManager) {
         AlertDialog(
             onDismissRequest = { showSpeedDialManager = false },
+            shape = MaterialTheme.shapes.large,
             title = { Text("Speed dial (2–9)") },
             text = {
                 Column(
@@ -688,18 +772,20 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = "Key $digit",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
                             )
                             Text(
                                 text = entry?.let {
                                     if (it.displayLabel.isNotBlank()) "${it.displayLabel} (${it.phoneNumber})"
                                     else it.phoneNumber
                                 } ?: "Not assigned",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (digit < 9) HorizontalDivider()
+                        if (digit < 9) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        }
                     }
                 }
             },
@@ -729,6 +815,7 @@ fun SettingsScreen(
     if (showSpamModeDialog) {
         AlertDialog(
             onDismissRequest = { showSpamModeDialog = false },
+            shape = MaterialTheme.shapes.large,
             title = { Text("Spam protection mode") },
             text = {
                 Column(modifier = Modifier.testTag("spam_protection_mode_dialog")) {
@@ -783,13 +870,14 @@ private fun SettingsGroupCard(
     Column {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
+            style = SectionOverlineStyle,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
         )
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = myPhoneCardBorder(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column { content() }
@@ -804,18 +892,30 @@ private fun SettingsNavRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -837,7 +937,11 @@ private fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
             Spacer(Modifier.height(2.dp))
             Text(
                 subtitle,

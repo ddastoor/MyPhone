@@ -42,6 +42,8 @@ import com.myphone.dialer.domain.blocking.PatternValidationResult
 import com.myphone.dialer.domain.blocking.SmartBlockPresetGenerator
 import com.myphone.dialer.domain.blocking.SmartPresetKind
 import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,6 +84,7 @@ fun SmartSeriesBlockerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()
@@ -194,8 +197,9 @@ fun SmartSeriesBlockerDialog(
                     )
                 } else {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = myPhoneCardBorder(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("smart_blocker_impact_preview"),
@@ -211,12 +215,12 @@ fun SmartSeriesBlockerDialog(
                             )
                             Text(
                                 text = "Matches ${impact.matchingCallCount} recent call(s)",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                 modifier = Modifier.testTag("smart_blocker_call_count"),
                             )
                             Text(
                                 text = "Matches ${impact.matchingContactCount} saved contact(s)",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                 modifier = Modifier.testTag("smart_blocker_contact_count"),
                             )
                             if (impact.matchingContactCount > 0) {

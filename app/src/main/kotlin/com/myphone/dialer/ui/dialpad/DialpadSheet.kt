@@ -78,6 +78,12 @@ import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.CallAnswerGreen
+import com.myphone.dialer.ui.theme.DialKeySublabelStyle
+import com.myphone.dialer.ui.theme.TabularDialKeyStyle
+import com.myphone.dialer.ui.theme.TabularDisplayStyle
+import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 
 private data class DialKey(
     val digit: Char,
@@ -171,9 +177,18 @@ fun DialpadSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 8.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (!isCompactHeight) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                )
+            }
             // T9 suggestions list above keypad
             if (t9Matches.isNotEmpty()) {
                 LazyColumn(
@@ -185,7 +200,7 @@ fun DialpadSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable { onCall(match.matchedNumber) }
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -199,13 +214,13 @@ fun DialpadSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = match.contact.displayName,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = PhoneDisplayFormatter.formatNumberForDisplay(match.matchedNumber),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -222,7 +237,7 @@ fun DialpadSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { onCreateContact(input) }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -242,11 +257,12 @@ fun DialpadSheet(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             } else if (input.isEmpty() && parsedClip != null) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
                     modifier = Modifier
                         .heightIn(max = 34.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .clickable { onPopulateInput(parsedClip.dialableString) }
                         .testTag("dialpad_smart_paste_chip"),
                 ) {
@@ -267,7 +283,7 @@ fun DialpadSheet(
                             } else {
                                 "Paste ${PhoneDisplayFormatter.formatNumberForDisplay(parsedClip.dialableString)}"
                             },
-                            style = MaterialTheme.typography.labelMedium,
+                            style = TabularLabelStyle,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -281,7 +297,7 @@ fun DialpadSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = if (isCompactHeight) 4.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onDismiss) {
@@ -292,7 +308,7 @@ fun DialpadSheet(
                 }
                 Text(
                     text = if (input.isEmpty()) "" else PhoneDisplayFormatter.formatNumberForDisplay(input),
-                    style = MaterialTheme.typography.displaySmall.copy(
+                    style = TabularDisplayStyle.copy(
                         fontSize = if (input.length > 13) 26.sp else 34.sp,
                     ),
                     textAlign = TextAlign.Center,
@@ -347,11 +363,12 @@ fun DialpadSheet(
                     row.forEach { key ->
                         val speedDialDigit = if (key.digit in '2'..'9') key.digit - '0' else null
                         val speedDialEntry = speedDialDigit?.let { speedDials[it] }
+                        val keyShape = RoundedCornerShape(if (isCompactHeight) 24.dp else 28.dp)
                         Surface(
                             modifier = Modifier
                                 .size(width = 96.dp, height = keyHeight)
                                 .testTag("dialpad_key_${key.digit}")
-                                .clip(RoundedCornerShape(32.dp))
+                                .clip(keyShape)
                                 .combinedClickable(
                                     onClick = {
                                         playFeedback(key.digit)
@@ -390,7 +407,8 @@ fun DialpadSheet(
                                     },
                                 ),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(32.dp),
+                            border = myPhoneCardBorder(),
+                            shape = keyShape,
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -399,8 +417,9 @@ fun DialpadSheet(
                             ) {
                                 Text(
                                     text = key.digit.toString(),
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.Normal,
+                                    style = TabularDialKeyStyle.copy(
+                                        fontSize = if (isCompactHeight) 24.sp else 27.sp,
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 if (key.digit == '1') {
@@ -417,8 +436,7 @@ fun DialpadSheet(
                                     ) {
                                         Text(
                                             text = key.letters,
-                                            fontSize = 11.sp,
-                                            letterSpacing = 1.2.sp,
+                                            style = DialKeySublabelStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         if (speedDialEntry != null) {
@@ -468,11 +486,12 @@ fun DialpadSheet(
                 ) {
                     Icon(Icons.Rounded.Call, contentDescription = "Call")
                     Spacer(Modifier.width(8.dp))
-                    Text("Call", style = MaterialTheme.typography.titleMedium)
+                    Text("Call", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 if (input.isNotBlank()) {
                     FilledTonalIconButton(
                         onClick = { showDirectChatDialog = true },
+                        shape = CircleShape,
                         modifier = Modifier
                             .size(callButtonHeight)
                             .testTag("dialpad_direct_chat_button"),
@@ -536,6 +555,7 @@ internal fun SpeedDialAssignDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()
@@ -553,6 +573,7 @@ internal fun SpeedDialAssignDialog(
                     onValueChange = { phoneNumber = it },
                     label = { Text("Phone number") },
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("speed_dial_number_input"),
@@ -643,6 +664,7 @@ internal fun SpeedDialContactPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()
@@ -716,7 +738,7 @@ internal fun SpeedDialContactPickerDialog(
                                         } else {
                                             PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber)
                                         },
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -742,6 +764,7 @@ internal fun SpeedDialContactPickerDialog(
         val callablePhones = contact.phones.filter { it.number.isNotBlank() }
         AlertDialog(
             onDismissRequest = { multiNumberContact = null },
+            shape = MaterialTheme.shapes.large,
             properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier
                 .fillMaxWidth()
@@ -756,8 +779,9 @@ internal fun SpeedDialContactPickerDialog(
                 ) {
                     callablePhones.forEachIndexed { index, phone ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = myPhoneCardBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("speed_dial_picker_phone_${contact.id}_$index")
@@ -769,7 +793,7 @@ internal fun SpeedDialContactPickerDialog(
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
                                     text = PhoneDisplayFormatter.formatNumberForDisplay(phone.number),
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                                 )
                                 Text(
                                     text = phone.label,

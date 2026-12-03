@@ -1,6 +1,11 @@
 package com.myphone.dialer.ui.tabs
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
@@ -86,6 +92,14 @@ import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.BlockedAmber
 import com.myphone.dialer.ui.theme.MissedCallRed
+import com.myphone.dialer.ui.theme.SectionOverlineStyle
+import com.myphone.dialer.ui.theme.SpamHighContainer
+import com.myphone.dialer.ui.theme.SpamHighOnContainer
+import com.myphone.dialer.ui.theme.SpamWarningContainer
+import com.myphone.dialer.ui.theme.SpamWarningOnContainer
+import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @Composable
 fun RecentsScreen(
@@ -146,6 +160,7 @@ fun RecentsScreen(
                     selected = activeFilter == filter,
                     onClick = { onSelectFilter(filter) },
                     label = { Text(label) },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag(chipTag),
                 )
             }
@@ -169,22 +184,30 @@ fun RecentsScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(64.dp),
-                    )
-                    Spacer(Modifier.height(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
                     Text(
                         text = when (activeFilter) {
                             RecentsFilter.BLOCKED -> "No blocked calls yet"
                             RecentsFilter.SPAM -> "No spam calls yet"
                             else -> "No recent calls"
                         },
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Your recent incoming, outgoing, missed, and blocked calls appear here.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -360,6 +383,7 @@ fun RecentsScreen(
     detailsGroup?.let { group ->
         AlertDialog(
             onDismissRequest = { detailsGroup = null },
+            shape = MaterialTheme.shapes.large,
             title = {
                 Text(
                     group.primaryEntry.cachedName?.takeIf { it.isNotBlank() }
@@ -370,7 +394,7 @@ fun RecentsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Number: ${group.primaryEntry.number}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                     )
                     group.primaryEntry.blockReasonLabel?.let { reason ->
                         Text(
@@ -389,11 +413,11 @@ fun RecentsScreen(
                                 text = "${entry.type.name.lowercase().replaceFirstChar { it.uppercase() }} • ${
                                     PhoneDisplayFormatter.formatDateTime(entry.timestampMillis)
                                 }",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                             )
                             Text(
                                 text = PhoneDisplayFormatter.formatDuration(entry.durationSeconds),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -526,6 +550,7 @@ internal fun ReportSpamCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()
@@ -538,7 +563,7 @@ internal fun ReportSpamCategoryDialog(
             ) {
                 Text(
                     text = PhoneDisplayFormatter.formatNumberForDisplay(number),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -602,6 +627,7 @@ internal fun CallNoteEditDialog(
     var noteDraft by remember(initialNote) { mutableStateOf(initialNote) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()
@@ -666,15 +692,16 @@ private fun ActiveRemindersSection(
     ) {
         Text(
             text = "Callback reminders (${reminders.size})",
-            style = MaterialTheme.typography.labelLarge,
+            style = SectionOverlineStyle,
             color = MaterialTheme.colorScheme.primary,
         )
         reminders.take(3).forEach { reminder ->
             val who = reminder.displayName.takeIf { it.isNotBlank() }
                 ?: PhoneDisplayFormatter.formatNumberForDisplay(reminder.phoneNumber)
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("recents_reminder_item_${reminder.id}"),
@@ -695,8 +722,8 @@ private fun ActiveRemindersSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = who,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -708,7 +735,7 @@ private fun ActiveRemindersSection(
                         }
                         Text(
                             text = detail,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = TabularLabelStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -748,7 +775,7 @@ private fun ActiveRemindersSection(
 private fun SectionHeader(title: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.labelLarge,
+        style = SectionOverlineStyle,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
     )
@@ -783,15 +810,20 @@ private fun RecentCallRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 12.dp, vertical = 3.dp),
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .clickable(onClick = onToggleExpand),
-            color = if (expanded) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(16.dp),
+            color = if (expanded) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+            border = if (expanded) {
+                myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            } else {
+                myPhoneCardBorder(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f))
+            },
+            shape = RoundedCornerShape(18.dp),
         ) {
             Column {
                 Row(
@@ -809,8 +841,8 @@ private fun RecentCallRow(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "$title$countSuffix",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (isMissed) FontWeight.SemiBold else FontWeight.Normal,
+                            style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                            fontWeight = if (isMissed) FontWeight.SemiBold else FontWeight.Medium,
                             color = when {
                                 isMissed -> MissedCallRed
                                 isBlocked -> MaterialTheme.colorScheme.error
@@ -856,7 +888,7 @@ private fun RecentCallRow(
                             }
                             Text(
                                 text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = TabularLabelStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -867,7 +899,7 @@ private fun RecentCallRow(
                                     entry.spamVerdict == SpamVerdict.USER_REPORTED_SPAM
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (highRisk) Color(0xFFFFDAD6) else Color(0xFFFEEFC3),
+                                    color = if (highRisk) SpamHighContainer else SpamWarningContainer,
                                     modifier = Modifier
                                         .semantics(mergeDescendants = true) {}
                                         .testTag("recent_spam_badge_${entry.id}"),
@@ -879,8 +911,8 @@ private fun RecentCallRow(
                                             entry.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM -> "High-risk spam"
                                             else -> "Suspected spam"
                                         },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (highRisk) Color(0xFF410002) else Color(0xFF3E2800),
+                                        style = TabularLabelStyle,
+                                        color = if (highRisk) SpamHighOnContainer else SpamWarningOnContainer,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                     )
                                 }
@@ -896,7 +928,7 @@ private fun RecentCallRow(
                                 ) {
                                     Text(
                                         text = entry.simLabel,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = TabularLabelStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                     )
@@ -921,12 +953,16 @@ private fun RecentCallRow(
                         Icon(
                             imageVector = Icons.Rounded.Call,
                             contentDescription = "Call $title",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
 
-                AnimatedVisibility(visible = expanded) {
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
                     Column {
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -1004,6 +1040,7 @@ private fun ActionChip(
 ) {
     TextButton(
         onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         modifier = modifier,
     ) {

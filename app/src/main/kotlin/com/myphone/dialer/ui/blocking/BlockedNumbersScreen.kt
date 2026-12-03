@@ -88,6 +88,10 @@ import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.CallAnswerGreen
+import com.myphone.dialer.ui.theme.SectionOverlineStyle
+import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -317,8 +321,9 @@ fun BlockedNumbersScreen(
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = myPhoneCardBorder(),
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -326,7 +331,7 @@ fun BlockedNumbersScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Unknown", style = MaterialTheme.typography.titleMedium)
+                                        Text("Unknown", style = MaterialTheme.typography.titleSmall)
                                         Text(
                                             "Block calls from unidentified or private numbers",
                                             style = MaterialTheme.typography.bodySmall,
@@ -339,7 +344,10 @@ fun BlockedNumbersScreen(
                                     )
                                 }
 
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                )
 
                                 Row(
                                     modifier = Modifier
@@ -352,7 +360,7 @@ fun BlockedNumbersScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             "Allow saved contacts past wildcards",
-                                            style = MaterialTheme.typography.titleMedium,
+                                            style = MaterialTheme.typography.titleSmall,
                                         )
                                         Text(
                                             "Saved contacts bypass * and ? rules (exact number blocks still apply)",
@@ -366,7 +374,10 @@ fun BlockedNumbersScreen(
                                     )
                                 }
 
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                )
 
                                 Row(
                                     modifier = Modifier
@@ -380,7 +391,7 @@ fun BlockedNumbersScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             "Repeat-caller breakthrough",
-                                            style = MaterialTheme.typography.titleMedium,
+                                            style = MaterialTheme.typography.titleSmall,
                                         )
                                         Text(
                                             "Allow 2nd call within 3 min (exact blocks stay blocked)",
@@ -403,11 +414,12 @@ fun BlockedNumbersScreen(
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = myPhoneCardBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("blocked_schedule_card"),
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -424,9 +436,10 @@ fun BlockedNumbersScreen(
                                             modifier = Modifier.testTag("blocked_schedule_custom_edit_button"),
                                         ) {
                                             Text(
-                                                "${formatMinuteOfDay(settings.customScheduleStartMinute)}–${
+                                                text = "${formatMinuteOfDay(settings.customScheduleStartMinute)}–${
                                                     formatMinuteOfDay(settings.customScheduleEndMinute)
-                                                }"
+                                                }",
+                                                style = TabularLabelStyle,
                                             )
                                         }
                                     }
@@ -453,6 +466,7 @@ fun BlockedNumbersScreen(
                                                 }
                                             },
                                             label = { Text(mode.displayName) },
+                                            shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier.testTag(chipTag),
                                         )
                                     }
@@ -464,7 +478,7 @@ fun BlockedNumbersScreen(
                     item {
                         Text(
                             text = "Blocked numbers & patterns",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = SectionOverlineStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -472,8 +486,9 @@ fun BlockedNumbersScreen(
                     if (rules.isEmpty()) {
                         item {
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = myPhoneCardBorder(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
@@ -493,8 +508,9 @@ fun BlockedNumbersScreen(
                     } else {
                         items(rules, key = { it.id }) { rule ->
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = myPhoneCardBorder(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
@@ -507,13 +523,13 @@ fun BlockedNumbersScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 text = rule.rawPattern,
-                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                style = MaterialTheme.typography.titleMedium.withTabularNumerals().copy(
                                                     fontFamily = FontFamily.Monospace,
                                                 ),
                                             )
                                             Spacer(Modifier.width(8.dp))
                                             Surface(
-                                                shape = RoundedCornerShape(6.dp),
+                                                shape = RoundedCornerShape(8.dp),
                                                 color = if (rule.kind == RuleKind.WILDCARD) {
                                                     MaterialTheme.colorScheme.primaryContainer
                                                 } else {
@@ -536,7 +552,7 @@ fun BlockedNumbersScreen(
                                         }
                                         Text(
                                             text = meta,
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = TabularLabelStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         if (rule.expiresAtMillis != null) {
@@ -548,7 +564,7 @@ fun BlockedNumbersScreen(
                                             ) {
                                                 Text(
                                                     text = "Expires ${PhoneDisplayFormatter.formatDateTime(rule.expiresAtMillis)}",
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    style = TabularLabelStyle,
                                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                 )
@@ -584,6 +600,7 @@ fun BlockedNumbersScreen(
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = myPhoneCardBorder(),
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
@@ -709,6 +726,7 @@ fun BlockedNumbersScreen(
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = myPhoneCardBorder(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("blocked_spam_protection_card"),
@@ -838,8 +856,9 @@ fun BlockedNumbersScreen(
                         ) {
                             items(blockedLogs, key = { it.id }) { log ->
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(18.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = myPhoneCardBorder(),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Row(
@@ -855,8 +874,7 @@ fun BlockedNumbersScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = log.rawNumber,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Medium,
+                                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                                             )
                                             val reasonStr = when (log.reason) {
                                                 BlockReason.WILDCARD_PATTERN ->
@@ -867,7 +885,7 @@ fun BlockedNumbersScreen(
                                             }
                                             Text(
                                                 text = "$reasonStr • ${PhoneDisplayFormatter.formatDateTime(log.timestampMillis)}",
-                                                style = MaterialTheme.typography.bodySmall,
+                                                style = TabularLabelStyle,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
@@ -928,6 +946,7 @@ fun BlockedNumbersScreen(
         }
         AlertDialog(
             onDismissRequest = { showCustomScheduleDialog = false },
+            shape = MaterialTheme.shapes.large,
             title = { Text("Custom blocking window") },
             text = {
                 Column(
@@ -947,7 +966,7 @@ fun BlockedNumbersScreen(
                             ) { Text("-1h") }
                             Text(
                                 text = formatMinuteOfDay(startMinute),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                                 modifier = Modifier.testTag("schedule_custom_start_text"),
                             )
                             TextButton(
@@ -969,7 +988,7 @@ fun BlockedNumbersScreen(
                             ) { Text("-1h") }
                             Text(
                                 text = formatMinuteOfDay(endMinute),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                                 modifier = Modifier.testTag("schedule_custom_end_text"),
                             )
                             TextButton(
@@ -1037,6 +1056,7 @@ private fun AddOrEditBlockRuleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()

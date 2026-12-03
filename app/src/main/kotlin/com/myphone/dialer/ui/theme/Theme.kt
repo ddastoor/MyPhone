@@ -25,9 +25,11 @@ private val LightColorScheme = lightColorScheme(
     onSurface = GoogleOnSurfaceLight,
     surfaceVariant = GoogleSurfaceVariantLight,
     onSurfaceVariant = GoogleOnSurfaceVariantLight,
+    surfaceContainerLowest = GoogleSurfaceContainerLowestLight,
     surfaceContainerLow = GoogleSurfaceContainerLowLight,
     surfaceContainer = GoogleSurfaceVariantLight,
     surfaceContainerHigh = GoogleSurfaceContainerHighLight,
+    surfaceContainerHighest = GoogleSurfaceContainerHighestLight,
     outline = GoogleOutlineLight,
     outlineVariant = GoogleOutlineVariantLight,
 )
@@ -46,9 +48,11 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = GoogleOnSurfaceDark,
     surfaceVariant = GoogleSurfaceVariantDark,
     onSurfaceVariant = GoogleOnSurfaceVariantDark,
+    surfaceContainerLowest = GoogleSurfaceContainerLowestDark,
     surfaceContainerLow = GoogleSurfaceContainerLowDark,
     surfaceContainer = GoogleSurfaceVariantDark,
     surfaceContainerHigh = GoogleSurfaceContainerHighDark,
+    surfaceContainerHighest = GoogleSurfaceContainerHighestDark,
     outline = GoogleOutlineDark,
     outlineVariant = GoogleOutlineVariantDark,
 )
@@ -76,7 +80,8 @@ fun MyPhoneTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
+        shapes = MyPhoneShapes,
+        typography = MyPhoneTypography,
         content = content,
     )
 }

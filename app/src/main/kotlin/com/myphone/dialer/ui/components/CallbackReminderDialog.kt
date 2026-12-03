@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Event
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.ui.theme.withTabularNumerals
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -118,6 +120,7 @@ fun CallbackReminderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()
@@ -136,7 +139,7 @@ fun CallbackReminderDialog(
                     } else {
                         PhoneDisplayFormatter.formatNumberForDisplay(phoneNumber)
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
@@ -205,6 +208,7 @@ fun CallbackReminderDialog(
                         )
                         runCatching { context.startActivity(intent) }
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("callback_add_calendar_button"),

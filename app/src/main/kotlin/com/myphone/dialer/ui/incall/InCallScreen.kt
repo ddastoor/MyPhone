@@ -8,6 +8,7 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -104,6 +105,7 @@ import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.CallEndRed
+import com.myphone.dialer.ui.theme.DialKeySublabelStyle
 import com.myphone.dialer.ui.theme.GoogleBlueOnPrimaryContainerLight
 import com.myphone.dialer.ui.theme.GoogleBluePrimaryContainerLight
 import com.myphone.dialer.ui.theme.GoogleSurfaceContainerLowLight
@@ -122,6 +124,14 @@ import com.myphone.dialer.ui.theme.InCallSwipeAnswerTrackTint
 import com.myphone.dialer.ui.theme.InCallSwipeDeclineTrackTint
 import com.myphone.dialer.ui.theme.InCallSwipePuckContainer
 import com.myphone.dialer.ui.theme.InCallSwipeTrackContainer
+import com.myphone.dialer.ui.theme.SpamHighContainer
+import com.myphone.dialer.ui.theme.SpamHighOnContainer
+import com.myphone.dialer.ui.theme.SpamWarningContainer
+import com.myphone.dialer.ui.theme.SpamWarningOnContainer
+import com.myphone.dialer.ui.theme.TabularDialKeyStyle
+import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 
 private data class IvrKey(
     val digit: Char,
@@ -270,6 +280,7 @@ fun InCallScreen(
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = InCallBannerContainer,
+                            border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("incall_held_banner")
@@ -283,12 +294,13 @@ fun InCallScreen(
                                 Text(
                                     text = "On hold: ${sec.displayName ?: sec.number}",
                                     color = InCallOnBackground,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                                 )
                                 Text(
                                     text = "Swap",
                                     color = InCallStatusAccent,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
                         }
@@ -300,8 +312,8 @@ fun InCallScreen(
                     if (primary.isSpam) {
                         val highRisk = primary.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
                             primary.spamVerdict == SpamVerdict.USER_REPORTED_SPAM
-                        val bannerBg = if (highRisk) Color(0xFFFFDAD6) else Color(0xFFFEEFC3)
-                        val bannerFg = if (highRisk) Color(0xFF410002) else Color(0xFF3E2800)
+                        val bannerBg = if (highRisk) SpamHighContainer else SpamWarningContainer
+                        val bannerFg = if (highRisk) SpamHighOnContainer else SpamWarningOnContainer
                         val title = when (primary.spamVerdict) {
                             SpamVerdict.USER_REPORTED_SPAM -> "Reported spam"
                             SpamVerdict.HIGH_CONFIDENCE_SPAM -> "High-risk spam"
@@ -312,6 +324,7 @@ fun InCallScreen(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = bannerBg,
+                            border = myPhoneCardBorder(bannerFg.copy(alpha = 0.18f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 10.dp)
@@ -362,20 +375,21 @@ fun InCallScreen(
                                 else -> ""
                             },
                             color = InCallStatusAccent,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("incall_status_label"),
                         )
                         if (!primary.simLabel.isNullOrBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = InCallBannerContainer,
+                                border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.10f)),
                                 modifier = Modifier.testTag("incall_sim_badge"),
                             ) {
                                 Text(
                                     text = primary.simLabel,
                                     color = InCallOnBackground,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
+                                    style = TabularLabelStyle,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
                             }
@@ -398,7 +412,11 @@ fun InCallScreen(
                     Text(
                         text = primary.displayName ?: PhoneDisplayFormatter.formatNumberForDisplay(primary.number),
                         color = InCallOnBackground,
-                        style = if (showKeypad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                        style = if (showKeypad) {
+                            MaterialTheme.typography.titleLarge.withTabularNumerals()
+                        } else {
+                            MaterialTheme.typography.headlineMedium.withTabularNumerals()
+                        },
                         textAlign = TextAlign.Center,
                         modifier = Modifier.testTag("incall_caller_title"),
                     )
@@ -408,7 +426,7 @@ fun InCallScreen(
                         Text(
                             text = PhoneDisplayFormatter.formatNumberForDisplay(primary.number),
                             color = InCallOnBackgroundSecondary,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                             modifier = Modifier.testTag("incall_caller_subtitle"),
                         )
                     }
@@ -418,6 +436,7 @@ fun InCallScreen(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = if (currentNote.isNotBlank()) InCallButtonActiveContainer else InCallButtonContainer,
+                            border = if (currentNote.isNotBlank()) null else myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
                             modifier = Modifier
                                 .heightIn(min = 28.dp, max = 34.dp)
                                 .clip(RoundedCornerShape(16.dp))
@@ -435,19 +454,20 @@ fun InCallScreen(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = if (currentNote.isNotBlank()) "Note saved" else "Note",
-                                        color = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                }
+                                Text(
+                                    text = if (currentNote.isNotBlank()) "Note saved" else "Note",
+                                    color = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                             }
                         }
+                    }
 
                     if (callContext != null && callContext.hasContent && !showKeypad) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = InCallBannerContainer,
+                            border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = if (isCompactHeight) 6.dp else 10.dp)
@@ -481,7 +501,7 @@ fun InCallScreen(
                                     Text(
                                         text = historyLine,
                                         color = InCallOnBackgroundSecondary,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = TabularLabelStyle,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("incall_context_last_call"),
@@ -504,6 +524,7 @@ fun InCallScreen(
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = GoogleSurfaceContainerLowLight,
+                                    border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.10f)),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable {
@@ -568,7 +589,7 @@ fun InCallScreen(
                                 Text(
                                     text = dtmfSequence.ifEmpty { "IVR Keypad" },
                                     color = if (dtmfSequence.isNotEmpty()) InCallOnBackground else InCallOnBackgroundSecondary,
-                                    fontSize = 22.sp,
+                                    style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
@@ -1048,6 +1069,7 @@ private fun IncomingCallSwipeBar(
             .testTag("incoming_call_swipe_bar")
             .clip(RoundedCornerShape(38.dp))
             .background(trackColor)
+            .border(1.dp, InCallOnBackground.copy(alpha = 0.08f), RoundedCornerShape(38.dp))
             .onSizeChanged { trackWidthPx = it.width.toFloat() }
             .pointerInput(maxTravelPx) {
                 detectHorizontalDragGestures(
@@ -1129,7 +1151,7 @@ private fun IncomingCallSwipeBar(
             modifier = Modifier
                 .offset { IntOffset(animatedOffsetPx.roundToInt(), 0) }
                 .size(puckSize)
-                .shadow(elevation = 3.dp, shape = CircleShape)
+                .shadow(elevation = 4.dp, shape = CircleShape)
                 .clip(CircleShape)
                 .background(puckContainerColor),
             contentAlignment = Alignment.Center,
@@ -1153,6 +1175,7 @@ private fun InCallActionButton(
     testTag: String? = null,
     onClick: () -> Unit,
 ) {
+    val containerShape = RoundedCornerShape(24.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -1165,12 +1188,19 @@ private fun InCallActionButton(
         Box(
             modifier = Modifier
                 .size(62.dp)
-                .clip(CircleShape)
+                .clip(containerShape)
                 .background(
                     when {
                         !enabled -> InCallButtonDisabledContainer
                         active -> InCallButtonActiveContainer
                         else -> InCallButtonContainer
+                    }
+                )
+                .then(
+                    if (enabled && !active) {
+                        Modifier.border(1.dp, InCallOnBackground.copy(alpha = 0.08f), containerShape)
+                    } else {
+                        Modifier
                     }
                 ),
             contentAlignment = Alignment.Center,
@@ -1208,12 +1238,14 @@ private fun InCallDtmfPad(onPress: (Char) -> Unit) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 row.forEach { key ->
+                    val keyShape = RoundedCornerShape(24.dp)
                     Column(
                         modifier = Modifier
                             .size(width = 88.dp, height = 52.dp)
                             .testTag("incall_ivr_key_${key.digit}")
-                            .clip(RoundedCornerShape(26.dp))
+                            .clip(keyShape)
                             .background(InCallKeypadKeyContainer)
+                            .border(1.dp, InCallOnBackground.copy(alpha = 0.08f), keyShape)
                             .clickable { onPress(key.digit) },
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1221,14 +1253,13 @@ private fun InCallDtmfPad(onPress: (Char) -> Unit) {
                         Text(
                             text = key.digit.toString(),
                             color = InCallOnBackground,
-                            fontSize = 22.sp,
+                            style = TabularDialKeyStyle.copy(fontSize = 22.sp, lineHeight = 26.sp),
                         )
                         if (key.letters.isNotEmpty()) {
                             Text(
                                 text = key.letters,
                                 color = InCallOnBackgroundSecondary,
-                                fontSize = 10.sp,
-                                letterSpacing = 1.sp,
+                                style = DialKeySublabelStyle,
                             )
                         }
                     }

@@ -1,7 +1,9 @@
 package com.myphone.dialer.ui.insights
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -19,9 +23,11 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -36,7 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.domain.calllog.CallInsightsReport
+import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.TabularStatHeroStyle
+import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withTabularNumerals
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,8 +82,9 @@ fun CallInsightsScreen(
         ) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                    border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -81,35 +93,55 @@ fun CallInsightsScreen(
                             .padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        InsightSummaryStat("Total calls", report.totalCalls.toString())
                         InsightSummaryStat(
-                            "Talk time",
-                            PhoneDisplayFormatter.formatDuration(report.totalTalkSeconds),
+                            label = "Total calls",
+                            value = report.totalCalls.toString(),
+                            modifier = Modifier.weight(1f),
                         )
-                        InsightSummaryStat("Spam / Blocked", report.totalBlockedOrSpam.toString())
+                        InsightSummaryStat(
+                            label = "Talk time",
+                            value = PhoneDisplayFormatter.formatDuration(report.totalTalkSeconds),
+                            modifier = Modifier.weight(1f),
+                        )
+                        InsightSummaryStat(
+                            label = "Spam / Blocked",
+                            value = report.totalBlockedOrSpam.toString(),
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
 
             item {
+                val maxSimCalls = report.simMetrics.maxOfOrNull { it.totalCalls }?.coerceAtLeast(1) ?: 1
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = myPhoneCardBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("insights_sim_section"),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.SimCard,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SimCard,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 text = "Dual-SIM Call Breakdown",
                                 style = MaterialTheme.typography.titleMedium,
@@ -123,8 +155,10 @@ fun CallInsightsScreen(
                             )
                         } else {
                             report.simMetrics.forEachIndexed { idx, sim ->
-                                if (idx > 0) HorizontalDivider()
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (idx > 0) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -132,19 +166,26 @@ fun CallInsightsScreen(
                                         Text(
                                             text = sim.simLabel,
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Medium,
+                                            fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
                                             text = "${sim.totalCalls} calls • ${
                                                 PhoneDisplayFormatter.formatDuration(sim.totalDurationSeconds)
                                             }",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = TabularLabelStyle,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
+                                    LinearProgressIndicator(
+                                        progress = { sim.totalCalls.toFloat() / maxSimCalls.toFloat() },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp)),
+                                    )
                                     Text(
                                         text = "In: ${sim.incomingCount} • Out: ${sim.outgoingCount} • Missed/Rej: ${sim.missedOrRejectedCount}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = TabularLabelStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -155,24 +196,35 @@ fun CallInsightsScreen(
             }
 
             item {
+                val maxHourCalls = report.spamByHour.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = myPhoneCardBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("insights_spam_section"),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 text = "Spam & Blocked Activity",
                                 style = MaterialTheme.typography.titleMedium,
@@ -205,8 +257,8 @@ fun CallInsightsScreen(
                                         )
                                         Text(
                                             text = "${item.count}×",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
+                                            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                            fontWeight = FontWeight.SemiBold,
                                         )
                                     }
                                 }
@@ -225,15 +277,24 @@ fun CallInsightsScreen(
                                         hourItem.hourOfDay,
                                         hourItem.hourOfDay,
                                     )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(hourLabel, style = MaterialTheme.typography.bodySmall)
-                                        Text(
-                                            text = "${hourItem.count} calls",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(hourLabel, style = TabularLabelStyle)
+                                            Text(
+                                                text = "${hourItem.count} calls",
+                                                style = TabularLabelStyle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { hourItem.count.toFloat() / maxHourCalls.toFloat() },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(2.dp)),
                                         )
                                     }
                                 }
@@ -245,8 +306,9 @@ fun CallInsightsScreen(
 
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = myPhoneCardBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("insights_top_contacts_section"),
@@ -267,19 +329,27 @@ fun CallInsightsScreen(
                             )
                         } else {
                             report.topContacts.forEachIndexed { idx, stat ->
-                                if (idx > 0) HorizontalDivider()
+                                if (idx > 0) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .clickable { onCallNumber(stat.phoneNumber) }
                                         .padding(vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    ContactAvatar(
+                                        displayName = stat.displayName,
+                                        number = stat.phoneNumber,
+                                        size = 38.dp,
+                                    )
+                                    Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = stat.displayName,
-                                            style = MaterialTheme.typography.bodyLarge,
+                                            style = MaterialTheme.typography.titleSmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -287,15 +357,19 @@ fun CallInsightsScreen(
                                             text = "${stat.callCount} calls • ${
                                                 PhoneDisplayFormatter.formatDuration(stat.totalDurationSeconds)
                                             }",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = TabularLabelStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    IconButton(onClick = { onCallNumber(stat.phoneNumber) }) {
+                                    FilledTonalIconButton(
+                                        onClick = { onCallNumber(stat.phoneNumber) },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Call,
                                             contentDescription = "Call ${stat.displayName}",
                                             tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
@@ -312,12 +386,15 @@ fun CallInsightsScreen(
 private fun InsightSummaryStat(
     label: String,
     value: String,
+    modifier: Modifier = Modifier,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
+            style = TabularStatHeroStyle,
             color = MaterialTheme.colorScheme.primary,
         )
         Text(
