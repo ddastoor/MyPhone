@@ -4,11 +4,16 @@ import android.content.Context
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.DisconnectCause
 import android.telecom.InCallService
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import androidx.core.os.BundleCompat
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.spam.SpamAssessment
+import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.domain.spam.SpamVerdict
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,7 +52,13 @@ data class ManagedCallUi(
     val verificationStatus: Int,
     val simLabel: String? = null,
     val addedAtMillis: Long = System.currentTimeMillis(),
-)
+    val spamVerdict: SpamVerdict = SpamVerdict.NONE,
+    val spamCategory: SpamCategory = SpamCategory.NONE,
+    val spamReason: String? = null,
+) {
+    val isSpam: Boolean
+        get() = spamVerdict.isSpam
+}
 
 data class InCallUiState(
     val primaryCall: ManagedCallUi? = null,
@@ -77,10 +88,26 @@ object CallManager {
     private val VALID_DTMF_CHARS = setOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#', 'A', 'B', 'C', 'D')
     private val dtmfChannel = Channel<Char>(Channel.UNLIMITED)
 
+    private data class CallSessionRecord(
+        val id: String,
+        var number: String,
+        var simLabel: String?,
+        var wasIncoming: Boolean,
+        var wasAnswered: Boolean,
+        var answerRequested: Boolean,
+        var wasRejectedLocally: Boolean,
+        var startedAtMillis: Long,
+        var connectTimeMillis: Long,
+        var activeEnteredAtMillis: Long,
+        var disconnectCauseCode: Int?,
+        var spamAssessment: SpamAssessment? = null,
+    )
+
     private var inCallService: InCallService? = null
     private val trackedCalls = linkedMapOf<String, Call>()
     private val callCallbacks = mutableMapOf<String, Call.Callback>()
     private val callAddedTimes = mutableMapOf<String, Long>()
+    private val callSessions = mutableMapOf<String, CallSessionRecord>()
     private var pendingAccountHandles: List<PhoneAccountHandle> = emptyList()
     private var timerJob: Job? = null
 
@@ -115,12 +142,17 @@ object CallManager {
         if (inCallService === service) {
             inCallService = null
         }
+        val appContext = service.applicationContext
+        trackedCalls.values.toList().forEach { call ->
+            finalizeAndRecordCall(call, appContext)
+        }
         trackedCalls.forEach { (id, call) ->
             callCallbacks[id]?.let { cb -> runCatching { call.unregisterCallback(cb) } }
         }
         trackedCalls.clear()
         callCallbacks.clear()
         callAddedTimes.clear()
+        callSessions.clear()
         pendingAccountHandles = emptyList()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             Api34CallEndpointHelper.clear()
@@ -132,17 +164,85 @@ object CallManager {
     fun onCallAdded(call: Call, context: Context) {
         val id = callIdFor(call)
         trackedCalls[id] = call
-        callAddedTimes.putIfAbsent(id, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        callAddedTimes.putIfAbsent(id, now)
+
+        val details = call.details
+        val rawNumber = details?.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: "Unknown"
+        val isIncoming = details?.callDirection == Call.Details.DIRECTION_INCOMING ||
+            call.state == Call.STATE_RINGING ||
+            call.state == Call.STATE_SIMULATED_RINGING
+        val connectTime = details?.connectTimeMillis ?: 0L
+        val isAnswered = call.state == Call.STATE_ACTIVE || call.state == Call.STATE_HOLDING || connectTime > 0L
+        val startedAt = details?.creationTimeMillis?.takeIf { it > 0L } ?: now
+        val simLabel = resolveSimLabel(details?.accountHandle, context)
+        val initialSpam = evaluateSpamForCall(call, context, isIncoming)
+
+        callSessions[id] = CallSessionRecord(
+            id = id,
+            number = rawNumber,
+            simLabel = simLabel,
+            wasIncoming = isIncoming,
+            wasAnswered = isAnswered,
+            answerRequested = false,
+            wasRejectedLocally = false,
+            startedAtMillis = startedAt,
+            connectTimeMillis = connectTime,
+            activeEnteredAtMillis = if (call.state == Call.STATE_ACTIVE) now else 0L,
+            disconnectCauseCode = details?.disconnectCause?.code,
+            spamAssessment = initialSpam,
+        )
 
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
-                refreshState(context)
+                val session = callSessions[id]
+                if (session != null) {
+                    if (state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING) {
+                        session.wasIncoming = true
+                    }
+                    if (state == Call.STATE_ACTIVE || state == Call.STATE_HOLDING) {
+                        session.wasAnswered = true
+                        if (session.activeEnteredAtMillis == 0L) {
+                            session.activeEnteredAtMillis = System.currentTimeMillis()
+                        }
+                    }
+                    val dtConnect = call.details?.connectTimeMillis ?: 0L
+                    if (dtConnect > 0L) {
+                        session.connectTimeMillis = dtConnect
+                    }
+                    if (session.spamAssessment == null && session.wasIncoming) {
+                        session.spamAssessment = evaluateSpamForCall(call, context, true)
+                    }
+                }
                 if (state == Call.STATE_DISCONNECTED) {
+                    finalizeAndRecordCall(call, context)
                     onCallRemoved(call, context)
+                } else {
+                    refreshState(context)
                 }
             }
 
             override fun onDetailsChanged(call: Call, details: Call.Details) {
+                val session = callSessions[id]
+                if (session != null) {
+                    details.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() }?.let { updatedNum ->
+                        if (updatedNum != session.number) {
+                            session.number = updatedNum
+                            session.spamAssessment = null
+                        }
+                    }
+                    resolveSimLabel(details.accountHandle, context)?.let { session.simLabel = it }
+                    if (details.callDirection == Call.Details.DIRECTION_INCOMING) {
+                        session.wasIncoming = true
+                    }
+                    if (details.connectTimeMillis > 0L) {
+                        session.connectTimeMillis = details.connectTimeMillis
+                        session.wasAnswered = true
+                    }
+                    if (session.wasIncoming && session.spamAssessment == null) {
+                        session.spamAssessment = evaluateSpamForCall(call, context, true)
+                    }
+                }
                 refreshState(context)
             }
 
@@ -158,6 +258,7 @@ object CallManager {
     }
 
     fun onCallRemoved(call: Call, context: Context) {
+        finalizeAndRecordCall(call, context)
         val id = callIdFor(call)
         callCallbacks.remove(id)?.let { cb -> runCatching { call.unregisterCallback(cb) } }
         trackedCalls.remove(id)
@@ -218,13 +319,18 @@ object CallManager {
         call?.disconnect()
     }
 
-    fun answerPrimaryCall() {
+    fun answerPrimaryCall(context: Context? = null) {
         val ringing = findRingingCall() ?: findPrimaryCall() ?: return
+        callSessions[callIdFor(ringing)]?.answerRequested = true
         ringing.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+        if (context != null) {
+            refreshState(context)
+        }
     }
 
-    fun rejectPrimaryCall(message: String? = null) {
+    fun rejectPrimaryCall(message: String? = null, context: Context? = null) {
         val call = findRingingCall() ?: return
+        callSessions[callIdFor(call)]?.wasRejectedLocally = true
         if (!message.isNullOrBlank()) {
             call.reject(true, message)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -233,12 +339,15 @@ object CallManager {
             @Suppress("DEPRECATION")
             call.reject(false, null)
         }
+        if (context != null) {
+            refreshState(context)
+        }
     }
 
-    fun disconnectPrimaryCall() {
+    fun disconnectPrimaryCall(context: Context? = null) {
         val call = findPrimaryCall() ?: return
-        if (call.state == Call.STATE_RINGING) {
-            rejectPrimaryCall()
+        if (call.state == Call.STATE_RINGING || call.state == Call.STATE_SIMULATED_RINGING) {
+            rejectPrimaryCall(context = context)
         } else {
             call.disconnect()
         }
@@ -489,15 +598,16 @@ object CallManager {
         }
 
         val id = callIdFor(call)
-        val simLabel = details.accountHandle?.let { handle ->
-            runCatching {
-                context.getSystemService(TelecomManager::class.java)
-                    ?.getPhoneAccount(handle)
-                    ?.label
-                    ?.toString()
-                    ?.takeIf { it.isNotBlank() }
-            }.getOrNull()
-        }
+        val simLabel = resolveSimLabel(details.accountHandle, context)
+        val session = callSessions[id]
+        val isIncoming = session?.wasIncoming == true ||
+            details.callDirection == Call.Details.DIRECTION_INCOMING ||
+            call.state == Call.STATE_RINGING ||
+            call.state == Call.STATE_SIMULATED_RINGING
+        val spamAssessment = session?.spamAssessment
+            ?: evaluateSpamForCall(call, context, isIncoming)?.also {
+                session?.spamAssessment = it
+            }
 
         return ManagedCallUi(
             id = id,
@@ -511,7 +621,101 @@ object CallManager {
             verificationStatus = details.callerNumberVerificationStatus,
             simLabel = simLabel,
             addedAtMillis = callAddedTimes[id] ?: System.currentTimeMillis(),
+            spamVerdict = spamAssessment?.verdict ?: SpamVerdict.NONE,
+            spamCategory = spamAssessment?.category ?: SpamCategory.NONE,
+            spamReason = spamAssessment?.primaryReason,
         )
+    }
+
+    private fun finalizeAndRecordCall(call: Call, context: Context) {
+        val id = callIdFor(call)
+        val session = callSessions.remove(id) ?: return
+
+        val details = call.details
+        details?.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() }?.let { session.number = it }
+        resolveSimLabel(details?.accountHandle, context)?.let { session.simLabel = it }
+        if (details != null) {
+            if (details.connectTimeMillis > 0L) {
+                session.connectTimeMillis = details.connectTimeMillis
+                session.wasAnswered = true
+            }
+            session.disconnectCauseCode = details.disconnectCause?.code
+            if (details.callDirection == Call.Details.DIRECTION_INCOMING) {
+                session.wasIncoming = true
+            }
+        }
+
+        val app = context.applicationContext as? MyPhoneApplication ?: return
+        if (app.container.blockedNumbersRepository.wasRecentlyBlocked(session.number)) {
+            app.container.callLogRepository.schedulePostDisconnectRefresh()
+            return
+        }
+
+        val connected = session.wasAnswered ||
+            session.connectTimeMillis > 0L ||
+            session.activeEnteredAtMillis > 0L
+
+        val directionType = when {
+            !session.wasIncoming -> CallDirectionType.OUTGOING
+            connected -> CallDirectionType.INCOMING
+            session.wasRejectedLocally || session.disconnectCauseCode == DisconnectCause.REJECTED ->
+                CallDirectionType.REJECTED
+            else -> CallDirectionType.MISSED
+        }
+
+        val effectiveConnectMillis = when {
+            session.connectTimeMillis > 0L -> session.connectTimeMillis
+            session.activeEnteredAtMillis > 0L -> session.activeEnteredAtMillis
+            else -> 0L
+        }
+        val durationSeconds = if (
+            (directionType == CallDirectionType.INCOMING || directionType == CallDirectionType.OUTGOING) &&
+            effectiveConnectMillis > 0L
+        ) {
+            ((System.currentTimeMillis() - effectiveConnectMillis) / 1000L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+
+        runCatching {
+            app.container.callLogRepository.recordCompletedCall(
+                number = session.number,
+                type = directionType,
+                durationSeconds = durationSeconds,
+                timestampMillis = session.startedAtMillis,
+                simLabel = session.simLabel,
+            )
+            app.container.callLogRepository.schedulePostDisconnectRefresh()
+        }
+    }
+
+    private fun evaluateSpamForCall(
+        call: Call,
+        context: Context,
+        isIncoming: Boolean,
+    ): SpamAssessment? {
+        if (!isIncoming) return null
+        val details = call.details ?: return null
+        val app = context.applicationContext as? MyPhoneApplication ?: return null
+        val rawNumber = details.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: return null
+        val isSavedContact = app.container.contactsRepository.isSavedPhoneNumber(rawNumber)
+        return app.container.blockedNumbersRepository.evaluateIncomingWithSpam(
+            rawNumber = rawNumber,
+            isSavedContact = isSavedContact,
+            presentation = details.handlePresentation,
+            verificationStatus = details.callerNumberVerificationStatus,
+        ).second
+    }
+
+    private fun resolveSimLabel(handle: PhoneAccountHandle?, context: Context): String? {
+        if (handle == null) return null
+        return runCatching {
+            context.getSystemService(TelecomManager::class.java)
+                ?.getPhoneAccount(handle)
+                ?.label
+                ?.toString()
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     private fun findRingingCall(): Call? =

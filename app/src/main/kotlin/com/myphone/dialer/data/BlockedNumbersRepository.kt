@@ -17,6 +17,10 @@ import com.myphone.dialer.domain.blocking.PatternValidationResult
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.blocking.RuleKind
 import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
+import com.myphone.dialer.domain.spam.RecentCallSignal
+import com.myphone.dialer.domain.spam.SpamAssessment
+import com.myphone.dialer.domain.spam.SpamProtectionEngine
+import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +70,7 @@ class BlockedNumbersRepository(
     private val context: Context,
     private val dbHelper: AppDatabaseHelper,
     private val settingsRepository: SettingsRepository,
+    private val spamReputationRepository: SpamReputationRepository? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -381,10 +386,29 @@ class BlockedNumbersRepository(
         defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
         currentMinuteOfDay: Int? = null,
         nowMillis: Long = System.currentTimeMillis(),
-    ): BlockDecision {
-        val settings = settingsRepository.readSnapshotBlocking().toBlockingSettings()
+    ): BlockDecision = evaluateIncomingWithSpam(
+        rawNumber = rawNumber,
+        isSavedContact = isSavedContact,
+        presentation = presentation,
+        verificationStatus = verificationStatus,
+        defaultCountryIso = defaultCountryIso,
+        currentMinuteOfDay = currentMinuteOfDay,
+        nowMillis = nowMillis,
+    ).first
+
+    fun evaluateIncomingWithSpam(
+        rawNumber: String?,
+        isSavedContact: Boolean = false,
+        presentation: Int = TelecomManager.PRESENTATION_ALLOWED,
+        verificationStatus: Int = Connection.VERIFICATION_STATUS_NOT_VERIFIED,
+        defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
+        currentMinuteOfDay: Int? = null,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Pair<BlockDecision, SpamAssessment> {
+        val appSettings = settingsRepository.readSnapshotBlocking()
+        val blockingSettings = appSettings.toBlockingSettings()
         val rules = getRulesSnapshot()
-        val isRepeatRecent = if (settings.allowRepeatCallerBreakthrough) {
+        val isRepeatRecent = if (blockingSettings.allowRepeatCallerBreakthrough) {
             isRecentRepeatCaller(
                 rawNumber = rawNumber,
                 nowMillis = nowMillis,
@@ -393,7 +417,43 @@ class BlockedNumbersRepository(
         } else {
             false
         }
-        return CallBlockingEvaluator.evaluate(
+
+        val reputationRecord = spamReputationRepository?.getRecordForNumber(rawNumber, defaultCountryIso)
+        val spamAssessment = if (appSettings.showCallerAndSpamId || reputationRecord != null) {
+            val recentSignals = collectRecentCallSignals(nowMillis)
+            if (appSettings.showCallerAndSpamId) {
+                SpamProtectionEngine.assess(
+                    rawNumber = rawNumber,
+                    isSavedContact = isSavedContact,
+                    presentation = presentation,
+                    verificationStatus = verificationStatus,
+                    defaultCountryIso = defaultCountryIso,
+                    reputationRecord = reputationRecord,
+                    recentCalls = recentSignals,
+                    strictTelemarketerScreening = appSettings.strictTelemarketerScreening,
+                    nowMillis = nowMillis,
+                )
+            } else if (reputationRecord?.verdict == SpamVerdict.USER_REPORTED_SPAM ||
+                reputationRecord?.verdict == SpamVerdict.VERIFIED_SAFE
+            ) {
+                SpamProtectionEngine.assess(
+                    rawNumber = rawNumber,
+                    isSavedContact = isSavedContact,
+                    presentation = presentation,
+                    verificationStatus = verificationStatus,
+                    defaultCountryIso = defaultCountryIso,
+                    reputationRecord = reputationRecord,
+                    strictTelemarketerScreening = appSettings.strictTelemarketerScreening,
+                    nowMillis = nowMillis,
+                )
+            } else {
+                SpamAssessment()
+            }
+        } else {
+            SpamAssessment()
+        }
+
+        val decision = CallBlockingEvaluator.evaluate(
             context = IncomingCallContext(
                 rawHandle = rawNumber,
                 isIncoming = true,
@@ -403,11 +463,58 @@ class BlockedNumbersRepository(
                 isEmergency = PhoneNumberNormalizer.isEmergencyNumber(rawNumber),
                 defaultCountryIso = defaultCountryIso,
                 isRepeatCallerRecent = isRepeatRecent,
+                spamAssessment = spamAssessment,
             ),
             rules = rules,
-            settings = settings,
+            settings = blockingSettings,
             currentMinuteOfDay = currentMinuteOfDay,
         )
+        return decision to spamAssessment
+    }
+
+    private fun collectRecentCallSignals(nowMillis: Long): List<RecentCallSignal> {
+        val cutoff = nowMillis - 24L * 60L * 60L * 1000L
+        val signals = mutableListOf<RecentCallSignal>()
+        runCatching {
+            val db = dbHelper.readableDatabase
+            db.rawQuery(
+                """
+                SELECT number, timestamp_millis, duration_seconds, call_type
+                FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS}
+                WHERE timestamp_millis >= ? AND timestamp_millis <= ?
+                ORDER BY timestamp_millis DESC
+                LIMIT 200
+                """.trimIndent(),
+                arrayOf(cutoff.toString(), nowMillis.toString()),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val callType = cursor.getString(3)
+                    signals.add(
+                        RecentCallSignal(
+                            number = cursor.getString(0),
+                            timestampMillis = cursor.getLong(1),
+                            durationSeconds = cursor.getLong(2),
+                            isMissedOrRejectedOrBlocked = callType in setOf("MISSED", "REJECTED", "BLOCKED"),
+                        )
+                    )
+                }
+            }
+        }
+        runCatching {
+            for (blocked in getBlockedLogsSnapshot()) {
+                if (blocked.timestampMillis in cutoff..nowMillis) {
+                    signals.add(
+                        RecentCallSignal(
+                            number = blocked.rawNumber,
+                            timestampMillis = blocked.timestampMillis,
+                            durationSeconds = 0L,
+                            isMissedOrRejectedOrBlocked = true,
+                        )
+                    )
+                }
+            }
+        }
+        return signals
     }
 
     private fun encodeExportPayload(rules: List<BlockRule>): String {

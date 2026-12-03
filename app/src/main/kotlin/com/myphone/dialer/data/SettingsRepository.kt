@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.blocking.BlockingSettings
+import com.myphone.dialer.domain.spam.SpamProtectionMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +70,9 @@ data class AppSettings(
     val customScheduleEndMinute: Int = 7 * 60,
     val flipToSilenceEnabled: Boolean = true,
     val callerIdAnnouncerMode: CallerIdAnnouncerMode = CallerIdAnnouncerMode.NEVER,
+    val spamProtectionMode: SpamProtectionMode = SpamProtectionMode.WARN_ONLY,
+    val strictTelemarketerScreening: Boolean = false,
+    val hideBlockedAndSpamInAllRecents: Boolean = false,
 ) {
     fun toBlockingSettings(): BlockingSettings = BlockingSettings(
         blockUnknownPrivate = blockUnknownPrivate,
@@ -78,6 +82,8 @@ data class AppSettings(
         blockingScheduleMode = blockingScheduleMode,
         customScheduleStartMinute = customScheduleStartMinute,
         customScheduleEndMinute = customScheduleEndMinute,
+        spamProtectionMode = spamProtectionMode,
+        strictTelemarketerScreening = strictTelemarketerScreening,
     )
 
     companion object {
@@ -215,6 +221,18 @@ class SettingsRepository(
         updatePreference { it[KEY_CALLER_ID_ANNOUNCER_MODE] = mode.name }
     }
 
+    suspend fun setSpamProtectionMode(mode: SpamProtectionMode) {
+        updatePreference { it[KEY_SPAM_PROTECTION_MODE] = mode.name }
+    }
+
+    suspend fun setStrictTelemarketerScreening(enabled: Boolean) {
+        updatePreference { it[KEY_STRICT_TELEMARKETER_SCREENING] = enabled }
+    }
+
+    suspend fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) {
+        updatePreference { it[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = enabled }
+    }
+
     private suspend fun updatePreference(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         val updated = dataStore.edit(block)
         _settings.value = mapPreferences(updated)
@@ -245,6 +263,10 @@ class SettingsRepository(
             CallerIdAnnouncerMode.entries.firstOrNull { it.name == name }
         } ?: CallerIdAnnouncerMode.NEVER
 
+        val spamMode = prefs[KEY_SPAM_PROTECTION_MODE]?.let { name ->
+            SpamProtectionMode.entries.firstOrNull { it.name == name }
+        } ?: SpamProtectionMode.WARN_ONLY
+
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
             allowContactsBypassPatterns = prefs[KEY_ALLOW_CONTACTS_BYPASS] ?: true,
@@ -265,6 +287,9 @@ class SettingsRepository(
             customScheduleEndMinute = prefs[KEY_CUSTOM_SCHEDULE_END] ?: (7 * 60),
             flipToSilenceEnabled = prefs[KEY_FLIP_TO_SILENCE] ?: true,
             callerIdAnnouncerMode = announcerMode,
+            spamProtectionMode = spamMode,
+            strictTelemarketerScreening = prefs[KEY_STRICT_TELEMARKETER_SCREENING] ?: false,
+            hideBlockedAndSpamInAllRecents = prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] ?: false,
         )
     }
 
@@ -288,5 +313,8 @@ class SettingsRepository(
         private val KEY_CUSTOM_SCHEDULE_END = intPreferencesKey("custom_schedule_end_minute")
         private val KEY_FLIP_TO_SILENCE = booleanPreferencesKey("flip_to_silence_enabled")
         private val KEY_CALLER_ID_ANNOUNCER_MODE = stringPreferencesKey("caller_id_announcer_mode")
+        private val KEY_SPAM_PROTECTION_MODE = stringPreferencesKey("spam_protection_mode")
+        private val KEY_STRICT_TELEMARKETER_SCREENING = booleanPreferencesKey("strict_telemarketer_screening")
+        private val KEY_HIDE_BLOCKED_SPAM_IN_ALL = booleanPreferencesKey("hide_blocked_and_spam_in_all_recents")
     }
 }

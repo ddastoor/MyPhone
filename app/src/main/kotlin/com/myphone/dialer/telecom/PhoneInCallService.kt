@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.domain.blocking.BlockDecision
+import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.ui.incall.InCallActivity
 
 /**
@@ -110,6 +111,15 @@ class PhoneInCallService : InCallService() {
         val settings = app?.container?.settingsRepository?.readSnapshotBlocking()
             ?: com.myphone.dialer.data.AppSettings()
 
+        if (primaryCall.isSpam && settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                getSystemService(TelecomManager::class.java)?.silenceRinger()
+            }
+            stopRingingHelpers()
+            return
+        }
+
         if (settings.flipToSilenceEnabled) {
             flipToSilenceDetector?.start {
                 runCatching {
@@ -199,11 +209,14 @@ class PhoneInCallService : InCallService() {
         }
 
         val shouldAutoLaunch = primaryCall.state == Call.STATE_RINGING ||
+            primaryCall.state == Call.STATE_SIMULATED_RINGING ||
             primaryCall.state == Call.STATE_SELECT_PHONE_ACCOUNT ||
             primaryCall.state == Call.STATE_DIALING ||
             primaryCall.state == Call.STATE_CONNECTING
         if (shouldAutoLaunch) {
-            val phase = if (primaryCall.state == Call.STATE_RINGING) "ringing" else "dialing"
+            val phase = if (primaryCall.state == Call.STATE_RINGING ||
+                primaryCall.state == Call.STATE_SIMULATED_RINGING
+            ) "ringing" else "dialing"
             val key = "${primaryCall.id}:$phase"
             if (key != lastAutoLaunchedKey) {
                 lastAutoLaunchedKey = key

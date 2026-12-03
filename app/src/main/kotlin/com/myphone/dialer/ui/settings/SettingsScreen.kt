@@ -52,6 +52,7 @@ import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
+import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
 
@@ -83,6 +84,9 @@ fun SettingsScreen(
     contacts: List<PhoneContact> = emptyList(),
     onAssignSpeedDial: ((Int, String, String) -> Unit)? = null,
     onClearSpeedDial: ((Int) -> Unit)? = null,
+    onSetSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
+    onSetStrictTelemarketerScreening: (Boolean) -> Unit = {},
+    onSetHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -90,6 +94,7 @@ fun SettingsScreen(
     var showQuickResponseDialog by remember { mutableStateOf(false) }
     var showScheduleDialog by remember { mutableStateOf(false) }
     var showAnnouncerDialog by remember { mutableStateOf(false) }
+    var showSpamModeDialog by remember { mutableStateOf(false) }
     var showSpeedDialManager by remember { mutableStateOf(false) }
     var editingSpeedDialDigit by remember { mutableStateOf<Int?>(null) }
 
@@ -125,6 +130,7 @@ fun SettingsScreen(
                         subtitle = "Display network verification & contact lookup info",
                         checked = settings.showCallerAndSpamId,
                         onCheckedChange = onSetCallerIdSpam,
+                        switchModifier = Modifier.testTag("settings_caller_spam_id_switch"),
                     )
                     HorizontalDivider()
                     SettingsSwitchRow(
@@ -132,6 +138,30 @@ fun SettingsScreen(
                         subtitle = "Auto-reject calls failing network STIR/SHAKEN verification",
                         checked = settings.filterSuspectedSpam,
                         onCheckedChange = onSetFilterSpam,
+                        switchModifier = Modifier.testTag("settings_filter_spam_switch"),
+                    )
+                    HorizontalDivider()
+                    SettingsNavRow(
+                        title = "Spam protection mode",
+                        subtitle = settings.spamProtectionMode.displayName,
+                        onClick = { showSpamModeDialog = true },
+                        modifier = Modifier.testTag("settings_spam_mode_row"),
+                    )
+                    HorizontalDivider()
+                    SettingsSwitchRow(
+                        title = "Strict 140/1600 telemarketer screening",
+                        subtitle = "Treat TRAI commercial telemarketer series as high-confidence spam",
+                        checked = settings.strictTelemarketerScreening,
+                        onCheckedChange = onSetStrictTelemarketerScreening,
+                        switchModifier = Modifier.testTag("settings_strict_telemarketer_switch"),
+                    )
+                    HorizontalDivider()
+                    SettingsSwitchRow(
+                        title = "Hide blocked & spam calls in All",
+                        subtitle = "Keep All recents focused on normal calls (Spam & Blocked tabs stay available)",
+                        checked = settings.hideBlockedAndSpamInAllRecents,
+                        onCheckedChange = onSetHideBlockedAndSpamInAll,
+                        switchModifier = Modifier.testTag("settings_hide_blocked_spam_all_switch"),
                     )
                     HorizontalDivider()
                     SettingsSwitchRow(
@@ -578,6 +608,54 @@ fun SettingsScreen(
             onClear = {
                 onClearSpeedDial?.invoke(digit)
                 editingSpeedDialDigit = null
+            },
+        )
+    }
+
+    if (showSpamModeDialog) {
+        AlertDialog(
+            onDismissRequest = { showSpamModeDialog = false },
+            title = { Text("Spam protection mode") },
+            text = {
+                Column(modifier = Modifier.testTag("spam_protection_mode_dialog")) {
+                    SpamProtectionMode.entries.forEach { mode ->
+                        val optionTag = when (mode) {
+                            SpamProtectionMode.WARN_ONLY -> "spam_mode_option_warn_only"
+                            SpamProtectionMode.SILENCE_SPAM_RINGER -> "spam_mode_option_silence_spam_ringer"
+                            SpamProtectionMode.AUTO_REJECT_SPAM -> "spam_mode_option_auto_reject_spam"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(optionTag)
+                                .clickable {
+                                    onSetSpamProtectionMode(mode)
+                                    showSpamModeDialog = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.spamProtectionMode == mode,
+                                onClick = {
+                                    onSetSpamProtectionMode(mode)
+                                    showSpamModeDialog = false
+                                },
+                            )
+                            Column {
+                                Text(mode.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSpamModeDialog = false }) { Text("Close") }
             },
         )
     }

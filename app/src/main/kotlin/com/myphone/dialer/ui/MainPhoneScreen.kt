@@ -118,6 +118,7 @@ fun MainPhoneScreen(
     val ivrShortcuts by viewModel.ivrShortcutsFlow.collectAsState()
     val speedDials by viewModel.speedDialsFlow.collectAsState()
     val preferredSims by viewModel.preferredSimsFlow.collectAsState()
+    val spamReputations by viewModel.spamReputationsFlow.collectAsState()
     val isDefaultDialer by viewModel.isDefaultDialer.collectAsState()
     val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsState()
     val prefillRulePattern by viewModel.prefillRulePattern.collectAsState()
@@ -173,6 +174,12 @@ fun MainPhoneScreen(
                 onToggleRepeatCallerBreakthrough = viewModel::setAllowRepeatCallerBreakthrough,
                 onSelectBlockingScheduleMode = viewModel::setBlockingScheduleMode,
                 onSetCustomScheduleWindow = viewModel::setCustomScheduleWindow,
+                onSelectSpamProtectionMode = viewModel::setSpamProtectionMode,
+                onToggleStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
+                onToggleHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                onEvaluateTestSpam = { num, isContact ->
+                    viewModel.evaluateTestNumberDetailed(num, isContact).second
+                },
             )
             return
         }
@@ -204,6 +211,9 @@ fun MainPhoneScreen(
                 contacts = contacts,
                 onAssignSpeedDial = viewModel::assignSpeedDial,
                 onClearSpeedDial = viewModel::clearSpeedDial,
+                onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
+                onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
+                onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
             )
             return
         }
@@ -250,6 +260,8 @@ fun MainPhoneScreen(
                     onAddBlockRule = viewModel::addBlockRule,
                     onSaveCallNote = viewModel::saveCallLogNote,
                     onDeleteCallNote = viewModel::deleteCallLogNote,
+                    onReportSpam = viewModel::reportSpam,
+                    onMarkNotSpam = viewModel::markNotSpam,
                 )
             }
             if (confirmClearAll) {
@@ -429,6 +441,8 @@ fun MainPhoneScreen(
                             onAddBlockRule = viewModel::addBlockRule,
                             onSaveCallNote = viewModel::saveCallLogNote,
                             onDeleteCallNote = viewModel::deleteCallLogNote,
+                            onReportSpam = viewModel::reportSpam,
+                            onMarkNotSpam = viewModel::markNotSpam,
                         )
 
                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -525,6 +539,11 @@ fun MainPhoneScreen(
             }
         }
 
+        val contactSpamAssessment = remember(spamReputations, freshContact.primaryNumber) {
+            if (freshContact.primaryNumber.isBlank()) null
+            else viewModel.assessSpamForNumber(freshContact.primaryNumber, isSavedContact = true)
+        }
+
         ContactDetailSheet(
             contact = freshContact,
             recentCalls = contactCalls,
@@ -564,6 +583,9 @@ fun MainPhoneScreen(
             onSelectPreferredSim = { option ->
                 viewModel.setPreferredSimForContact(freshContact, option)
             },
+            spamAssessment = contactSpamAssessment,
+            onReportSpam = viewModel::reportSpam,
+            onMarkNotSpam = viewModel::markNotSpam,
         )
     }
 

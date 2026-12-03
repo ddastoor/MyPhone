@@ -32,6 +32,10 @@ import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
 import com.myphone.dialer.domain.search.T9DialerSearchEngine
 import com.myphone.dialer.domain.search.T9MatchResult
+import com.myphone.dialer.domain.spam.SpamAssessment
+import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.domain.spam.SpamProtectionMode
+import com.myphone.dialer.domain.spam.SpamReputationRecord
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.InCallUiState
@@ -80,6 +84,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val callNotesFlow: StateFlow<List<CallNote>> = container.callNotesRepository.notesFlow
     val speedDialsFlow: StateFlow<Map<Int, SpeedDialEntry>> = container.speedDialRepository.speedDialsFlow
     val preferredSimsFlow: StateFlow<Map<String, PreferredSimRecord>> = container.preferredSimRepository.preferredSimsFlow
+    val spamReputationsFlow: StateFlow<Map<String, SpamReputationRecord>> =
+        container.spamReputationRepository.reputationFlow
     val inCallState: StateFlow<InCallUiState> = CallManager.uiState
 
     private val _selectedTab = MutableStateFlow(PhoneTab.RECENTS)
@@ -112,8 +118,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val groupedCallLogs: StateFlow<List<GroupedCallLogItem>> = combine(
         callLogsFlow,
         _recentsFilter,
-    ) { logs, filter ->
-        CallLogGrouper.group(CallLogGrouper.filterEntries(logs, filter))
+        settingsFlow,
+    ) { logs, filter, settings ->
+        CallLogGrouper.group(
+            CallLogGrouper.filterEntries(
+                entries = logs,
+                filter = filter,
+                hideBlockedAndSpamInAll = settings.hideBlockedAndSpamInAllRecents,
+            )
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val t9DialpadMatches: StateFlow<List<T9MatchResult>> = combine(
@@ -196,6 +209,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.callNotesRepository.refresh()
         container.speedDialRepository.refresh()
         container.preferredSimRepository.refresh()
+        container.spamReputationRepository.refresh()
         container.callLogRepository.refresh()
         container.voicemailRepository.refresh()
     }
@@ -350,6 +364,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun evaluateTestNumberDetailed(
+        rawNumber: String,
+        isSavedContact: Boolean = false,
+    ): Pair<BlockDecision, SpamAssessment> {
+        return container.blockedNumbersRepository.evaluateIncomingWithSpam(
+            rawNumber = rawNumber,
+            isSavedContact = isSavedContact,
+            presentation = TelecomManager.PRESENTATION_ALLOWED,
+            verificationStatus = Connection.VERIFICATION_STATUS_NOT_VERIFIED,
+        )
+    }
+
+    fun reportSpam(
+        rawNumber: String,
+        category: SpamCategory = SpamCategory.OTHER,
+        alsoBlock: Boolean = false,
+    ) {
+        container.spamReputationRepository.reportSpam(rawNumber = rawNumber, category = category)
+        if (alsoBlock) {
+            container.blockedNumbersRepository.addRule(
+                rawPattern = rawNumber,
+                label = "Spam (${category.displayName})",
+            )
+        }
+        container.callLogRepository.refresh()
+    }
+
+    fun markNotSpam(rawNumber: String) {
+        container.spamReputationRepository.markNotSpam(rawNumber)
+        container.callLogRepository.refresh()
+    }
+
+    fun assessSpamForNumber(
+        rawNumber: String,
+        isSavedContact: Boolean = false,
+    ): SpamAssessment {
+        return container.spamReputationRepository.assessNumber(
+            rawNumber = rawNumber,
+            isSavedContact = isSavedContact,
+        )
+    }
+
     suspend fun exportRulesToUri(uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
         container.blockedNumbersRepository.exportRulesToUri(
             contentResolver = getApplication<MyPhoneApplication>().contentResolver,
@@ -436,6 +492,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCallerIdAnnouncerMode(mode: CallerIdAnnouncerMode) = viewModelScope.launch {
         container.settingsRepository.setCallerIdAnnouncerMode(mode)
+    }
+
+    fun setSpamProtectionMode(mode: SpamProtectionMode) = viewModelScope.launch {
+        container.settingsRepository.setSpamProtectionMode(mode)
+    }
+
+    fun setStrictTelemarketerScreening(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setStrictTelemarketerScreening(enabled)
+        container.callLogRepository.refresh()
+    }
+
+    fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
     }
 
     // IVR shortcuts

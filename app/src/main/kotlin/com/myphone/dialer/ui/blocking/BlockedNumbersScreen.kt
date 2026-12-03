@@ -81,6 +81,9 @@ import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.blocking.PatternValidationResult
 import com.myphone.dialer.domain.blocking.RuleKind
 import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
+import com.myphone.dialer.domain.spam.SpamAssessment
+import com.myphone.dialer.domain.spam.SpamProtectionMode
+import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import kotlinx.coroutines.launch
@@ -111,6 +114,10 @@ fun BlockedNumbersScreen(
     onToggleRepeatCallerBreakthrough: (Boolean) -> Unit = {},
     onSelectBlockingScheduleMode: (BlockingScheduleMode) -> Unit = {},
     onSetCustomScheduleWindow: (Int, Int) -> Unit = { _, _ -> },
+    onSelectSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
+    onToggleStrictTelemarketerScreening: (Boolean) -> Unit = {},
+    onToggleHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
+    onEvaluateTestSpam: ((number: String, isSavedContact: Boolean) -> SpamAssessment)? = null,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var editingRule by remember { mutableStateOf<BlockRule?>(null) }
@@ -169,6 +176,10 @@ fun BlockedNumbersScreen(
     val testDecision = remember(testInput, testAsSavedContact, rules, settings) {
         if (testInput.isBlank()) null
         else onEvaluateTestNumber(testInput, testAsSavedContact)
+    }
+    val testSpamAssessment = remember(testInput, testAsSavedContact, settings, onEvaluateTestSpam) {
+        if (testInput.isBlank() || onEvaluateTestSpam == null) null
+        else onEvaluateTestSpam(testInput, testAsSavedContact)
     }
 
     Scaffold(
@@ -249,9 +260,12 @@ fun BlockedNumbersScreen(
 
             if (selectedTab == 0) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(bottom = 76.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // Role readiness chips
                     item {
@@ -300,7 +314,7 @@ fun BlockedNumbersScreen(
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                         ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -321,7 +335,7 @@ fun BlockedNumbersScreen(
                                     )
                                 }
 
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                                 Row(
                                     modifier = Modifier
@@ -348,7 +362,7 @@ fun BlockedNumbersScreen(
                                     )
                                 }
 
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                                 Row(
                                     modifier = Modifier
@@ -437,89 +451,6 @@ fun BlockedNumbersScreen(
                                             label = { Text(mode.displayName) },
                                             modifier = Modifier.testTag(chipTag),
                                         )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Wildcard Syntax + Interactive "Test a Number" card
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = "Wildcard pattern blocking (* and ?)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    text = "• * matches zero or more digits (e.g., +1800*, *9999)\n• ? matches any single digit (e.g., 555????, +9198????????)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                OutlinedTextField(
-                                    value = testInput,
-                                    onValueChange = { testInput = it },
-                                    label = { Text("Test a phone number") },
-                                    placeholder = { Text("e.g. +1 800 555 0199") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.clickable { testAsSavedContact = !testAsSavedContact },
-                                ) {
-                                    Checkbox(
-                                        checked = testAsSavedContact,
-                                        onCheckedChange = { testAsSavedContact = it },
-                                    )
-                                    Text(
-                                        text = "Simulate caller is in Contacts",
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                                if (testDecision != null) {
-                                    val isBlocked = testDecision is BlockDecision.Blocked
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isBlocked) {
-                                            MaterialTheme.colorScheme.errorContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.secondaryContainer
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isBlocked) Icons.Rounded.Block else Icons.Rounded.CheckCircle,
-                                                contentDescription = null,
-                                                tint = if (isBlocked) {
-                                                    MaterialTheme.colorScheme.onErrorContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                                },
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(
-                                                text = when (testDecision) {
-                                                    BlockDecision.Allowed -> "ALLOWED — this call would ring normally"
-                                                    is BlockDecision.Blocked -> {
-                                                        val ruleInfo = testDecision.matchedRule?.rawPattern?.let { " ($it)" } ?: ""
-                                                        "BLOCKED — ${testDecision.reason.name.lowercase().replace('_', ' ')}$ruleInfo"
-                                                    }
-                                                },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -618,6 +549,230 @@ fun BlockedNumbersScreen(
                                     }
                                     IconButton(onClick = { onDeleteRule(rule.id) }) {
                                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete rule")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Wildcard Tester & Offline Spam Protection cards
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // Wildcard Syntax + Interactive "Test a Number" card
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "Wildcard pattern blocking (* and ?)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        text = "• * matches zero or more digits (e.g., +1800*, *9999)\n• ? matches any single digit (e.g., 555????, +9198????????)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    OutlinedTextField(
+                                        value = testInput,
+                                        onValueChange = { testInput = it },
+                                        label = { Text("Test a phone number") },
+                                        placeholder = { Text("e.g. +1 800 555 0199") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clickable { testAsSavedContact = !testAsSavedContact },
+                                    ) {
+                                        Checkbox(
+                                            checked = testAsSavedContact,
+                                            onCheckedChange = { testAsSavedContact = it },
+                                        )
+                                        Text(
+                                            text = "Simulate caller is in Contacts",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    if (testDecision != null) {
+                                        val isBlocked = testDecision is BlockDecision.Blocked
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (isBlocked) {
+                                                MaterialTheme.colorScheme.errorContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isBlocked) Icons.Rounded.Block else Icons.Rounded.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = if (isBlocked) {
+                                                        MaterialTheme.colorScheme.onErrorContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                                    },
+                                                )
+                                                Spacer(Modifier.width(10.dp))
+                                                Text(
+                                                    text = when (testDecision) {
+                                                        BlockDecision.Allowed -> "ALLOWED — this call would ring normally"
+                                                        is BlockDecision.Blocked -> {
+                                                            val ruleInfo = testDecision.matchedRule?.rawPattern?.let { " ($it)" } ?: ""
+                                                            "BLOCKED — ${testDecision.reason.name.lowercase().replace('_', ' ')}$ruleInfo"
+                                                        }
+                                                    },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (testSpamAssessment?.isSpam == true) {
+                                        val highRisk = testSpamAssessment.verdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
+                                            testSpamAssessment.verdict == SpamVerdict.USER_REPORTED_SPAM
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (highRisk) {
+                                                MaterialTheme.colorScheme.errorContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.tertiaryContainer
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("blocked_test_spam_banner"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.WarningAmber,
+                                                    contentDescription = null,
+                                                    tint = if (highRisk) {
+                                                        MaterialTheme.colorScheme.onErrorContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                                    },
+                                                )
+                                                Spacer(Modifier.width(10.dp))
+                                                Column {
+                                                    Text(
+                                                        text = "SPAM: ${testSpamAssessment.verdict.name.lowercase().replace('_', ' ')}",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                    testSpamAssessment.primaryReason?.let { reason ->
+                                                        Text(
+                                                            text = reason,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Offline Spam Protection & Recents Visibility card
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("blocked_spam_protection_card"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "Spam protection: ${settings.spamProtectionMode.displayName}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        SpamProtectionMode.entries.forEach { mode ->
+                                            val chipTag = when (mode) {
+                                                SpamProtectionMode.WARN_ONLY -> "blocked_spam_mode_chip_warn_only"
+                                                SpamProtectionMode.SILENCE_SPAM_RINGER -> "blocked_spam_mode_chip_silence_spam_ringer"
+                                                SpamProtectionMode.AUTO_REJECT_SPAM -> "blocked_spam_mode_chip_auto_reject_spam"
+                                            }
+                                            FilterChip(
+                                                selected = settings.spamProtectionMode == mode,
+                                                onClick = { onSelectSpamProtectionMode(mode) },
+                                                label = { Text(mode.displayName) },
+                                                modifier = Modifier.testTag(chipTag),
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onToggleStrictTelemarketerScreening(!settings.strictTelemarketerScreening)
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "Strict 140/1600 telemarketer screening",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                            Text(
+                                                "Elevate TRAI 140* / 1600* headers to high-confidence spam",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = settings.strictTelemarketerScreening,
+                                            onCheckedChange = onToggleStrictTelemarketerScreening,
+                                            modifier = Modifier.testTag("blocked_strict_telemarketer_switch"),
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onToggleHideBlockedAndSpamInAll(!settings.hideBlockedAndSpamInAllRecents)
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "Hide blocked & spam calls in All",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                            Text(
+                                                "Keep Recents All tab clean while Spam & Blocked tabs stay intact",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = settings.hideBlockedAndSpamInAllRecents,
+                                            onCheckedChange = onToggleHideBlockedAndSpamInAll,
+                                            modifier = Modifier.testTag("blocked_hide_blocked_spam_all_switch"),
+                                        )
                                     }
                                 }
                             }

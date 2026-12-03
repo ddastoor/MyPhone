@@ -1,6 +1,8 @@
 package com.myphone.dialer.domain.calllog
 
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.domain.spam.SpamVerdict
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -18,6 +20,8 @@ enum class RecentsFilter {
     ALL,
     MISSED,
     CONTACTS,
+    SPAM,
+    NON_SPAM,
     BLOCKED,
 }
 
@@ -42,7 +46,14 @@ data class CallLogEntry(
     val isLocalOnly: Boolean = false,
     val simLabel: String? = null,
     val note: String? = null,
-)
+    val spamVerdict: SpamVerdict = SpamVerdict.NONE,
+    val spamCategory: SpamCategory = SpamCategory.NONE,
+    val spamReason: String? = null,
+) {
+    val isSpamEntry: Boolean
+        get() = spamVerdict.isSpam ||
+            (type == CallDirectionType.BLOCKED && blockReasonLabel?.contains("spam", ignoreCase = true) == true)
+}
 
 data class GroupedCallLogItem(
     val primaryEntry: CallLogEntry,
@@ -60,11 +71,21 @@ data class GroupedCallLogItem(
  */
 object CallLogGrouper {
 
-    fun filterEntries(entries: List<CallLogEntry>, filter: RecentsFilter): List<CallLogEntry> {
+    fun filterEntries(
+        entries: List<CallLogEntry>,
+        filter: RecentsFilter,
+        hideBlockedAndSpamInAll: Boolean = false,
+    ): List<CallLogEntry> {
         return when (filter) {
-            RecentsFilter.ALL -> entries
+            RecentsFilter.ALL -> if (hideBlockedAndSpamInAll) {
+                entries.filterNot { it.type == CallDirectionType.BLOCKED || it.isSpamEntry }
+            } else {
+                entries
+            }
             RecentsFilter.MISSED -> entries.filter { it.type == CallDirectionType.MISSED }
             RecentsFilter.CONTACTS -> entries.filter { it.isKnownContact || !it.cachedName.isNullOrBlank() }
+            RecentsFilter.SPAM -> entries.filter { it.isSpamEntry }
+            RecentsFilter.NON_SPAM -> entries.filterNot { it.type == CallDirectionType.BLOCKED || it.isSpamEntry }
             RecentsFilter.BLOCKED -> entries.filter { it.type == CallDirectionType.BLOCKED }
         }
     }

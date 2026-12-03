@@ -159,6 +159,23 @@ class AppDatabaseHelper(
             """.trimIndent()
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_SPAM_REPUTATION (
+                phone_key TEXT PRIMARY KEY,
+                display_number TEXT NOT NULL,
+                verdict TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'NONE',
+                reason TEXT NOT NULL DEFAULT '',
+                report_count INTEGER NOT NULL DEFAULT 1,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_spam_reputation_verdict ON $TABLE_SPAM_REPUTATION(verdict)"
+        )
+
         ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
     }
 
@@ -190,7 +207,7 @@ class AppDatabaseHelper(
 
     companion object {
         const val DEFAULT_DB_NAME = "myphone_dialer.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
 
         const val TABLE_BLOCK_RULES = "block_rules"
         const val TABLE_BLOCKED_LOGS = "blocked_call_logs"
@@ -201,5 +218,6 @@ class AppDatabaseHelper(
         const val TABLE_CALL_NOTES = "call_notes"
         const val TABLE_SPEED_DIALS = "speed_dials"
         const val TABLE_PREFERRED_SIMS = "preferred_sim_accounts"
+        const val TABLE_SPAM_REPUTATION = "spam_reputation"
     }
 }

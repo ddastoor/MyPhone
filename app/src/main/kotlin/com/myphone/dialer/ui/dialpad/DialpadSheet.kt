@@ -25,9 +25,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -36,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -447,6 +450,7 @@ internal fun SpeedDialAssignDialog(
 ) {
     var phoneNumber by remember(digit, existing) { mutableStateOf(existing?.phoneNumber.orEmpty()) }
     var displayLabel by remember(digit, existing) { mutableStateOf(existing?.displayLabel.orEmpty()) }
+    var showContactPicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -480,36 +484,15 @@ internal fun SpeedDialAssignDialog(
                         .fillMaxWidth()
                         .testTag("speed_dial_label_input"),
                 )
-                if (contacts.isNotEmpty()) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(120.dp),
-                    ) {
-                        items(contacts.take(15), key = { it.id }) { contact ->
-                            if (contact.primaryNumber.isNotBlank()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            phoneNumber = contact.primaryNumber
-                                            if (displayLabel.isBlank()) {
-                                                displayLabel = contact.displayName
-                                            }
-                                        }
-                                        .padding(vertical = 6.dp, horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(contact.displayName, style = MaterialTheme.typography.bodySmall)
-                                    Text(
-                                        contact.primaryNumber,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                OutlinedButton(
+                    onClick = { showContactPicker = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("speed_dial_select_contact_button"),
+                ) {
+                    Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Select from contacts")
                 }
             }
         },
@@ -538,4 +521,190 @@ internal fun SpeedDialAssignDialog(
             }
         },
     )
+
+    if (showContactPicker) {
+        SpeedDialContactPickerDialog(
+            contacts = contacts,
+            onSelectNumber = { chosenNumber, chosenLabel ->
+                phoneNumber = chosenNumber
+                displayLabel = chosenLabel
+                showContactPicker = false
+            },
+            onDismiss = { showContactPicker = false },
+        )
+    }
+}
+
+@Composable
+internal fun SpeedDialContactPickerDialog(
+    contacts: List<PhoneContact>,
+    onSelectNumber: (phoneNumber: String, displayLabel: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var multiNumberContact by remember { mutableStateOf<PhoneContact?>(null) }
+
+    val filteredContacts = remember(contacts, searchQuery) {
+        val q = searchQuery.trim()
+        val qDigits = q.filter { it.isDigit() }
+        contacts.filter { contact ->
+            val callablePhones = contact.phones.filter { it.number.isNotBlank() }
+            if (callablePhones.isEmpty()) return@filter false
+            if (q.isEmpty()) return@filter true
+            contact.displayName.contains(q, ignoreCase = true) ||
+                callablePhones.any { phone ->
+                    phone.number.contains(q, ignoreCase = true) ||
+                        (qDigits.isNotEmpty() && phone.number.filter { it.isDigit() }.contains(qDigits))
+                }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = { Text("Select contact") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("speed_dial_contact_picker_dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Search contacts") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("speed_dial_contact_search_input"),
+                )
+                if (filteredContacts.isEmpty()) {
+                    Text(
+                        text = if (contacts.isEmpty()) "No contacts available" else "No matching contacts",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp),
+                    ) {
+                        items(filteredContacts, key = { it.id }) { contact ->
+                            val callablePhones = contact.phones.filter { it.number.isNotBlank() }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("speed_dial_picker_contact_${contact.id}")
+                                    .clickable {
+                                        if (callablePhones.size <= 1) {
+                                            val chosen = callablePhones.firstOrNull()?.number ?: contact.primaryNumber
+                                            if (chosen.isNotBlank()) {
+                                                onSelectNumber(chosen, contact.displayName)
+                                            }
+                                        } else {
+                                            multiNumberContact = contact
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ContactAvatar(
+                                    displayName = contact.displayName,
+                                    number = contact.primaryNumber,
+                                    size = 36.dp,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = contact.displayName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (callablePhones.size > 1) {
+                                            "${callablePhones.size} numbers"
+                                        } else {
+                                            PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("speed_dial_contact_picker_cancel_button"),
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
+
+    multiNumberContact?.let { contact ->
+        val callablePhones = contact.phones.filter { it.number.isNotBlank() }
+        AlertDialog(
+            onDismissRequest = { multiNumberContact = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text("Choose number for ${contact.displayName}") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("speed_dial_contact_number_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    callablePhones.forEachIndexed { index, phone ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("speed_dial_picker_phone_${contact.id}_$index")
+                                .clickable {
+                                    multiNumberContact = null
+                                    onSelectNumber(phone.number, contact.displayName)
+                                },
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = PhoneDisplayFormatter.formatNumberForDisplay(phone.number),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = phone.label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { multiNumberContact = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 }

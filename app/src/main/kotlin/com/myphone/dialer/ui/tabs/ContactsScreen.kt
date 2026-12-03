@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Message
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,6 +70,9 @@ import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.qr.QrCodeGenerator
+import com.myphone.dialer.domain.spam.SpamAssessment
+import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
@@ -233,12 +238,16 @@ fun ContactDetailSheet(
     availableSimOptions: List<SimAccountOption> = emptyList(),
     preferredSimLabel: String? = null,
     onSelectPreferredSim: ((SimAccountOption?) -> Unit)? = null,
+    spamAssessment: SpamAssessment? = null,
+    onReportSpam: ((number: String, category: SpamCategory, alsoBlock: Boolean) -> Unit)? = null,
+    onMarkNotSpam: ((number: String) -> Unit)? = null,
 ) {
     var showQrDialog by remember { mutableStateOf(false) }
     var showSimDialog by remember { mutableStateOf(false) }
     var showIvrDialog by remember { mutableStateOf(false) }
     var editingIvr by remember { mutableStateOf<IvrShortcut?>(null) }
     var editingCallNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
+    var showReportSpamDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -270,6 +279,24 @@ fun ContactDetailSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (spamAssessment?.isSpam == true) {
+                        Spacer(Modifier.height(4.dp))
+                        val highRisk = spamAssessment.verdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
+                            spamAssessment.verdict == SpamVerdict.USER_REPORTED_SPAM
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (highRisk) Color(0xFFFFDAD6) else Color(0xFFFEEFC3),
+                            modifier = Modifier.testTag("contact_spam_badge"),
+                        ) {
+                            Text(
+                                text = spamAssessment.primaryReason?.takeIf { it.isNotBlank() }
+                                    ?: "Reported spam (${spamAssessment.category.displayName})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (highRisk) Color(0xFF410002) else Color(0xFF3E2800),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
                 IconButton(
@@ -502,6 +529,37 @@ fun ContactDetailSheet(
                     Text("Delete")
                 }
             }
+            if (contact.primaryNumber.isNotBlank() && (onReportSpam != null || onMarkNotSpam != null)) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (spamAssessment?.isSpam == true && onMarkNotSpam != null) {
+                        OutlinedButton(
+                            onClick = { onMarkNotSpam(contact.primaryNumber) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("contact_not_spam_button"),
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Not spam")
+                        }
+                    } else if (onReportSpam != null) {
+                        OutlinedButton(
+                            onClick = { showReportSpamDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("contact_report_spam_button"),
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Report spam")
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -708,6 +766,17 @@ fun ContactDetailSheet(
                 },
             )
         }
+    }
+
+    if (showReportSpamDialog && onReportSpam != null && contact.primaryNumber.isNotBlank()) {
+        ReportSpamCategoryDialog(
+            number = contact.primaryNumber,
+            onDismiss = { showReportSpamDialog = false },
+            onConfirm = { category, alsoBlock ->
+                onReportSpam(contact.primaryNumber, category, alsoBlock)
+                showReportSpamDialog = false
+            },
+        )
     }
 }
 

@@ -1,5 +1,7 @@
 package com.myphone.dialer.domain.calllog
 
+import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.domain.spam.SpamVerdict
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
@@ -45,5 +47,76 @@ class CallLogGrouperTest {
         assertEquals(1, CallLogGrouper.filterEntries(entries, RecentsFilter.MISSED).size)
         assertEquals(1, CallLogGrouper.filterEntries(entries, RecentsFilter.CONTACTS).size)
         assertEquals(1, CallLogGrouper.filterEntries(entries, RecentsFilter.BLOCKED).size)
+    }
+
+    @Test
+    fun `filterEntries separates SPAM and NON_SPAM and hides blocked and spam from ALL when enabled`() {
+        val entries = listOf(
+            CallLogEntry(1L, "+919876543210", "Priya", CallDirectionType.INCOMING, 100L, isKnownContact = true),
+            CallLogEntry(2L, "+14155550199", null, CallDirectionType.OUTGOING, 200L, spamVerdict = SpamVerdict.VERIFIED_SAFE),
+            CallLogEntry(
+                id = 3L,
+                number = "+911409123456",
+                cachedName = null,
+                type = CallDirectionType.MISSED,
+                timestampMillis = 300L,
+                spamVerdict = SpamVerdict.SUSPECTED_SPAM,
+                spamCategory = SpamCategory.TELEMARKETER,
+            ),
+            CallLogEntry(
+                id = 4L,
+                number = "+15557777777",
+                cachedName = null,
+                type = CallDirectionType.INCOMING,
+                timestampMillis = 400L,
+                spamVerdict = SpamVerdict.HIGH_CONFIDENCE_SPAM,
+                spamCategory = SpamCategory.ROBOCALL,
+            ),
+            CallLogEntry(
+                id = 5L,
+                number = "+14155550999",
+                cachedName = null,
+                type = CallDirectionType.REJECTED,
+                timestampMillis = 500L,
+                spamVerdict = SpamVerdict.USER_REPORTED_SPAM,
+                spamCategory = SpamCategory.SCAM_FRAUD,
+            ),
+            CallLogEntry(
+                id = 6L,
+                number = "+18005559999",
+                cachedName = null,
+                type = CallDirectionType.BLOCKED,
+                timestampMillis = 600L,
+                blockReasonLabel = "Blocked suspected spam",
+            ),
+            CallLogEntry(
+                id = 7L,
+                number = "+14155550888",
+                cachedName = null,
+                type = CallDirectionType.BLOCKED,
+                timestampMillis = 700L,
+                blockReasonLabel = "Blocked number",
+            ),
+        )
+
+        // SPAM includes suspected, high-confidence, user-reported, and spam-blocked entries
+        val spamIds = CallLogGrouper.filterEntries(entries, RecentsFilter.SPAM).map { it.id }
+        assertEquals(listOf(3L, 4L, 5L, 6L), spamIds)
+
+        // NON_SPAM excludes all blocked and all spam entries while keeping normal + verified safe calls
+        val nonSpamIds = CallLogGrouper.filterEntries(entries, RecentsFilter.NON_SPAM).map { it.id }
+        assertEquals(listOf(1L, 2L), nonSpamIds)
+
+        // ALL with hideBlockedAndSpamInAll = false (default) preserves all 7 entries
+        assertEquals(
+            listOf(1L, 2L, 3L, 4L, 5L, 6L, 7L),
+            CallLogGrouper.filterEntries(entries, RecentsFilter.ALL, hideBlockedAndSpamInAll = false).map { it.id },
+        )
+
+        // ALL with hideBlockedAndSpamInAll = true hides both blocked and spam entries
+        assertEquals(
+            listOf(1L, 2L),
+            CallLogGrouper.filterEntries(entries, RecentsFilter.ALL, hideBlockedAndSpamInAll = true).map { it.id },
+        )
     }
 }

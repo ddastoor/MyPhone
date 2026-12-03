@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -33,7 +34,9 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Voicemail
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +70,8 @@ import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
@@ -90,11 +96,14 @@ fun RecentsScreen(
     onAddBlockRule: ((pattern: String, label: String) -> AddRuleResult)? = null,
     onSaveCallNote: ((CallLogEntry, String) -> Unit)? = null,
     onDeleteCallNote: ((CallLogEntry) -> Unit)? = null,
+    onReportSpam: ((number: String, category: SpamCategory, alsoBlock: Boolean) -> Unit)? = null,
+    onMarkNotSpam: ((number: String) -> Unit)? = null,
 ) {
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var detailsGroup by remember { mutableStateOf<GroupedCallLogItem?>(null) }
     var smartBlockerNumber by remember { mutableStateOf<String?>(null) }
     var editingNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
+    var reportingSpamNumber by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -102,20 +111,24 @@ fun RecentsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .testTag("recents_filter_row"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             RecentsFilter.entries.forEach { filter ->
-                val label = when (filter) {
-                    RecentsFilter.ALL -> "All"
-                    RecentsFilter.MISSED -> "Missed"
-                    RecentsFilter.CONTACTS -> "Contacts"
-                    RecentsFilter.BLOCKED -> "Blocked"
+                val (label, chipTag) = when (filter) {
+                    RecentsFilter.ALL -> "All" to "recents_filter_chip_all"
+                    RecentsFilter.MISSED -> "Missed" to "recents_filter_chip_missed"
+                    RecentsFilter.CONTACTS -> "Contacts" to "recents_filter_chip_contacts"
+                    RecentsFilter.SPAM -> "Spam" to "recents_filter_chip_spam"
+                    RecentsFilter.NON_SPAM -> "Non-spam" to "recents_filter_chip_non_spam"
+                    RecentsFilter.BLOCKED -> "Blocked" to "recents_filter_chip_blocked"
                 }
                 FilterChip(
                     selected = activeFilter == filter,
                     onClick = { onSelectFilter(filter) },
                     label = { Text(label) },
+                    modifier = Modifier.testTag(chipTag),
                 )
             }
         }
@@ -134,10 +147,10 @@ fun RecentsScreen(
                     )
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = if (activeFilter == RecentsFilter.BLOCKED) {
-                            "No blocked calls yet"
-                        } else {
-                            "No recent calls"
+                        text = when (activeFilter) {
+                            RecentsFilter.BLOCKED -> "No blocked calls yet"
+                            RecentsFilter.SPAM -> "No spam calls yet"
+                            else -> "No recent calls"
                         },
                         style = MaterialTheme.typography.titleMedium,
                     )
@@ -182,6 +195,16 @@ fun RecentsScreen(
                             } else {
                                 null
                             },
+                            onReportSpam = if (onReportSpam != null) {
+                                { reportingSpamNumber = item.primaryEntry.number }
+                            } else {
+                                null
+                            },
+                            onMarkNotSpam = if (onMarkNotSpam != null) {
+                                { onMarkNotSpam(item.primaryEntry.number) }
+                            } else {
+                                null
+                            },
                             onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
                             onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
                             onShowDetails = { detailsGroup = item },
@@ -217,6 +240,16 @@ fun RecentsScreen(
                             } else {
                                 null
                             },
+                            onReportSpam = if (onReportSpam != null) {
+                                { reportingSpamNumber = item.primaryEntry.number }
+                            } else {
+                                null
+                            },
+                            onMarkNotSpam = if (onMarkNotSpam != null) {
+                                { onMarkNotSpam(item.primaryEntry.number) }
+                            } else {
+                                null
+                            },
                             onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
                             onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
                             onShowDetails = { detailsGroup = item },
@@ -249,6 +282,16 @@ fun RecentsScreen(
                             },
                             onEditNote = if (onSaveCallNote != null) {
                                 { editingNoteEntry = item.primaryEntry }
+                            } else {
+                                null
+                            },
+                            onReportSpam = if (onReportSpam != null) {
+                                { reportingSpamNumber = item.primaryEntry.number }
+                            } else {
+                                null
+                            },
+                            onMarkNotSpam = if (onMarkNotSpam != null) {
+                                { onMarkNotSpam(item.primaryEntry.number) }
                             } else {
                                 null
                             },
@@ -362,6 +405,107 @@ fun RecentsScreen(
             )
         }
     }
+
+    reportingSpamNumber?.let { targetNumber ->
+        if (onReportSpam != null) {
+            ReportSpamCategoryDialog(
+                number = targetNumber,
+                onDismiss = { reportingSpamNumber = null },
+                onConfirm = { category, alsoBlock ->
+                    onReportSpam(targetNumber, category, alsoBlock)
+                    reportingSpamNumber = null
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ReportSpamCategoryDialog(
+    number: String,
+    onDismiss: () -> Unit,
+    onConfirm: (category: SpamCategory, alsoBlock: Boolean) -> Unit,
+) {
+    var selectedCategory by remember { mutableStateOf(SpamCategory.TELEMARKETER) }
+    var alsoBlock by remember { mutableStateOf(false) }
+
+    val selectableCategories = remember {
+        listOf(
+            SpamCategory.TELEMARKETER to "report_spam_category_telemarketer",
+            SpamCategory.SCAM_FRAUD to "report_spam_category_scam_fraud",
+            SpamCategory.ROBOCALL to "report_spam_category_robocall",
+            SpamCategory.LOAN_PROMO to "report_spam_category_loan_promo",
+            SpamCategory.PHISHING to "report_spam_category_phishing",
+            SpamCategory.OTHER to "report_spam_category_other",
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = { Text("Report spam") },
+        text = {
+            Column(
+                modifier = Modifier.testTag("report_spam_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = PhoneDisplayFormatter.formatNumberForDisplay(number),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    selectableCategories.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            pair.forEach { (category, tag) ->
+                                FilterChip(
+                                    selected = selectedCategory == category,
+                                    onClick = { selectedCategory = category },
+                                    label = { Text(category.displayName, maxLines = 1) },
+                                    modifier = Modifier.testTag(tag),
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { alsoBlock = !alsoBlock },
+                ) {
+                    Checkbox(
+                        checked = alsoBlock,
+                        onCheckedChange = { alsoBlock = it },
+                        modifier = Modifier.testTag("report_spam_also_block_checkbox"),
+                    )
+                    Text("Also block this number", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(selectedCategory, alsoBlock) },
+                modifier = Modifier.testTag("report_spam_confirm_button"),
+            ) {
+                Text("Report")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("report_spam_cancel_button"),
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable
@@ -442,6 +586,8 @@ private fun RecentCallRow(
     onCreateContact: () -> Unit,
     onBlockPattern: () -> Unit,
     onEditNote: (() -> Unit)?,
+    onReportSpam: (() -> Unit)?,
+    onMarkNotSpam: (() -> Unit)?,
     onCopy: () -> Unit,
     onEditBeforeCall: () -> Unit,
     onShowDetails: () -> Unit,
@@ -535,6 +681,30 @@ private fun RecentCallRow(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (entry.isSpamEntry) {
+                                Spacer(Modifier.width(6.dp))
+                                val highRisk = entry.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
+                                    entry.spamVerdict == SpamVerdict.USER_REPORTED_SPAM
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (highRisk) Color(0xFFFFDAD6) else Color(0xFFFEEFC3),
+                                    modifier = Modifier
+                                        .semantics(mergeDescendants = true) {}
+                                        .testTag("recent_spam_badge_${entry.id}"),
+                                ) {
+                                    Text(
+                                        text = when {
+                                            entry.spamCategory.displayName != "None" ->
+                                                "Spam • ${entry.spamCategory.displayName}"
+                                            entry.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM -> "High-risk spam"
+                                            else -> "Suspected spam"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (highRisk) Color(0xFF410002) else Color(0xFF3E2800),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
                             if (!entry.simLabel.isNullOrBlank()) {
                                 Spacer(Modifier.width(6.dp))
                                 Surface(
@@ -594,6 +764,21 @@ private fun RecentCallRow(
                                 ActionChip(Icons.Rounded.PersonAdd, "Add contact", onCreateContact)
                             }
                             ActionChip(Icons.Rounded.Block, "Block / Pattern", onBlockPattern)
+                            if (!entry.isSpamEntry && onReportSpam != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.WarningAmber,
+                                    label = "Report spam",
+                                    onClick = onReportSpam,
+                                    modifier = Modifier.testTag("recent_action_report_spam_${entry.id}"),
+                                )
+                            } else if (entry.isSpamEntry && onMarkNotSpam != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.CheckCircle,
+                                    label = "Not spam",
+                                    onClick = onMarkNotSpam,
+                                    modifier = Modifier.testTag("recent_action_not_spam_${entry.id}"),
+                                )
+                            }
                             if (onEditNote != null) {
                                 ActionChip(
                                     icon = Icons.Rounded.Edit,

@@ -183,10 +183,10 @@ class FeatureRepositoriesUpgradeTest {
             }
             v1Helper.close()
 
-            // Reopen with v2 AppDatabaseHelper
+            // Reopen with current AppDatabaseHelper (v3)
             AppDatabaseHelper(context, upgradeDbName).use { upgraded ->
                 val db = upgraded.readableDatabase
-                assertEquals(2, db.version)
+                assertEquals(AppDatabaseHelper.DATABASE_VERSION, db.version)
 
                 // Existing v1 rows preserved
                 db.rawQuery("SELECT raw_pattern, match_count FROM block_rules", null).use { c ->
@@ -220,6 +220,7 @@ class FeatureRepositoriesUpgradeTest {
                 assertTrue(AppDatabaseHelper.TABLE_CALL_NOTES in tables)
                 assertTrue(AppDatabaseHelper.TABLE_SPEED_DIALS in tables)
                 assertTrue(AppDatabaseHelper.TABLE_PREFERRED_SIMS in tables)
+                assertTrue(AppDatabaseHelper.TABLE_SPAM_REPUTATION in tables)
             }
         } finally {
             context.deleteDatabase(upgradeDbName)

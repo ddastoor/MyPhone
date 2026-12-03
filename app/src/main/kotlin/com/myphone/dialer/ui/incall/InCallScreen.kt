@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SwapCalls
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -95,6 +96,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.myphone.dialer.data.IvrShortcut
+import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -292,6 +294,58 @@ fun InCallScreen(
                     }
 
                     Spacer(Modifier.height(if (showKeypad) 6.dp else if (isCompactHeight) 8.dp else 20.dp))
+
+                    if (primary.isSpam) {
+                        val highRisk = primary.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
+                            primary.spamVerdict == SpamVerdict.USER_REPORTED_SPAM
+                        val bannerBg = if (highRisk) Color(0xFFFFDAD6) else Color(0xFFFEEFC3)
+                        val bannerFg = if (highRisk) Color(0xFF410002) else Color(0xFF3E2800)
+                        val title = when (primary.spamVerdict) {
+                            SpamVerdict.USER_REPORTED_SPAM -> "Reported spam"
+                            SpamVerdict.HIGH_CONFIDENCE_SPAM -> "High-risk spam"
+                            else -> "Suspected spam"
+                        }
+                        val detail = primary.spamReason?.takeIf { it.isNotBlank() }
+                            ?: primary.spamCategory.displayName
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = bannerBg,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                                .testTag("incall_spam_warning_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = "Spam warning",
+                                    tint = bannerFg,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title,
+                                        color = bannerFg,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    if (detail.isNotBlank() && detail != "None") {
+                                        Text(
+                                            text = detail,
+                                            color = bannerFg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

@@ -106,7 +106,8 @@ object CallNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val isIncoming = call.state == Call.STATE_RINGING
+        val isIncoming = call.state == Call.STATE_RINGING ||
+            call.state == Call.STATE_SIMULATED_RINGING
         val channelId = if (isIncoming) CHANNEL_INCOMING_CALL else CHANNEL_ONGOING_CALL
         val style = if (isIncoming) {
             NotificationCompat.CallStyle.forIncomingCall(
@@ -121,17 +122,23 @@ object CallNotificationManager {
             )
         }
 
+        val statusText = when (call.state) {
+            Call.STATE_RINGING, Call.STATE_SIMULATED_RINGING -> "Incoming call"
+            Call.STATE_DIALING, Call.STATE_CONNECTING -> "Dialing..."
+            Call.STATE_HOLDING -> "On hold"
+            else -> "Ongoing call"
+        }
+        val contentText = if (call.isSpam) {
+            val reasonPart = call.spamReason?.takeIf { it.isNotBlank() } ?: call.spamCategory.displayName
+            "Suspected spam • $reasonPart"
+        } else {
+            statusText
+        }
+
         return NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_phone_notification)
             .setContentTitle(callerName)
-            .setContentText(
-                when (call.state) {
-                    Call.STATE_RINGING, Call.STATE_SIMULATED_RINGING -> "Incoming call"
-                    Call.STATE_DIALING, Call.STATE_CONNECTING -> "Dialing..."
-                    Call.STATE_HOLDING -> "On hold"
-                    else -> "Ongoing call"
-                }
-            )
+            .setContentText(contentText)
             .setContentIntent(contentPendingIntent)
             .apply {
                 if (isIncoming) {

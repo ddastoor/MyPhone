@@ -7,9 +7,9 @@ import android.content.Intent
 class CallNotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            CallNotificationManager.ACTION_ANSWER -> CallManager.answerPrimaryCall()
-            CallNotificationManager.ACTION_DECLINE -> CallManager.rejectPrimaryCall()
-            CallNotificationManager.ACTION_HANGUP -> CallManager.disconnectPrimaryCall()
+            CallNotificationManager.ACTION_ANSWER -> CallManager.answerPrimaryCall(context)
+            CallNotificationManager.ACTION_DECLINE -> CallManager.rejectPrimaryCall(context = context)
+            CallNotificationManager.ACTION_HANGUP -> CallManager.disconnectPrimaryCall(context)
         }
     }
 }

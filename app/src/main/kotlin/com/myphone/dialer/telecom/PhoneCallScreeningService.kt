@@ -5,6 +5,7 @@ import android.telecom.CallScreeningService
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.CallBlockingEvaluator
+import com.myphone.dialer.domain.spam.SpamProtectionMode
 
 /**
  * Screens incoming calls against exact numbers, `*` and `?` wildcard rules,
@@ -40,7 +41,7 @@ class PhoneCallScreeningService : CallScreeningService() {
         val container = app.container
         val isSavedContact = container.contactsRepository.isSavedPhoneNumber(rawHandle)
 
-        val decision = container.blockedNumbersRepository.evaluateIncomingNumber(
+        val (decision, spamAssessment) = container.blockedNumbersRepository.evaluateIncomingWithSpam(
             rawNumber = rawHandle,
             isSavedContact = isSavedContact,
             presentation = presentation,
@@ -63,16 +64,19 @@ class PhoneCallScreeningService : CallScreeningService() {
                 decision to rejectResponse
             }
             BlockDecision.Allowed -> {
-                decision to allowResponse()
+                val settings = container.settingsRepository.readSnapshotBlocking()
+                val silenceSpam = spamAssessment.isSpam &&
+                    settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER
+                decision to allowResponse(silenceCall = silenceSpam)
             }
         }
     }
 
-    private fun allowResponse(): CallResponse =
+    private fun allowResponse(silenceCall: Boolean = false): CallResponse =
         CallResponse.Builder()
             .setDisallowCall(false)
             .setRejectCall(false)
-            .setSilenceCall(false)
+            .setSilenceCall(silenceCall)
             .setSkipCallLog(false)
             .setSkipNotification(false)
             .build()

@@ -3,6 +3,9 @@ package com.myphone.dialer.domain.blocking
 import android.telecom.Call
 import android.telecom.Connection
 import android.telecom.TelecomManager
+import com.myphone.dialer.domain.spam.SpamAssessment
+import com.myphone.dialer.domain.spam.SpamProtectionMode
+import com.myphone.dialer.domain.spam.SpamVerdict
 import java.time.LocalTime
 
 enum class BlockingScheduleMode(
@@ -34,6 +37,8 @@ data class BlockingSettings(
     val blockingScheduleMode: BlockingScheduleMode = BlockingScheduleMode.STRICTLY_ALL,
     val customScheduleStartMinute: Int = 22 * 60,
     val customScheduleEndMinute: Int = 7 * 60,
+    val spamProtectionMode: SpamProtectionMode = SpamProtectionMode.WARN_ONLY,
+    val strictTelemarketerScreening: Boolean = false,
 )
 
 data class IncomingCallContext(
@@ -45,6 +50,7 @@ data class IncomingCallContext(
     val isEmergency: Boolean = false,
     val defaultCountryIso: String = "US",
     val isRepeatCallerRecent: Boolean = false,
+    val spamAssessment: SpamAssessment? = null,
 )
 
 enum class BlockReason {
@@ -164,11 +170,20 @@ object CallBlockingEvaluator {
             }
         }
 
-        if (settings.filterSuspectedSpam &&
-            context.verificationStatus == Connection.VERIFICATION_STATUS_FAILED &&
-            !breakthroughAllowed
-        ) {
-            return BlockDecision.Blocked(reason = BlockReason.SUSPECTED_SPAM)
+        val verifiedSafe = context.spamAssessment?.verdict == SpamVerdict.VERIFIED_SAFE
+        val autoRejectSpam = settings.filterSuspectedSpam ||
+            settings.spamProtectionMode == SpamProtectionMode.AUTO_REJECT_SPAM
+        if (!verifiedSafe && autoRejectSpam && !breakthroughAllowed) {
+            val verdict = context.spamAssessment?.verdict
+            val shouldBlockForSpam = context.verificationStatus == Connection.VERIFICATION_STATUS_FAILED ||
+                verdict == SpamVerdict.USER_REPORTED_SPAM ||
+                verdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
+                (verdict == SpamVerdict.SUSPECTED_SPAM &&
+                    (settings.spamProtectionMode == SpamProtectionMode.AUTO_REJECT_SPAM ||
+                        settings.strictTelemarketerScreening))
+            if (shouldBlockForSpam) {
+                return BlockDecision.Blocked(reason = BlockReason.SUSPECTED_SPAM)
+            }
         }
 
         return BlockDecision.Allowed

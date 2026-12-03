@@ -8,6 +8,7 @@ import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.IvrShortcutsRepository
 import com.myphone.dialer.data.PreferredSimRepository
 import com.myphone.dialer.data.SettingsRepository
+import com.myphone.dialer.data.SpamReputationRepository
 import com.myphone.dialer.data.SpeedDialRepository
 import com.myphone.dialer.data.VoicemailRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
@@ -16,10 +17,15 @@ import com.myphone.dialer.telecom.CallNotificationManager
 class AppContainer(application: Application) {
     val databaseHelper = AppDatabaseHelper(application)
     val settingsRepository = SettingsRepository(application)
+    val spamReputationRepository = SpamReputationRepository(
+        dbHelper = databaseHelper,
+        settingsRepository = settingsRepository,
+    )
     val blockedNumbersRepository = BlockedNumbersRepository(
         context = application,
         dbHelper = databaseHelper,
         settingsRepository = settingsRepository,
+        spamReputationRepository = spamReputationRepository,
     )
     val contactsRepository = ContactsRepository(
         context = application,
@@ -35,6 +41,8 @@ class AppContainer(application: Application) {
         contactsRepository = contactsRepository,
         blockedNumbersRepository = blockedNumbersRepository,
         callNotesRepository = callNotesRepository,
+        spamReputationRepository = spamReputationRepository,
+        settingsRepository = settingsRepository,
     )
     val voicemailRepository = VoicemailRepository(
         context = application,
