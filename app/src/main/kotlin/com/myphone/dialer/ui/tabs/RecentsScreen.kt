@@ -839,6 +839,7 @@ private fun ActiveRemindersSection(
         reminders.take(3).forEach { reminder ->
             val who = reminder.displayName.takeIf { it.isNotBlank() }
                 ?: PhoneDisplayFormatter.formatNumberForDisplay(reminder.phoneNumber)
+            val isOverdue = reminder.remindAtMillis <= System.currentTimeMillis()
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -856,7 +857,11 @@ private fun ActiveRemindersSection(
                     Icon(
                         imageVector = Icons.Rounded.NotificationsActive,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = if (isOverdue) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(10.dp))
@@ -869,6 +874,9 @@ private fun ActiveRemindersSection(
                             overflow = TextOverflow.Ellipsis,
                         )
                         val detail = buildString {
+                            if (isOverdue) {
+                                append("Overdue • ")
+                            }
                             append(PhoneDisplayFormatter.formatDateTime(reminder.remindAtMillis))
                             if (reminder.noteText.isNotBlank()) {
                                 append(" • ${reminder.noteText}")
@@ -877,7 +885,11 @@ private fun ActiveRemindersSection(
                         Text(
                             text = detail,
                             style = TabularLabelStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isOverdue) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

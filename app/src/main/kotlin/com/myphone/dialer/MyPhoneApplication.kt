@@ -21,6 +21,7 @@ import com.myphone.dialer.data.VoicemailRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.CallNotificationManager
+import com.myphone.dialer.telecom.CallbackReminderScheduler
 
 class AppContainer(application: Application) {
     val databaseHelper = AppDatabaseHelper(application)
@@ -91,6 +92,7 @@ class MyPhoneApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         CallNotificationManager.ensureChannels(this)
+        CallbackReminderScheduler.syncPendingReminders(this, container.callbackRemindersRepository)
         AppShortcutsPublisher.publish(this)
     }
 }

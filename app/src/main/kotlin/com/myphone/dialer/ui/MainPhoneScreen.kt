@@ -3,6 +3,7 @@ package com.myphone.dialer.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.ContextCompat
 import java.util.Locale
 import androidx.activity.compose.BackHandler
@@ -88,6 +89,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +124,8 @@ import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
+import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.ui.components.HelplineIvrDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
@@ -217,6 +221,34 @@ fun MainPhoneScreen(
     var showReceiveUpiQrDialog by remember { mutableStateOf(false) }
     var showHelplinesDialog by remember { mutableStateOf(false) }
     var pendingVoiceNoteNumber by remember { mutableStateOf<String?>(null) }
+    var dueReminderAlert by remember { mutableStateOf<CallbackReminder?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {}
+
+    LaunchedEffect(Unit) {
+        CallbackReminderScheduler.dueReminderEvents.collect { reminder ->
+            dueReminderAlert = reminder
+        }
+    }
+
+    fun scheduleReminderWithPermissionCheck(
+        num: String,
+        name: String,
+        note: String,
+        atMillis: Long,
+    ) {
+        viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -424,7 +456,7 @@ fun MainPhoneScreen(
                         },
                         activeReminders = activeReminders,
                         onScheduleReminder = { num, name, note, atMillis ->
-                            viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+                            scheduleReminderWithPermissionCheck(num, name, note, atMillis)
                         },
                         onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
                         onCompleteReminder = viewModel::completeCallbackReminder,
@@ -944,7 +976,7 @@ fun MainPhoneScreen(
                                             },
                                             activeReminders = activeReminders,
                                             onScheduleReminder = { num, name, note, atMillis ->
-                                                viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+                                                scheduleReminderWithPermissionCheck(num, name, note, atMillis)
                                             },
                                             onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
                                             onCompleteReminder = viewModel::completeCallbackReminder,
@@ -1193,7 +1225,7 @@ fun MainPhoneScreen(
             onReportSpam = viewModel::reportSpam,
             onMarkNotSpam = viewModel::markNotSpam,
             onScheduleReminder = { num, name, note, atMillis ->
-                viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+                scheduleReminderWithPermissionCheck(num, name, note, atMillis)
             },
             stayInTouchCadence = stayInTouchStatuses[freshContact.id]?.cadence ?: StayInTouchCadence.OFF,
             onSelectStayInTouchCadence = { cadence ->
@@ -1466,6 +1498,71 @@ fun MainPhoneScreen(
             },
             onAddHelplineShortcut = { phone, label, dtmf ->
                 viewModel.saveIvrShortcut(phone, label, dtmf)
+            },
+        )
+    }
+
+    dueReminderAlert?.let { reminder ->
+        val who = reminder.displayName.takeIf { it.isNotBlank() }
+            ?: PhoneDisplayFormatter.formatNumberForDisplay(reminder.phoneNumber)
+        AlertDialog(
+            onDismissRequest = { dueReminderAlert = null },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.testTag("callback_reminder_due_dialog"),
+            title = { Text("Callback reminder") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Call back $who",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Scheduled for ${PhoneDisplayFormatter.formatDateTime(reminder.remindAtMillis)}",
+                        style = TabularLabelStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (reminder.noteText.isNotBlank()) {
+                        Text(
+                            text = reminder.noteText,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        dueReminderAlert = null
+                        viewModel.completeCallbackReminder(reminder.id)
+                        placeCall(reminder.phoneNumber)
+                    },
+                    modifier = Modifier.testTag("callback_due_call_button"),
+                ) {
+                    Text("Call now")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            dueReminderAlert = null
+                            viewModel.snoozeCallbackReminder(reminder.id, 15)
+                        },
+                        modifier = Modifier.testTag("callback_due_snooze_button"),
+                    ) {
+                        Text("Snooze 15m")
+                    }
+                    TextButton(
+                        onClick = {
+                            dueReminderAlert = null
+                            viewModel.completeCallbackReminder(reminder.id)
+                        },
+                        modifier = Modifier.testTag("callback_due_done_button"),
+                    ) {
+                        Text("Done")
+                    }
+                }
             },
         )
     }

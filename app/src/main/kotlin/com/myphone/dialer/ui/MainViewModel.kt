@@ -70,11 +70,16 @@ import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.telecom.VoiceNoteRecorderController
 import com.myphone.dialer.widget.FollowUpWidgetProvider
 import com.myphone.dialer.widget.SpeedDialWidgetProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -136,7 +141,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.voiceNotesRepository.notesFlow
 
     private val voiceNoteRecorderController = VoiceNoteRecorderController(application)
+    private val reminderWatcherScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val isRecordingVoiceNote: StateFlow<Boolean> = voiceNoteRecorderController.isRecordingFlow
+
+    init {
+        reminderWatcherScope.launch {
+            activeReminders.collectLatest { list ->
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    val nextPending = list
+                        .filter { it.status == CallbackReminderStatus.PENDING }
+                        .sortedBy { it.remindAtMillis }
+                        .firstOrNull {
+                            val ageMs = now - it.remindAtMillis
+                            ageMs <= CallbackReminderScheduler.DEFAULT_OVERDUE_CATCHUP_WINDOW_MS &&
+                                !CallbackReminderScheduler.hasAlerted(app, it.id, it.remindAtMillis)
+                        } ?: break
+                    val delayMs = (nextPending.remindAtMillis - now).coerceAtLeast(0L)
+                    if (delayMs > 0L) {
+                        delay(delayMs + 500L)
+                    }
+                    val triggerNow = System.currentTimeMillis()
+                    val withinWindow =
+                        (triggerNow - nextPending.remindAtMillis) <=
+                            CallbackReminderScheduler.DEFAULT_OVERDUE_CATCHUP_WINDOW_MS
+                    if (withinWindow &&
+                        !CallbackReminderScheduler.hasAlerted(app, nextPending.id, nextPending.remindAtMillis)
+                    ) {
+                        withContext(Dispatchers.Main.immediate) {
+                            CallbackReminderScheduler.dispatchReminderAlert(app, nextPending)
+                        }
+                    }
+                }
+            }
+        }
+    }
     val recordingVoiceSeconds: StateFlow<Int> = voiceNoteRecorderController.recordingSecondsFlow
     val playingVoiceNoteId: StateFlow<Long?> = voiceNoteRecorderController.playingNoteIdFlow
 
@@ -327,6 +366,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.preferredSimRepository.refresh()
         container.spamReputationRepository.refresh()
         container.callbackRemindersRepository.refresh()
+        CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
         container.stayInTouchRepository.refresh()
         container.callLogRepository.refresh()
         container.voicemailRepository.refresh()
@@ -865,6 +905,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.spamReputationRepository.refresh()
             container.stayInTouchRepository.refresh()
             container.callbackRemindersRepository.refresh()
+            CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
             container.contactUpiRepository.refresh()
             container.contactTagsRepository.refresh()
             container.callLogRepository.refresh()
@@ -1021,6 +1062,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        reminderWatcherScope.cancel()
         voiceNoteRecorderController.release()
         super.onCleared()
     }

@@ -5,13 +5,80 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import com.myphone.dialer.MainActivity
 import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.data.CallbackReminderStatus
+import com.myphone.dialer.data.CallbackRemindersRepository
+import com.myphone.dialer.ui.PhoneTab
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /**
- * Schedules and cancels callback reminder alarms safely across Android 10–16+ without requiring
- * `SCHEDULE_EXACT_ALARM` permission (falls back to `setAndAllowWhileIdle`).
+ * Schedules, syncs, and dispatches callback reminder alerts reliably across Android 10–16+.
  */
 object CallbackReminderScheduler {
+
+    const val ALERT_PREFS_NAME = "myphone_callback_reminder_alerts"
+    const val DEFAULT_OVERDUE_CATCHUP_WINDOW_MS = 12L * 3_600_000L
+
+    private val _dueReminderEvents = MutableSharedFlow<CallbackReminder>(
+        replay = 0,
+        extraBufferCapacity = 8,
+    )
+    val dueReminderEvents: SharedFlow<CallbackReminder> = _dueReminderEvents.asSharedFlow()
+
+    fun hasAlerted(
+        context: Context,
+        reminderId: Long,
+        remindAtMillis: Long,
+    ): Boolean {
+        val prefs = context.getSharedPreferences(ALERT_PREFS_NAME, Context.MODE_PRIVATE)
+        val key = alertKey(reminderId)
+        return prefs.contains(key) && prefs.getLong(key, Long.MIN_VALUE) == remindAtMillis
+    }
+
+    fun markAlerted(
+        context: Context,
+        reminderId: Long,
+        remindAtMillis: Long,
+    ) {
+        val prefs = context.getSharedPreferences(ALERT_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putLong(alertKey(reminderId), remindAtMillis).apply()
+    }
+
+    fun clearAlerted(
+        context: Context,
+        reminderId: Long,
+    ) {
+        val prefs = context.getSharedPreferences(ALERT_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().remove(alertKey(reminderId)).apply()
+    }
+
+    fun dispatchReminderAlert(
+        context: Context,
+        reminder: CallbackReminder,
+        forceNotify: Boolean = false,
+    ): Boolean {
+        if (reminder.status != CallbackReminderStatus.PENDING) return false
+        if (!forceNotify && hasAlerted(context, reminder.id, reminder.remindAtMillis)) {
+            return false
+        }
+        markAlerted(context, reminder.id, reminder.remindAtMillis)
+        CallNotificationManager.showCallbackReminderNotification(context, reminder)
+        runCatching {
+            val vibrator = context.getSystemService(Vibrator::class.java)
+            if (vibrator?.hasVibrator() == true) {
+                vibrator.vibrate(
+                    VibrationEffect.createWaveform(longArrayOf(0L, 250L, 120L, 250L), -1),
+                )
+            }
+        }
+        _dueReminderEvents.tryEmit(reminder)
+        return true
+    }
 
     fun schedule(context: Context, reminder: CallbackReminder): Boolean {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false
@@ -20,6 +87,16 @@ object CallbackReminderScheduler {
             reminderId = reminder.id,
             flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         ) ?: return false
+
+        val showIntent = PendingIntent.getActivity(
+            context,
+            (reminder.id.toInt() and 0x7FFF) + 40_000,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(MainActivity.EXTRA_OPEN_TAB, PhoneTab.RECENTS.name)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         val triggerAt = reminder.remindAtMillis.coerceAtLeast(System.currentTimeMillis() + 1_000L)
         return runCatching {
@@ -30,17 +107,24 @@ object CallbackReminderScheduler {
             }
             if (canExact) {
                 runCatching {
-                    alarmManager.setExactAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerAt,
+                    alarmManager.setAlarmClock(
+                        AlarmManager.AlarmClockInfo(triggerAt, showIntent),
                         pendingIntent,
                     )
                 }.onFailure {
-                    alarmManager.setAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerAt,
-                        pendingIntent,
-                    )
+                    runCatching {
+                        alarmManager.setExactAndAllowWhileIdle(
+                            AlarmManager.RTC_WAKEUP,
+                            triggerAt,
+                            pendingIntent,
+                        )
+                    }.onFailure {
+                        alarmManager.setAndAllowWhileIdle(
+                            AlarmManager.RTC_WAKEUP,
+                            triggerAt,
+                            pendingIntent,
+                        )
+                    }
                 }
             } else {
                 alarmManager.setAndAllowWhileIdle(
@@ -53,7 +137,31 @@ object CallbackReminderScheduler {
         }.getOrDefault(false)
     }
 
+    fun syncPendingReminders(
+        context: Context,
+        repository: CallbackRemindersRepository,
+        nowMillis: Long = System.currentTimeMillis(),
+        maxOverdueCatchUpMillis: Long = DEFAULT_OVERDUE_CATCHUP_WINDOW_MS,
+    ): Int {
+        var syncedCount = 0
+        for (reminder in repository.getActiveRemindersSnapshot()) {
+            if (reminder.remindAtMillis > nowMillis) {
+                if (schedule(context, reminder)) {
+                    syncedCount++
+                }
+            } else if (!hasAlerted(context, reminder.id, reminder.remindAtMillis) &&
+                (nowMillis - reminder.remindAtMillis) <= maxOverdueCatchUpMillis
+            ) {
+                if (dispatchReminderAlert(context, reminder)) {
+                    syncedCount++
+                }
+            }
+        }
+        return syncedCount
+    }
+
     fun cancel(context: Context, reminderId: Long) {
+        clearAlerted(context, reminderId)
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         val pendingIntent = buildPendingIntent(
             context = context,
@@ -63,6 +171,8 @@ object CallbackReminderScheduler {
         runCatching { alarmManager.cancel(pendingIntent) }
         runCatching { pendingIntent.cancel() }
     }
+
+    private fun alertKey(reminderId: Long): String = "alerted_$reminderId"
 
     private fun buildPendingIntent(
         context: Context,

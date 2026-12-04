@@ -19,12 +19,17 @@ class CallbackReminderReceiver : BroadcastReceiver() {
             ACTION_TRIGGER_REMINDER -> {
                 val reminder = repo.getReminderById(reminderId) ?: return
                 if (reminder.status == CallbackReminderStatus.PENDING) {
-                    CallNotificationManager.showCallbackReminderNotification(context, reminder)
+                    CallbackReminderScheduler.dispatchReminderAlert(
+                        context = context,
+                        reminder = reminder,
+                        forceNotify = true,
+                    )
                 }
             }
 
             ACTION_CALL_NOW -> {
                 val reminder = repo.getReminderById(reminderId)
+                CallbackReminderScheduler.clearAlerted(context, reminderId)
                 CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
                 repo.markCompleted(reminderId)
                 if (reminder != null && reminder.phoneNumber.isNotBlank()) {
@@ -34,11 +39,13 @@ class CallbackReminderReceiver : BroadcastReceiver() {
 
             ACTION_SNOOZE_15M -> {
                 CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
+                CallbackReminderScheduler.clearAlerted(context, reminderId)
                 val updated = repo.snoozeReminder(reminderId, snoozeMinutes = 15) ?: return
                 CallbackReminderScheduler.schedule(context, updated)
             }
 
             ACTION_DISMISS -> {
+                CallbackReminderScheduler.clearAlerted(context, reminderId)
                 CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
                 repo.dismissReminder(reminderId)
             }

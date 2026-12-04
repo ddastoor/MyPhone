@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.telecom.Call
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -14,6 +16,7 @@ import com.myphone.dialer.MainActivity
 import com.myphone.dialer.R
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.ui.PhoneTab
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.incall.InCallActivity
 
@@ -81,6 +84,16 @@ object CallNotificationManager {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = "Scheduled callback reminders"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0L, 300L, 150L, 300L)
+                enableLights(true)
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(remindersChannel)
@@ -187,6 +200,7 @@ object CallNotificationManager {
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_OPEN_TAB, PhoneTab.RECENTS.name)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -238,6 +252,8 @@ object CallNotificationManager {
             .setDeleteIntent(dismissIntent)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .addAction(0, "Call Now", callNowIntent)
             .addAction(0, "Snooze 15m", snoozeIntent)
