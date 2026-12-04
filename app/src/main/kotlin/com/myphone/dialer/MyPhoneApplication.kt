@@ -5,6 +5,7 @@ import com.myphone.dialer.data.BlockedNumbersRepository
 import com.myphone.dialer.data.CallLogRepository
 import com.myphone.dialer.data.CallNotesRepository
 import com.myphone.dialer.data.CallbackRemindersRepository
+import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.IvrShortcutsRepository
 import com.myphone.dialer.data.PreferredSimRepository
@@ -15,11 +16,13 @@ import com.myphone.dialer.data.StayInTouchRepository
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VoicemailRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.CallNotificationManager
 
 class AppContainer(application: Application) {
     val databaseHelper = AppDatabaseHelper(application)
     val settingsRepository = SettingsRepository(application)
+    val calendarRepository = CalendarRepository(application)
     val spamReputationRepository = SpamReputationRepository(
         dbHelper = databaseHelper,
         settingsRepository = settingsRepository,
@@ -76,5 +79,6 @@ class MyPhoneApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         CallNotificationManager.ensureChannels(this)
+        AppShortcutsPublisher.publish(this)
     }
 }

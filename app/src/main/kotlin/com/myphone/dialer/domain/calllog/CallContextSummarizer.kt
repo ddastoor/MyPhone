@@ -12,9 +12,15 @@ data class CallContextSummary(
     val lastCallSummary: String? = null,
     val latestNoteText: String? = null,
     val missedTodayCount: Int = 0,
+    val calendarContext: String? = null,
+    val contactAddress: String? = null,
 ) {
     val hasContent: Boolean
-        get() = !lastCallSummary.isNullOrBlank() || !latestNoteText.isNullOrBlank() || missedTodayCount > 0
+        get() = !lastCallSummary.isNullOrBlank() ||
+            !latestNoteText.isNullOrBlank() ||
+            missedTodayCount > 0 ||
+            !calendarContext.isNullOrBlank() ||
+            !contactAddress.isNullOrBlank()
 }
 
 /**

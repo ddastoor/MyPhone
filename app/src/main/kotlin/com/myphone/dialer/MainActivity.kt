@@ -94,10 +94,12 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 if (!hasPromptedDefaultOnLaunch) {
                     hasPromptedDefaultOnLaunch = true
-                    if (!DefaultDialerHelper.isDefaultDialer(this@MainActivity)) {
-                        launchDefaultDialerChooser()
-                    } else {
-                        requestMissingPermissions()
+                    if (!isDirectUtilityLaunch(intent)) {
+                        if (!DefaultDialerHelper.isDefaultDialer(this@MainActivity)) {
+                            launchDefaultDialerChooser()
+                        } else {
+                            requestMissingPermissions()
+                        }
                     }
                 }
             }
@@ -131,11 +133,28 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    private fun isDirectUtilityLaunch(intent: Intent?): Boolean =
+        intent?.action == ACTION_PROCESS_TEXT_DIAL || intent?.action == ACTION_TOGGLE_SPAM_SHIELD
+
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        intent.getStringExtra(EXTRA_OPEN_TAB)?.let { tabName ->
+            PhoneTab.entries.firstOrNull { it.name == tabName }?.let { tab ->
+                mainViewModel.selectTab(tab)
+            }
+        }
         when (intent.action) {
             ACTION_OPEN_DIALPAD, Intent.ACTION_CALL_BUTTON -> {
                 mainViewModel.openDialpad()
+            }
+            ACTION_PROCESS_TEXT_DIAL -> {
+                val number = intent.getStringExtra(EXTRA_DIAL_NUMBER).orEmpty()
+                if (number.isNotBlank()) {
+                    mainViewModel.openDialpad(number)
+                }
+            }
+            ACTION_TOGGLE_SPAM_SHIELD -> {
+                mainViewModel.toggleStrictFocusShield()
             }
             Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
                 val data: Uri? = intent.data
@@ -156,5 +175,9 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_OPEN_DIALPAD = "com.myphone.dialer.action.OPEN_DIALPAD"
+        const val ACTION_PROCESS_TEXT_DIAL = "com.myphone.dialer.action.PROCESS_TEXT_DIAL"
+        const val ACTION_TOGGLE_SPAM_SHIELD = "com.myphone.dialer.action.TOGGLE_SPAM_SHIELD"
+        const val EXTRA_DIAL_NUMBER = "extra_dial_number"
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
     }
 }

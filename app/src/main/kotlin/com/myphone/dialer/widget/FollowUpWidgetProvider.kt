@@ -1,0 +1,100 @@
+package com.myphone.dialer.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.widget.RemoteViews
+import com.myphone.dialer.MainActivity
+import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.R
+import com.myphone.dialer.ui.PhoneTab
+
+/**
+ * Home screen widget showing pending Callback Reminders and overdue Stay-in-Touch contacts.
+ */
+class FollowUpWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+    ) {
+        for (appWidgetId in appWidgetIds) {
+            val views = buildRemoteViews(context)
+            runCatching { appWidgetManager.updateAppWidget(appWidgetId, views) }
+        }
+    }
+
+    companion object {
+        fun buildRemoteViews(context: Context): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_followup)
+            val app = context.applicationContext as? MyPhoneApplication
+
+            var pendingCount = 0
+            var overdueCount = 0
+            var detailLine = "All caught up — tap to open MyPhone"
+
+            if (app != null) {
+                val reminders = runCatching {
+                    app.container.callbackRemindersRepository.getActiveRemindersSnapshot()
+                }.getOrDefault(emptyList())
+                pendingCount = reminders.size
+
+                val contacts = app.container.contactsRepository.contactsFlow.value
+                val callLogs = app.container.callLogRepository.callLogsFlow.value
+                val iso = app.container.settingsRepository.resolveDefaultCountryIso()
+                overdueCount = runCatching {
+                    contacts.count { contact ->
+                        app.container.stayInTouchRepository.computeStatusForContact(
+                            contact = contact,
+                            callLogs = callLogs,
+                            defaultCountryIso = iso,
+                        ).isOverdue
+                    }
+                }.getOrDefault(0)
+
+                val firstReminder = reminders.firstOrNull()
+                if (firstReminder != null) {
+                    val who = firstReminder.displayName.takeIf { it.isNotBlank() } ?: firstReminder.phoneNumber
+                    detailLine = "Next: $who"
+                } else if (overdueCount > 0) {
+                    detailLine = "$overdueCount stay-in-touch contact(s) due"
+                }
+            }
+
+            views.setTextViewText(
+                R.id.widget_followup_summary,
+                "$pendingCount reminders • $overdueCount overdue",
+            )
+            views.setTextViewText(R.id.widget_followup_detail, detailLine)
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_OPEN_TAB, PhoneTab.RECENTS.name)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pi = PendingIntent.getActivity(
+                context,
+                201,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_followup_root, pi)
+            return views
+        }
+
+        fun updateAll(context: Context) {
+            runCatching {
+                val manager = AppWidgetManager.getInstance(context) ?: return
+                val ids = manager.getAppWidgetIds(ComponentName(context, FollowUpWidgetProvider::class.java))
+                if (ids.isEmpty()) return
+                val views = buildRemoteViews(context)
+                for (id in ids) {
+                    manager.updateAppWidget(id, views)
+                }
+            }
+        }
+    }
+}

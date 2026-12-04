@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_speed_dial_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FFF8FAFD"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/widget_speed_dial_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Speed Dial"
+        android:textColor="#0B57D0"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_speed_dial_slot_1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="#FFE8F0FE"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:padding="8dp"
+        android:text="No speed dials"
+        android:textColor="#1F1F1F"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/widget_speed_dial_slot_2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="#FFE8F0FE"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:padding="8dp"
+        android:text=""
+        android:textColor="#1F1F1F"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/widget_speed_dial_slot_3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="#FFE8F0FE"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:padding="8dp"
+        android:text=""
+        android:textColor="#1F1F1F"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/widget_speed_dial_open"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:minHeight="36dp"
+        android:text="Open Dialpad"
+        android:textAllCaps="false"
+        android:textSize="12sp" />
+</LinearLayout>

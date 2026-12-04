@@ -63,8 +63,11 @@ import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
+import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.telecom.DefaultDialerHelper
+import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.myPhoneCardBorder
@@ -107,6 +110,11 @@ fun SettingsScreen(
     onOpenCallInsights: (() -> Unit)? = null,
     onExportVaultToUri: (suspend (Uri) -> Result<VaultExportSummary>)? = null,
     onImportVaultFromUri: (suspend (Uri) -> Result<VaultImportSummary>)? = null,
+    hasCalendarPermission: Boolean = false,
+    onRequestCalendarPermission: (() -> Unit)? = null,
+    onToggleStrictFocusShield: ((Boolean) -> Unit)? = null,
+    callLogs: List<CallLogEntry> = emptyList(),
+    onSaveCsvToUri: (suspend (Uri, CallLogExportFilter) -> Result<Int>)? = null,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -119,6 +127,7 @@ fun SettingsScreen(
     var showSpamModeDialog by remember { mutableStateOf(false) }
     var showSpeedDialManager by remember { mutableStateOf(false) }
     var editingSpeedDialDigit by remember { mutableStateOf<Int?>(null) }
+    var showCsvExportDialog by remember { mutableStateOf(false) }
 
     val exportVaultLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -243,6 +252,22 @@ fun SettingsScreen(
                         checked = settings.allowRepeatCallerBreakthrough,
                         onCheckedChange = onSetRepeatCallerBreakthrough,
                         switchModifier = Modifier.testTag("settings_repeat_caller_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                    val shieldActive = settings.isStrictFocusShieldActive()
+                    SettingsSwitchRow(
+                        title = "Strict Focus Shield (60m)",
+                        subtitle = if (shieldActive) {
+                            "Active — non-contacts & suspected spam blocked while contacts & verified callers ring"
+                        } else {
+                            "Silence/reject non-contacts for 60 minutes (also toggleable from Quick Settings)"
+                        },
+                        checked = shieldActive,
+                        onCheckedChange = { enabled -> onToggleStrictFocusShield?.invoke(enabled) },
+                        switchModifier = Modifier.testTag("strict_focus_shield_toggle"),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -440,6 +465,20 @@ fun SettingsScreen(
                             }
                         },
                     )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                    SettingsNavRow(
+                        title = "Calendar meeting context & dial-in",
+                        subtitle = if (hasCalendarPermission) {
+                            "Enabled — shows caller meeting context, busy SMS, & dial-in bridge"
+                        } else {
+                            "Optional — tap to grant Calendar access for meeting context"
+                        },
+                        onClick = { onRequestCalendarPermission?.invoke() },
+                        modifier = Modifier.testTag("settings_calendar_context_row"),
+                    )
                 }
             }
 
@@ -481,6 +520,16 @@ fun SettingsScreen(
                         subtitle = "Talk time per SIM, top contacts, and offline spam analytics",
                         onClick = { onOpenCallInsights?.invoke() },
                         modifier = Modifier.testTag("settings_call_insights_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                    SettingsNavRow(
+                        title = "Export Call Log (Sheets / CSV)",
+                        subtitle = "Open RFC-4180 billing & call log CSV in Google Sheets or save to Drive",
+                        onClick = { showCsvExportDialog = true },
+                        modifier = Modifier.testTag("export_call_log_sheets_button"),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -858,6 +907,15 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showSpamModeDialog = false }) { Text("Close") }
             },
+        )
+    }
+
+    if (showCsvExportDialog) {
+        CallLogCsvExportDialog(
+            callLogs = callLogs,
+            onDismiss = { showCsvExportDialog = false },
+            onSaveCsvToUri = onSaveCsvToUri,
+            onFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
         )
     }
 }

@@ -126,6 +126,7 @@ fun BlockedNumbersScreen(
     onEvaluateTestSpam: ((number: String, isSavedContact: Boolean) -> SpamAssessment)? = null,
     onAddRuleWithExpiry: ((pattern: String, label: String, expiresAtMillis: Long?) -> AddRuleResult)? = null,
     onUpdateRuleWithExpiry: ((id: Long, pattern: String, label: String, enabled: Boolean, expiresAtMillis: Long?) -> AddRuleResult)? = null,
+    onToggleStrictFocusShield: ((Boolean) -> Unit)? = null,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var editingRule by remember { mutableStateOf<BlockRule?>(null) }
@@ -312,6 +313,22 @@ fun BlockedNumbersScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                 },
+                            )
+                            val shieldActive = settings.isStrictFocusShieldActive()
+                            FilterChip(
+                                selected = shieldActive,
+                                onClick = { onToggleStrictFocusShield?.invoke(!shieldActive) },
+                                label = {
+                                    Text(if (shieldActive) "Strict Focus ON" else "Strict Focus")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                modifier = Modifier.testTag("blocked_focus_shield_chip"),
                             )
                         }
                     }

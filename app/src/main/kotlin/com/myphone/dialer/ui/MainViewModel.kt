@@ -25,6 +25,7 @@ import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchRecord
 import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
 import com.myphone.dialer.data.VoicemailItem
@@ -39,18 +40,26 @@ import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.CallLogGrouper
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.export.CallLogCsvExporter
+import com.myphone.dialer.domain.export.CallLogExportFilter
+import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.domain.search.T9DialerSearchEngine
 import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamReputationRecord
+import com.myphone.dialer.system.AppShortcutsPublisher
+import com.myphone.dialer.system.SpamShieldTileService
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.CallNotificationManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
+import com.myphone.dialer.telecom.CompletedCallFollowUp
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.SimAccountOption
+import com.myphone.dialer.widget.FollowUpWidgetProvider
+import com.myphone.dialer.widget.SpeedDialWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -110,6 +119,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val stayInTouchFlow: StateFlow<Map<String, StayInTouchRecord>> =
         container.stayInTouchRepository.cadencesFlow
     val inCallState: StateFlow<InCallUiState> = CallManager.uiState
+    val recentCompletedCallFollowUp: StateFlow<CompletedCallFollowUp?> = CallManager.lastCompletedCall
+
+    private val _hasCalendarPermission = MutableStateFlow(container.calendarRepository.hasReadCalendarPermission())
+    val hasCalendarPermission: StateFlow<Boolean> = _hasCalendarPermission.asStateFlow()
+
+    private val _upcomingMeetingDialIn = MutableStateFlow<UpcomingMeetingDialIn?>(null)
+    val upcomingMeetingDialIn: StateFlow<UpcomingMeetingDialIn?> = _upcomingMeetingDialIn.asStateFlow()
+
+    private var dismissedMeetingEventId: Long? = null
 
     private val _selectedTab = MutableStateFlow(PhoneTab.RECENTS)
     val selectedTab: StateFlow<PhoneTab> = _selectedTab.asStateFlow()
@@ -267,6 +285,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.stayInTouchRepository.refresh()
         container.callLogRepository.refresh()
         container.voicemailRepository.refresh()
+        refreshCalendarContext()
+        refreshSystemSurfaces()
+    }
+
+    fun refreshCalendarContext() {
+        val granted = container.calendarRepository.hasReadCalendarPermission()
+        _hasCalendarPermission.value = granted
+        if (!granted) {
+            _upcomingMeetingDialIn.value = null
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val events = runCatching {
+                container.calendarRepository.queryTodayAndUpcomingEvents()
+            }.getOrDefault(emptyList())
+            val next = com.myphone.dialer.data.CalendarRepository.findNextMeetingDialIn(events)
+            _upcomingMeetingDialIn.value = if (next != null && next.eventId == dismissedMeetingEventId) {
+                null
+            } else {
+                next
+            }
+        }
+    }
+
+    fun dismissNextMeetingCard() {
+        dismissedMeetingEventId = _upcomingMeetingDialIn.value?.eventId
+        _upcomingMeetingDialIn.value = null
+    }
+
+    fun dismissCompletedCallFollowUp() {
+        CallManager.clearLastCompletedCall()
+    }
+
+    fun toggleStrictFocusShield(enabled: Boolean? = null) {
+        viewModelScope.launch {
+            val target = enabled ?: !settingsFlow.value.isStrictFocusShieldActive()
+            container.settingsRepository.setStrictFocusShield(
+                enabled = target,
+                durationMillis = SpamShieldTileService.STRICT_SHIELD_DURATION_MILLIS,
+            )
+            refreshSystemSurfaces()
+        }
+    }
+
+    suspend fun exportTextToUri(uri: Uri, content: String): Result<Unit> = withContext(Dispatchers.IO) {
+        DocumentShareHelper.writeTextToUri(app.contentResolver, uri, content)
+    }
+
+    suspend fun exportCallLogCsvToUri(uri: Uri, filter: CallLogExportFilter): Result<Int> = withContext(Dispatchers.IO) {
+        val entries = CallLogCsvExporter.filterEntries(callLogsFlow.value, filter)
+        val csv = CallLogCsvExporter.exportCsv(callLogsFlow.value, filter)
+        DocumentShareHelper.writeTextToUri(app.contentResolver, uri, csv).map { entries.size }
+    }
+
+    private fun refreshSystemSurfaces() {
+        AppShortcutsPublisher.publish(app)
+        SpeedDialWidgetProvider.updateAll(app)
+        FollowUpWidgetProvider.updateAll(app)
     }
 
     fun selectTab(tab: PhoneTab) {
@@ -356,6 +432,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleFavorite(contact: PhoneContact) {
         container.contactsRepository.toggleFavorite(contact)
+        refreshSystemSurfaces()
     }
 
     fun deleteContact(contact: PhoneContact) {
@@ -609,6 +686,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (created != null) {
             CallbackReminderScheduler.schedule(app, created)
         }
+        refreshSystemSurfaces()
         return created
     }
 
@@ -618,18 +696,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (updated != null) {
             CallbackReminderScheduler.schedule(app, updated)
         }
+        refreshSystemSurfaces()
     }
 
     fun completeCallbackReminder(reminderId: Long) {
         CallbackReminderScheduler.cancel(app, reminderId)
         CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
         container.callbackRemindersRepository.markCompleted(reminderId)
+        refreshSystemSurfaces()
     }
 
     fun dismissCallbackReminder(reminderId: Long) {
         CallbackReminderScheduler.cancel(app, reminderId)
         CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
         container.callbackRemindersRepository.dismissReminder(reminderId)
+        refreshSystemSurfaces()
     }
 
     // Stay-in-touch cadences
@@ -639,6 +720,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             cadence = cadence,
             defaultCountryIso = resolveDefaultCountryIso(),
         )
+        refreshSystemSurfaces()
     }
 
     // MyPhone Vault SAF export / import
@@ -705,10 +787,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Speed dial (2-9)
     fun assignSpeedDial(digit: Int, phoneNumber: String, displayLabel: String = "") {
         container.speedDialRepository.assign(digit, phoneNumber, displayLabel)
+        refreshSystemSurfaces()
     }
 
     fun clearSpeedDial(digit: Int) {
         container.speedDialRepository.clear(digit)
+        refreshSystemSurfaces()
     }
 
     // Dual-SIM per contact

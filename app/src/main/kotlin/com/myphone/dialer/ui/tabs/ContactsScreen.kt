@@ -1,5 +1,8 @@
 package com.myphone.dialer.ui.tabs
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,16 +33,26 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Message
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -60,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,22 +81,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.export.CallDossierFormatter
+import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.domain.qr.QrCodeGenerator
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
+import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.SimAccountOption
+import kotlinx.coroutines.launch
 import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
@@ -299,7 +321,18 @@ fun ContactDetailSheet(
     onScheduleReminder: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long) -> Unit)? = null,
     stayInTouchCadence: StayInTouchCadence = StayInTouchCadence.OFF,
     onSelectStayInTouchCadence: ((StayInTouchCadence) -> Unit)? = null,
+    contactCallNotes: List<CallNote> = emptyList(),
+    onMeetVideoCall: ((PhoneContact) -> Unit)? = null,
+    onAddGoogleTask: ((PhoneContact) -> Unit)? = null,
+    onSaveGoogleKeep: ((PhoneContact) -> Unit)? = null,
+    onExportDossierDocs: ((PhoneContact, String) -> Unit)? = null,
+    onSaveDossierMarkdownToUri: (suspend (Uri, String) -> Result<Unit>)? = null,
+    onNavigateAddress: ((String) -> Unit)? = null,
+    onFollowUpEmail: ((PhoneContact, String) -> Unit)? = null,
+    onPayNumber: ((String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showQrDialog by remember { mutableStateOf(false) }
     var showSimDialog by remember { mutableStateOf(false) }
     var showIvrDialog by remember { mutableStateOf(false) }
@@ -307,6 +340,31 @@ fun ContactDetailSheet(
     var editingCallNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     var showReportSpamDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
+    var showExportDocsDialog by remember { mutableStateOf(false) }
+
+    val latestNoteText = remember(recentCalls, contactCallNotes) {
+        recentCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
+            ?: contactCallNotes.firstOrNull { it.noteText.isNotBlank() }?.noteText
+            ?: ""
+    }
+
+    val dossierMarkdown = remember(contact, recentCalls, contactCallNotes) {
+        CallDossierFormatter.formatMarkdown(contact, recentCalls, contactCallNotes)
+    }
+
+    val saveDossierLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            if (onSaveDossierMarkdownToUri != null) {
+                onSaveDossierMarkdownToUri(uri, dossierMarkdown)
+            } else {
+                DocumentShareHelper.writeTextToUri(context.contentResolver, uri, dossierMarkdown)
+            }
+            showExportDocsDialog = false
+        }
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -452,6 +510,155 @@ fun ContactDetailSheet(
                         }
                     }
                 }
+            }
+
+            if (!contact.postalAddress.isNullOrBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = myPhoneCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable {
+                            val addr = contact.postalAddress
+                            if (onNavigateAddress != null) {
+                                onNavigateAddress(addr)
+                            } else {
+                                WorkspaceActionsHelper.launchMapsNavigation(context, addr)
+                            }
+                        }
+                        .testTag("contact_action_navigate_maps"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = "Navigate",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Address & Navigate", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = contact.postalAddress,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (contact.primaryNumber.isNotBlank()) {
+                    AssistChip(
+                        onClick = {
+                            if (onMeetVideoCall != null) {
+                                onMeetVideoCall(contact)
+                            } else {
+                                VideoCallIntegrationHelper.launchMeetVideoCall(
+                                    context = context,
+                                    rawNumber = contact.primaryNumber,
+                                    contactId = if (contact.isLocalOnly) null else contact.id,
+                                )
+                            }
+                        },
+                        label = { Text("Meet Video") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_meet_video"),
+                    )
+                    AssistChip(
+                        onClick = {
+                            if (onAddGoogleTask != null) {
+                                onAddGoogleTask(contact)
+                            } else {
+                                WorkspaceActionsHelper.launchGoogleTasks(
+                                    context = context,
+                                    title = "Follow up with ${contact.displayName}",
+                                    notes = latestNoteText,
+                                )
+                            }
+                        },
+                        label = { Text("Add to Tasks") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.TaskAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_google_tasks"),
+                    )
+                    AssistChip(
+                        onClick = {
+                            if (onSaveGoogleKeep != null) {
+                                onSaveGoogleKeep(contact)
+                            } else {
+                                WorkspaceActionsHelper.launchGoogleKeep(
+                                    context = context,
+                                    subject = "Call note: ${contact.displayName}",
+                                    body = latestNoteText.ifBlank { "Follow up with ${contact.displayName} (${contact.primaryNumber})" },
+                                )
+                            }
+                        },
+                        label = { Text("Save to Keep") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_google_keep"),
+                    )
+                    AssistChip(
+                        onClick = {
+                            if (onPayNumber != null) {
+                                onPayNumber(contact.primaryNumber)
+                            } else {
+                                PaymentLaunchHelper.launchPayNumber(context, contact.primaryNumber)
+                            }
+                        },
+                        label = { Text("Pay Number") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("action_pay_number"),
+                    )
+                }
+                if (contact.email.isNotBlank()) {
+                    AssistChip(
+                        onClick = {
+                            if (onFollowUpEmail != null) {
+                                onFollowUpEmail(contact, latestNoteText)
+                            } else {
+                                WorkspaceActionsHelper.launchFollowUpEmail(
+                                    context = context,
+                                    email = contact.email,
+                                    callerLabel = contact.displayName,
+                                    latestNote = latestNoteText,
+                                )
+                            }
+                        },
+                        label = { Text("Follow-Up Email") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_followup_email"),
+                    )
+                }
+                AssistChip(
+                    onClick = { showExportDocsDialog = true },
+                    label = { Text("Export Brief to Docs") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    modifier = Modifier.testTag("contact_action_export_docs"),
+                )
             }
 
             if (onSelectPreferredSim != null) {
@@ -990,6 +1197,76 @@ fun ContactDetailSheet(
             onConfirm = { noteText, remindAtMillis ->
                 onScheduleReminder(contact.primaryNumber, contact.displayName, noteText, remindAtMillis)
                 showReminderDialog = false
+            },
+        )
+    }
+
+    if (showExportDocsDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportDocsDialog = false },
+            shape = MaterialTheme.shapes.large,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text("Export Brief to Docs") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_export_docs_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Compiled contact details, ${recentCalls.size} calls, and ${contactCallNotes.size} call notes.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = {
+                            if (onExportDossierDocs != null) {
+                                onExportDossierDocs(contact, dossierMarkdown)
+                            } else {
+                                DocumentShareHelper.launchOpenInDocs(
+                                    context = context,
+                                    fileName = CallDossierFormatter.suggestedMarkdownFileName(contact),
+                                    content = dossierMarkdown,
+                                    title = "Contact Call Dossier: ${contact.displayName}",
+                                )
+                            }
+                            showExportDocsDialog = false
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("contact_export_open_docs"),
+                    ) {
+                        Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open in Google Docs")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                saveDossierLauncher.launch(CallDossierFormatter.suggestedMarkdownFileName(contact))
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("contact_export_save_md"),
+                    ) {
+                        Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save Markdown (.md)")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showExportDocsDialog = false }) {
+                    Text("Close")
+                }
             },
         )
     }

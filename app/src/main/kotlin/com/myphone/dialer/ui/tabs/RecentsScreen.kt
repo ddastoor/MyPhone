@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -85,6 +86,7 @@ import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
+import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -127,6 +129,7 @@ fun RecentsScreen(
     onSnoozeReminder: ((Long) -> Unit)? = null,
     onCompleteReminder: ((Long) -> Unit)? = null,
     onAddBlockRuleWithExpiry: ((pattern: String, label: String, expiresAtMillis: Long?) -> AddRuleResult)? = null,
+    onMeetVideoCall: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
@@ -267,6 +270,13 @@ fun RecentsScreen(
                             } else {
                                 null
                             },
+                            onMeetVideo = {
+                                if (onMeetVideoCall != null) {
+                                    onMeetVideoCall(item.primaryEntry.number)
+                                } else {
+                                    VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
+                                }
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -318,6 +328,13 @@ fun RecentsScreen(
                             } else {
                                 null
                             },
+                            onMeetVideo = {
+                                if (onMeetVideoCall != null) {
+                                    onMeetVideoCall(item.primaryEntry.number)
+                                } else {
+                                    VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
+                                }
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -368,6 +385,13 @@ fun RecentsScreen(
                                 { reminderEntry = item.primaryEntry }
                             } else {
                                 null
+                            },
+                            onMeetVideo = {
+                                if (onMeetVideoCall != null) {
+                                    onMeetVideoCall(item.primaryEntry.number)
+                                } else {
+                                    VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
+                                }
                             },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
@@ -798,6 +822,7 @@ private fun RecentCallRow(
     onShowDetails: () -> Unit,
     onDirectChat: (() -> Unit)? = null,
     onRemind: (() -> Unit)? = null,
+    onMeetVideo: (() -> Unit)? = null,
     onDelete: () -> Unit,
 ) {
     val entry = item.primaryEntry
@@ -976,6 +1001,14 @@ private fun RecentCallRow(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             ActionChip(Icons.Rounded.Message, "Message", onMessage)
+                            if (onMeetVideo != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.Videocam,
+                                    label = "Meet Video",
+                                    onClick = onMeetVideo,
+                                    modifier = Modifier.testTag("recent_action_meet_video_${entry.id}"),
+                                )
+                            }
                             if (onDirectChat != null) {
                                 ActionChip(
                                     icon = Icons.AutoMirrored.Rounded.Chat,

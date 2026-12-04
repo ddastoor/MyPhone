@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
@@ -75,8 +76,13 @@ data class AppSettings(
     val hideBlockedAndSpamInAllRecents: Boolean = false,
     val vibrateOnCallConnected: Boolean = true,
     val autoSpeakerWhenFlatEnabled: Boolean = false,
+    val strictFocusShieldEnabled: Boolean = false,
+    val strictFocusShieldUntilMillis: Long = 0L,
 ) {
-    fun toBlockingSettings(): BlockingSettings = BlockingSettings(
+    fun isStrictFocusShieldActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        strictFocusShieldEnabled && (strictFocusShieldUntilMillis == 0L || nowMillis < strictFocusShieldUntilMillis)
+
+    fun toBlockingSettings(nowMillis: Long = System.currentTimeMillis()): BlockingSettings = BlockingSettings(
         blockUnknownPrivate = blockUnknownPrivate,
         allowContactsBypassPatterns = allowContactsBypassPatterns,
         filterSuspectedSpam = filterSuspectedSpam,
@@ -86,6 +92,7 @@ data class AppSettings(
         customScheduleEndMinute = customScheduleEndMinute,
         spamProtectionMode = spamProtectionMode,
         strictTelemarketerScreening = strictTelemarketerScreening,
+        strictFocusShieldActive = isStrictFocusShieldActive(nowMillis),
     )
 
     companion object {
@@ -243,6 +250,18 @@ class SettingsRepository(
         updatePreference { it[KEY_AUTO_SPEAKER_WHEN_FLAT] = enabled }
     }
 
+    suspend fun setStrictFocusShield(
+        enabled: Boolean,
+        durationMillis: Long = 60L * 60_000L,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        val until = if (enabled && durationMillis > 0L) nowMillis + durationMillis else 0L
+        updatePreference { prefs ->
+            prefs[KEY_STRICT_FOCUS_SHIELD_ENABLED] = enabled
+            prefs[KEY_STRICT_FOCUS_SHIELD_UNTIL] = until
+        }
+    }
+
     suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
         val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
         val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
@@ -285,6 +304,8 @@ class SettingsRepository(
             prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = dto.hideBlockedAndSpamInAllRecents
             prefs[KEY_VIBRATE_ON_CALL_CONNECTED] = dto.vibrateOnCallConnected
             prefs[KEY_AUTO_SPEAKER_WHEN_FLAT] = dto.autoSpeakerWhenFlatEnabled
+            prefs[KEY_STRICT_FOCUS_SHIELD_ENABLED] = dto.strictFocusShieldEnabled
+            prefs[KEY_STRICT_FOCUS_SHIELD_UNTIL] = dto.strictFocusShieldUntilMillis
         }
     }
 
@@ -347,6 +368,8 @@ class SettingsRepository(
             hideBlockedAndSpamInAllRecents = prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] ?: false,
             vibrateOnCallConnected = prefs[KEY_VIBRATE_ON_CALL_CONNECTED] ?: true,
             autoSpeakerWhenFlatEnabled = prefs[KEY_AUTO_SPEAKER_WHEN_FLAT] ?: false,
+            strictFocusShieldEnabled = prefs[KEY_STRICT_FOCUS_SHIELD_ENABLED] ?: false,
+            strictFocusShieldUntilMillis = prefs[KEY_STRICT_FOCUS_SHIELD_UNTIL] ?: 0L,
         )
     }
 
@@ -375,5 +398,7 @@ class SettingsRepository(
         private val KEY_HIDE_BLOCKED_SPAM_IN_ALL = booleanPreferencesKey("hide_blocked_and_spam_in_all_recents")
         private val KEY_VIBRATE_ON_CALL_CONNECTED = booleanPreferencesKey("vibrate_on_call_connected")
         private val KEY_AUTO_SPEAKER_WHEN_FLAT = booleanPreferencesKey("auto_speaker_when_flat_enabled")
+        private val KEY_STRICT_FOCUS_SHIELD_ENABLED = booleanPreferencesKey("strict_focus_shield_enabled")
+        private val KEY_STRICT_FOCUS_SHIELD_UNTIL = longPreferencesKey("strict_focus_shield_until_millis")
     }
 }

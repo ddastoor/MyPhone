@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchStatus
+import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
@@ -71,12 +74,15 @@ fun FavoritesScreen(
     modifier: Modifier = Modifier,
     stayInTouchStatuses: Map<Long, StayInTouchStatus> = emptyMap(),
     onSelectStayInTouchCadence: ((PhoneContact, StayInTouchCadence) -> Unit)? = null,
+    upcomingMeetingDialIn: UpcomingMeetingDialIn? = null,
+    onJoinMeetingDialIn: ((UpcomingMeetingDialIn) -> Unit)? = null,
+    onDismissMeetingDialIn: (() -> Unit)? = null,
 ) {
     val favorites = remember(contacts) { contacts.filter { it.isFavorite } }
     var showAddFavoriteDialog by remember { mutableStateOf(false) }
     var cadenceEditingContact by remember { mutableStateOf<PhoneContact?>(null) }
 
-    if (favorites.isEmpty() && frequentContacts.isEmpty()) {
+    if (favorites.isEmpty() && frequentContacts.isEmpty() && upcomingMeetingDialIn == null) {
         Box(
             modifier = modifier.fillMaxSize().padding(32.dp),
             contentAlignment = Alignment.Center,
@@ -126,6 +132,62 @@ fun FavoritesScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (upcomingMeetingDialIn != null) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("favorites_meeting_dialin_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Event,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = upcomingMeetingDialIn.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = upcomingMeetingDialIn.bridge.dialableString,
+                                    style = TabularLabelStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (onJoinMeetingDialIn != null) {
+                                        onJoinMeetingDialIn(upcomingMeetingDialIn)
+                                    } else {
+                                        onCallNumber(upcomingMeetingDialIn.bridge.dialableString)
+                                    }
+                                },
+                            ) {
+                                Text("Join")
+                            }
+                            if (onDismissMeetingDialIn != null) {
+                                IconButton(onClick = onDismissMeetingDialIn, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

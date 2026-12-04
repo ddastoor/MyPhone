@@ -42,13 +42,17 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.HeadsetMic
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SwapCalls
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -84,6 +88,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -99,6 +104,7 @@ import kotlin.math.roundToInt
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.domain.calllog.CallContextSummary
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -168,13 +174,18 @@ fun InCallScreen(
     currentNote: String = "",
     onSaveNote: (String) -> Unit = {},
     callContext: CallContextSummary? = state.callContext,
+    onEscalateToMeet: (() -> Unit)? = null,
+    onStartTimer: ((Int) -> Unit)? = null,
+    onNavigateToAddress: ((String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val primary = state.primaryCall
     var showKeypad by remember { mutableStateOf(false) }
     var dtmfSequence by remember { mutableStateOf("") }
     var showQuickReplies by remember { mutableStateOf(false) }
     var showAudioRoutes by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
+    var showTimerDialog by remember { mutableStateOf(false) }
     val isCompactHeight = LocalConfiguration.current.screenHeightDp < 680
 
     val hostView = LocalView.current
@@ -433,32 +444,96 @@ fun InCallScreen(
 
                     if (!showKeypad) {
                         Spacer(Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (currentNote.isNotBlank()) InCallButtonActiveContainer else InCallButtonContainer,
-                            border = if (currentNote.isNotBlank()) null else myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
-                            modifier = Modifier
-                                .heightIn(min = 28.dp, max = 34.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { showNoteDialog = true }
-                                .testTag("incall_action_note"),
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (currentNote.isNotBlank()) InCallButtonActiveContainer else InCallButtonContainer,
+                                border = if (currentNote.isNotBlank()) null else myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
+                                modifier = Modifier
+                                    .heightIn(min = 28.dp, max = 34.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { showNoteDialog = true }
+                                    .testTag("incall_action_note"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Call note",
-                                    tint = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = if (currentNote.isNotBlank()) "Note saved" else "Note",
-                                    color = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Call note",
+                                        tint = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (currentNote.isNotBlank()) "Note saved" else "Note",
+                                        color = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                            if (!isIncoming) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = InCallButtonContainer,
+                                    border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 28.dp, max = 34.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { onEscalateToMeet?.invoke() }
+                                        .testTag("incall_action_meet_video"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Videocam,
+                                            contentDescription = "Meet / Video",
+                                            tint = InCallOnBackground,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "Meet",
+                                            color = InCallOnBackground,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = InCallButtonContainer,
+                                    border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 28.dp, max = 34.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { showTimerDialog = true }
+                                        .testTag("incall_action_set_timer"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Timer,
+                                            contentDescription = "Set timer",
+                                            tint = InCallOnBackground,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "Timer",
+                                            color = InCallOnBackground,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -477,6 +552,59 @@ fun InCallScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
+                                if (!callContext.calendarContext.isNullOrBlank()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.testTag("incall_calendar_context_chip"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Event,
+                                            contentDescription = null,
+                                            tint = InCallStatusAccent,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = callContext.calendarContext,
+                                            color = InCallStatusAccent,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (!callContext.contactAddress.isNullOrBlank()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                val addr = callContext.contactAddress
+                                                if (onNavigateToAddress != null) {
+                                                    onNavigateToAddress(addr)
+                                                } else {
+                                                    WorkspaceActionsHelper.launchMapsNavigation(context, addr)
+                                                }
+                                            }
+                                            .testTag("incall_address_navigate_chip"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocationOn,
+                                            contentDescription = "Navigate to address",
+                                            tint = InCallOnBackground,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = callContext.contactAddress,
+                                            color = InCallOnBackground,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                                 if (!callContext.latestNoteText.isNullOrBlank()) {
                                     Text(
                                         text = "Note: ${callContext.latestNoteText}",
@@ -777,6 +905,27 @@ fun InCallScreen(
             title = { Text("Decline with message", color = InCallOnBackground) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.busyDeclineMessage?.takeIf { it.isNotBlank() }?.let { busyReply ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = GoogleBluePrimaryContainerLight,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showQuickReplies = false
+                                    onDecline(busyReply)
+                                }
+                                .testTag("incall_busy_decline_option"),
+                        ) {
+                            Text(
+                                text = busyReply,
+                                color = GoogleBlueOnPrimaryContainerLight,
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                     quickResponses.forEach { reply ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -1012,6 +1161,61 @@ fun InCallScreen(
                     ) {
                         Text("Cancel", color = InCallStatusAccent)
                     }
+                }
+            },
+        )
+    }
+
+    if (showTimerDialog) {
+        val presets = listOf(
+            5 to "incall_timer_preset_5m",
+            10 to "incall_timer_preset_10m",
+            15 to "incall_timer_preset_15m",
+            30 to "incall_timer_preset_30m",
+        )
+        AlertDialog(
+            onDismissRequest = { showTimerDialog = false },
+            containerColor = Color.White,
+            titleContentColor = InCallOnBackground,
+            textContentColor = InCallOnBackground,
+            title = { Text("Start call timebox timer", color = InCallOnBackground) },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("incall_timer_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    presets.forEach { (minutes, tag) ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = GoogleSurfaceContainerLowLight,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showTimerDialog = false
+                                    if (onStartTimer != null) {
+                                        onStartTimer(minutes)
+                                    } else {
+                                        val label = primary?.displayName?.takeIf { it.isNotBlank() }
+                                            ?: primary?.number.orEmpty()
+                                        WorkspaceActionsHelper.launchCallTimer(context, minutes, label)
+                                    }
+                                }
+                                .testTag(tag),
+                        ) {
+                            Text(
+                                text = "$minutes min",
+                                color = InCallOnBackground,
+                                style = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(14.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTimerDialog = false }) {
+                    Text("Cancel", color = InCallStatusAccent)
                 }
             },
         )

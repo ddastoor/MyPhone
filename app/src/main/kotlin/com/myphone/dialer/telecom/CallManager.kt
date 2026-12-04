@@ -10,6 +10,7 @@ import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import androidx.core.os.BundleCompat
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
 import com.myphone.dialer.domain.calllog.CallContextSummary
 import com.myphone.dialer.domain.calllog.CallDirectionType
@@ -62,6 +63,16 @@ data class ManagedCallUi(
         get() = spamVerdict.isSpam
 }
 
+data class CompletedCallFollowUp(
+    val number: String,
+    val displayName: String? = null,
+    val direction: CallDirectionType,
+    val durationSeconds: Long,
+    val endedAtMillis: Long,
+    val latestNote: String? = null,
+    val contactEmail: String? = null,
+)
+
 data class InCallUiState(
     val primaryCall: ManagedCallUi? = null,
     val secondaryCall: ManagedCallUi? = null,
@@ -75,6 +86,7 @@ data class InCallUiState(
     val canMergeConference: Boolean = false,
     val elapsedSeconds: Long = 0L,
     val callContext: CallContextSummary? = null,
+    val busyDeclineMessage: String? = null,
 ) {
     val hasActiveOrRingingCall: Boolean
         get() = primaryCall != null
@@ -116,6 +128,13 @@ object CallManager {
 
     private val _uiState = MutableStateFlow(InCallUiState())
     val uiState: StateFlow<InCallUiState> = _uiState.asStateFlow()
+
+    private val _lastCompletedCall = MutableStateFlow<CompletedCallFollowUp?>(null)
+    val lastCompletedCall: StateFlow<CompletedCallFollowUp?> = _lastCompletedCall.asStateFlow()
+
+    fun clearLastCompletedCall() {
+        _lastCompletedCall.value = null
+    }
 
     init {
         scope.launch {
@@ -458,6 +477,7 @@ object CallManager {
                 canMergeConference = false,
                 elapsedSeconds = 0L,
                 callContext = null,
+                busyDeclineMessage = null,
             )
             (inCallService as? PhoneInCallService)?.onAllCallsEnded()
             return
@@ -481,8 +501,38 @@ object CallManager {
         }
 
         val app = context.applicationContext as? MyPhoneApplication
+        val matchedContact = if (app != null) {
+            runCatching { app.container.contactsRepository.lookupContactByNumber(primaryUi.number) }.getOrNull()
+        } else {
+            null
+        }
+        val contactAddress = matchedContact?.postalAddress?.takeIf { it.isNotBlank() }
+
+        val isRinging = primary.state == Call.STATE_RINGING || primary.state == Call.STATE_SIMULATED_RINGING
+        var calendarContext: String? = null
+        var busyDeclineMessage: String? = null
+        if (app != null && app.container.calendarRepository.hasReadCalendarPermission()) {
+            val events = runCatching {
+                app.container.calendarRepository.queryTodayAndUpcomingEvents()
+            }.getOrDefault(emptyList())
+            if (events.isNotEmpty()) {
+                val matchedEvent = CalendarRepository.findMatchingCallerEvent(
+                    events = events,
+                    callerName = primaryUi.displayName ?: matchedContact?.displayName,
+                    callerNumber = primaryUi.number,
+                    callerEmail = matchedContact?.email,
+                )
+                calendarContext = matchedEvent?.let { CalendarRepository.formatEventContextLabel(it) }
+                if (isRinging) {
+                    busyDeclineMessage = CalendarRepository.findActiveBusyEvent(events)?.let {
+                        CalendarRepository.buildBusySmartDeclineMessage(it)
+                    }
+                }
+            }
+        }
+
         val callContext = if (app != null) {
-            runCatching {
+            val baseSummary = runCatching {
                 CallContextSummarizer.summarize(
                     rawNumber = primaryUi.number,
                     callLogs = app.container.callLogRepository.callLogsFlow.value,
@@ -492,6 +542,19 @@ object CallManager {
                     excludeCallStartedAtMillis = primaryUi.addedAtMillis,
                 )
             }.getOrNull()
+            if (baseSummary != null) {
+                baseSummary.copy(
+                    calendarContext = calendarContext,
+                    contactAddress = contactAddress,
+                )
+            } else if (!calendarContext.isNullOrBlank() || !contactAddress.isNullOrBlank()) {
+                CallContextSummary(
+                    calendarContext = calendarContext,
+                    contactAddress = contactAddress,
+                )
+            } else {
+                null
+            }
         } else {
             null
         }
@@ -504,6 +567,7 @@ object CallManager {
             canMergeConference = canMerge,
             elapsedSeconds = elapsed,
             callContext = callContext,
+            busyDeclineMessage = busyDeclineMessage,
         )
 
         if (primary.state == Call.STATE_ACTIVE) {
@@ -707,6 +771,28 @@ object CallManager {
                 simLabel = session.simLabel,
             )
             app.container.callLogRepository.schedulePostDisconnectRefresh()
+        }
+
+        if (session.number.isNotBlank() && session.number != "Unknown") {
+            val matchedContact = runCatching {
+                app.container.contactsRepository.lookupContactByNumber(session.number)
+            }.getOrNull()
+            val latestNote = runCatching {
+                app.container.callNotesRepository.getNotesSnapshot()
+                    .firstOrNull { it.sessionKey == session.id }
+                    ?.noteText
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+            _lastCompletedCall.value = CompletedCallFollowUp(
+                number = session.number,
+                displayName = matchedContact?.displayName
+                    ?: app.container.contactsRepository.lookupDisplayName(session.number),
+                direction = directionType,
+                durationSeconds = durationSeconds,
+                endedAtMillis = System.currentTimeMillis(),
+                latestNote = latestNote,
+                contactEmail = matchedContact?.email?.takeIf { it.isNotBlank() },
+            )
         }
     }
 

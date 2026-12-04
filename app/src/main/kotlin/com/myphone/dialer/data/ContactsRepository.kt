@@ -38,6 +38,7 @@ data class PhoneContact(
     val preferredSimId: String? = null,
     val preferredSimLabel: String? = null,
     val expiresAtMillis: Long? = null,
+    val postalAddress: String? = null,
 ) {
     val primaryNumber: String
         get() = phones.firstOrNull()?.number.orEmpty()
@@ -193,6 +194,44 @@ class ContactsRepository(
         }.getOrNull()
     }
 
+    fun lookupContactByNumber(rawNumber: String?, nowMillis: Long = nowProvider()): PhoneContact? {
+        val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
+        if (sanitized.isEmpty()) return null
+        val queryCandidates = PhoneNumberNormalizer.expandMatchCandidates(
+            raw = sanitized,
+            patternStartsWithPlus = false,
+        ).toSet()
+
+        readLocalContacts(nowMillis = nowMillis, includeExpired = false).firstOrNull { contact ->
+            contact.phones.any { phone ->
+                PhoneNumberNormalizer.expandMatchCandidates(
+                    raw = phone.number,
+                    patternStartsWithPlus = false,
+                ).any { it in queryCandidates }
+            }
+        }?.let { return it }
+
+        _contacts.value.firstOrNull { contact ->
+            (contact.expiresAtMillis == null || nowMillis < contact.expiresAtMillis) &&
+                contact.phones.any { phone ->
+                    PhoneNumberNormalizer.expandMatchCandidates(
+                        raw = phone.number,
+                        patternStartsWithPlus = false,
+                    ).any { it in queryCandidates }
+                }
+        }?.let { return it }
+
+        if (!hasReadContactsPermission()) return null
+        return querySystemContacts().firstOrNull { contact ->
+            contact.phones.any { phone ->
+                PhoneNumberNormalizer.expandMatchCandidates(
+                    raw = phone.number,
+                    patternStartsWithPlus = false,
+                ).any { it in queryCandidates }
+            }
+        }
+    }
+
     fun saveContact(
         displayName: String,
         phoneNumber: String,
@@ -202,6 +241,7 @@ class ContactsRepository(
         notes: String = "",
         existingContact: PhoneContact? = null,
         expiresAtMillis: Long? = null,
+        postalAddress: String = "",
     ): Boolean {
         val cleanName = displayName.trim()
         val cleanPhone = phoneNumber.trim()
@@ -234,6 +274,7 @@ class ContactsRepository(
             put("is_favorite", if (isFavorite) 1 else 0)
             put("email", email.trim())
             put("notes", notes.trim())
+            put("postal_address", postalAddress.trim())
             put("created_at_millis", nowProvider())
             if (expiresAtMillis != null) {
                 put("expires_at_millis", expiresAtMillis)
@@ -302,6 +343,7 @@ class ContactsRepository(
                     put("is_favorite", if (c.isFavorite) 1 else 0)
                     put("email", c.email.trim())
                     put("notes", c.notes.trim())
+                    put("postal_address", c.postalAddress?.trim().orEmpty())
                     put("created_at_millis", nowMillis)
                     if (c.expiresAtMillis != null) {
                         put("expires_at_millis", c.expiresAtMillis)
@@ -419,6 +461,31 @@ class ContactsRepository(
                     }
                 }
             }
+            if (map.isNotEmpty()) {
+                runCatching {
+                    val postalProjection = arrayOf(
+                        ContactsContract.CommonDataKinds.StructuredPostal.CONTACT_ID,
+                        ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
+                    )
+                    context.contentResolver.query(
+                        ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_URI,
+                        postalProjection,
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val contactId = cursor.getLong(0)
+                            val formatted = cursor.getString(1)?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: continue
+                            val builder = map[contactId]
+                            if (builder != null && builder.postalAddress.isNullOrBlank()) {
+                                builder.postalAddress = formatted
+                            }
+                        }
+                    }
+                }
+            }
             map.values.map { it.build() }
         }.getOrDefault(emptyList())
     }
@@ -533,7 +600,7 @@ class ContactsRepository(
         val list = mutableListOf<PhoneContact>()
         db.rawQuery(
             """
-            SELECT id, display_name, phone_number, number_type, is_favorite, email, notes, expires_at_millis
+            SELECT id, display_name, phone_number, number_type, is_favorite, email, notes, expires_at_millis, postal_address
             FROM ${AppDatabaseHelper.TABLE_LOCAL_CONTACTS}
             ORDER BY display_name COLLATE NOCASE ASC
             """.trimIndent(),
@@ -545,6 +612,7 @@ class ContactsRepository(
                 if (!includeExpired && expiresAt != null && expiresAt <= nowMillis) {
                     continue
                 }
+                val address = if (cursor.isNull(8)) null else cursor.getString(8)?.trim()?.takeIf { it.isNotEmpty() }
                 list.add(
                     PhoneContact(
                         id = -id, // Negative ID space prevents collisions with ContactsContract IDs
@@ -560,6 +628,7 @@ class ContactsRepository(
                         notes = cursor.getString(6) ?: "",
                         isLocalOnly = true,
                         expiresAtMillis = expiresAt,
+                        postalAddress = address,
                     )
                 )
             }
@@ -574,6 +643,7 @@ class ContactsRepository(
         val photoUri: String?,
         val lookupKey: String?,
         val phones: MutableList<ContactPhone> = mutableListOf(),
+        var postalAddress: String? = null,
     ) {
         fun build() = PhoneContact(
             id = id,
@@ -583,6 +653,7 @@ class ContactsRepository(
             photoUri = photoUri,
             lookupKey = lookupKey,
             isLocalOnly = false,
+            postalAddress = postalAddress,
         )
     }
 }

@@ -209,6 +209,7 @@ class AppDatabaseHelper(
 
         ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "expires_at_millis", "INTEGER")
+        ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
     }
 
@@ -216,7 +217,15 @@ class AppDatabaseHelper(
         onCreate(db)
         ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "expires_at_millis", "INTEGER")
+        ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (!db.isReadOnly) {
+            ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
+        }
     }
 
     private fun ensureColumnExists(

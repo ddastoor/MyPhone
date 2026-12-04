@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -23,11 +24,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
+import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.ui.theme.myPhoneCardBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
@@ -37,7 +40,9 @@ fun DirectChatChooserDialog(
     defaultCountryIso: String = "US",
     onDismiss: () -> Unit,
     onSelectPlatform: (DirectChatPlatform, String) -> Unit,
+    onPayNumber: ((String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val normalized = DirectChatHelper.normalizeE164ForChat(rawNumber, defaultCountryIso)
         .ifEmpty { rawNumber.trim() }
 
@@ -105,6 +110,47 @@ fun DirectChatChooserDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = myPhoneCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .testTag("action_pay_number")
+                        .clickable {
+                            if (onPayNumber != null) {
+                                onPayNumber(rawNumber)
+                            } else {
+                                PaymentLaunchHelper.launchPayNumber(context, rawNumber, defaultCountryIso)
+                            }
+                            onDismiss()
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Payments,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pay Number",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                text = "Copy subscriber digits & open UPI payment app",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

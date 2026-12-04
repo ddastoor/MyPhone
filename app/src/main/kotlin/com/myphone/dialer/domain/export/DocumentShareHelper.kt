@@ -1,0 +1,240 @@
+package com.myphone.dialer.domain.export
+
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
+
+/**
+ * Handles secure FileProvider exports to Google Docs / Google Sheets (with chooser fallbacks)
+ * and direct Storage Access Framework (SAF) writing.
+ */
+object DocumentShareHelper {
+
+    const val GOOGLE_DOCS_PACKAGE = "com.google.android.apps.docs.editors.docs"
+    const val GOOGLE_SHEETS_PACKAGE = "com.google.android.apps.docs.editors.sheets"
+
+    fun writeExportFileAndGetUri(
+        context: Context,
+        fileName: String,
+        content: String,
+    ): Uri? {
+        return runCatching {
+            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .ifBlank { "export.txt" }
+            val outFile = File(exportsDir, safeName)
+            outFile.writeText(content, Charsets.UTF_8)
+            val authority = "${context.packageName}.fileprovider"
+            try {
+                FileProvider.getUriForFile(context, authority, outFile)
+            } catch (_: IllegalArgumentException) {
+                evictFileProviderCache(authority)
+                FileProvider.getUriForFile(context, authority, outFile)
+            }
+        }.getOrNull()
+    }
+
+    fun buildOpenInDocsIntent(
+        uri: Uri,
+        mimeType: String = "text/markdown",
+        title: String = "Contact Call Dossier",
+        packageName: String? = GOOGLE_DOCS_PACKAGE,
+    ): Intent {
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            if (!packageName.isNullOrBlank()) {
+                setPackage(packageName)
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun launchOpenInDocs(
+        context: Context,
+        fileName: String,
+        content: String,
+        mimeType: String = "text/markdown",
+        title: String = "Contact Call Dossier",
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val uri = writeExportFileAndGetUri(context, fileName, content)
+        if (uri == null) {
+            val msg = "Unable to prepare dossier file"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        val viewDocs = buildOpenInDocsIntent(uri, mimeType, title, GOOGLE_DOCS_PACKAGE)
+        if (isResolvable(context, viewDocs)) {
+            val started = runCatching {
+                context.startActivity(viewDocs)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+
+        val sendDocs = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, content)
+            setPackage(GOOGLE_DOCS_PACKAGE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (isResolvable(context, sendDocs)) {
+            val started = runCatching {
+                context.startActivity(sendDocs)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+
+        val genericSend = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, content)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val startedChooser = runCatching {
+            val chooser = Intent.createChooser(genericSend, "Open brief in Google Docs").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+        if (!startedChooser) {
+            val msg = "No compatible document app available"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+        return startedChooser
+    }
+
+    fun buildOpenInSheetsIntent(
+        uri: Uri,
+        title: String = "MyPhone Call Log",
+        packageName: String? = GOOGLE_SHEETS_PACKAGE,
+    ): Intent {
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "text/csv")
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            if (!packageName.isNullOrBlank()) {
+                setPackage(packageName)
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun launchOpenInSheets(
+        context: Context,
+        fileName: String = "myphone-call-log.csv",
+        csvContent: String,
+        title: String = "MyPhone Call Log",
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val uri = writeExportFileAndGetUri(context, fileName, csvContent)
+        if (uri == null) {
+            val msg = "Unable to prepare CSV export file"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        val viewSheets = buildOpenInSheetsIntent(uri, title, GOOGLE_SHEETS_PACKAGE)
+        if (isResolvable(context, viewSheets)) {
+            val started = runCatching {
+                context.startActivity(viewSheets)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+
+        val sendSheets = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            setPackage(GOOGLE_SHEETS_PACKAGE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (isResolvable(context, sendSheets)) {
+            val started = runCatching {
+                context.startActivity(sendSheets)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+
+        val genericSend = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val startedChooser = runCatching {
+            val chooser = Intent.createChooser(genericSend, "Open CSV in Google Sheets").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+        if (!startedChooser) {
+            val msg = "No spreadsheet app available"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+        return startedChooser
+    }
+
+    fun writeTextToUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        content: String,
+    ): Result<Unit> {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
+            return runCatching {
+                val target = File(path)
+                target.parentFile?.mkdirs()
+                FileOutputStream(target, false).use { stream ->
+                    stream.write(content.toByteArray(Charsets.UTF_8))
+                    stream.flush()
+                }
+            }
+        }
+        return runCatching {
+            val stream = runCatching { contentResolver.openOutputStream(uri, "wt") }
+                .recoverCatching { contentResolver.openOutputStream(uri, "w") }
+                .recoverCatching { contentResolver.openOutputStream(uri) }
+                .getOrNull()
+                ?: throw IOException("Unable to open destination file for writing")
+            stream.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        }
+    }
+
+    private fun evictFileProviderCache(authority: String) {
+        runCatching {
+            val cacheField = FileProvider::class.java.getDeclaredField("sCache").apply {
+                isAccessible = true
+            }
+            val cache = cacheField.get(null) as? MutableMap<*, *> ?: return
+            synchronized(cache) {
+                cache.remove(authority)
+            }
+        }
+    }
+
+    private fun isResolvable(context: Context, intent: Intent): Boolean {
+        return runCatching {
+            context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+        }.getOrDefault(false)
+    }
+}

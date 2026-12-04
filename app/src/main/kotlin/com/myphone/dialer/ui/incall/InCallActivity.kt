@@ -21,6 +21,8 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
+import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 
@@ -58,14 +60,25 @@ class InCallActivity : ComponentActivity() {
             }
             val resolvedCallContext = remember(primaryCall, allCallLogs, allNotes, defaultIso, callState.callContext) {
                 val p = primaryCall ?: return@remember null
-                CallContextSummarizer.summarize(
+                val summarized = CallContextSummarizer.summarize(
                     rawNumber = p.number,
                     callLogs = allCallLogs,
                     notes = allNotes,
                     defaultCountryIso = defaultIso,
                     excludeSessionKey = p.id,
                     excludeCallStartedAtMillis = p.addedAtMillis,
-                ) ?: callState.callContext
+                )
+                val calCtx = callState.callContext?.calendarContext
+                val addr = callState.callContext?.contactAddress
+                if (summarized != null) {
+                    val merged = summarized.copy(
+                        calendarContext = summarized.calendarContext ?: calCtx,
+                        contactAddress = summarized.contactAddress ?: addr,
+                    )
+                    if (merged.hasContent) merged else null
+                } else {
+                    callState.callContext?.takeIf { it.hasContent }
+                }
             }
             val matchingShortcuts = remember(allShortcuts, primaryCall?.number, defaultIso) {
                 val number = primaryCall?.number
@@ -128,6 +141,32 @@ class InCallActivity : ComponentActivity() {
                         app.container.callLogRepository.refresh()
                     },
                     callContext = resolvedCallContext,
+                    onEscalateToMeet = {
+                        val p = primaryCall ?: return@InCallScreen
+                        val contactId = app.container.contactsRepository.lookupContactByNumber(p.number)
+                            ?.takeIf { !it.isLocalOnly }
+                            ?.id
+                        VideoCallIntegrationHelper.launchMeetVideoCall(
+                            context = this@InCallActivity,
+                            rawNumber = p.number,
+                            contactId = contactId,
+                        )
+                    },
+                    onStartTimer = { minutes ->
+                        val p = primaryCall
+                        val label = p?.displayName?.takeIf { it.isNotBlank() } ?: p?.number.orEmpty()
+                        WorkspaceActionsHelper.launchCallTimer(
+                            context = this@InCallActivity,
+                            minutes = minutes,
+                            callerLabel = label,
+                        )
+                    },
+                    onNavigateToAddress = { address ->
+                        WorkspaceActionsHelper.launchMapsNavigation(
+                            context = this@InCallActivity,
+                            address = address,
+                        )
+                    },
                 )
             }
         }

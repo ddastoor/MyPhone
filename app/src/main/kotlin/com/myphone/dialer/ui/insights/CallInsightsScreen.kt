@@ -1,5 +1,6 @@
 package com.myphone.dialer.ui.insights
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +23,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SimCard
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,10 +33,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,12 +52,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.domain.calllog.CallInsightsReport
+import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.export.CallLogExportFilter
+import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.TabularStatHeroStyle
 import com.myphone.dialer.ui.theme.myPhoneCardBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,9 +70,16 @@ fun CallInsightsScreen(
     report: CallInsightsReport,
     onCallNumber: (String) -> Unit,
     onBack: () -> Unit,
+    callLogs: List<CallLogEntry> = emptyList(),
+    onSaveCsvToUri: (suspend (Uri, CallLogExportFilter) -> Result<Int>)? = null,
 ) {
+    var showCsvExportDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
     Scaffold(
         modifier = Modifier.testTag("call_insights_screen"),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Call Insights") },
@@ -109,6 +130,20 @@ fun CallInsightsScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+            }
+
+            item {
+                FilledTonalButton(
+                    onClick = { showCsvExportDialog = true },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("export_call_log_sheets_button"),
+                ) {
+                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export Call Log (Sheets / CSV)")
                 }
             }
 
@@ -379,6 +414,15 @@ fun CallInsightsScreen(
                 }
             }
         }
+    }
+
+    if (showCsvExportDialog) {
+        CallLogCsvExportDialog(
+            callLogs = callLogs,
+            onDismiss = { showCsvExportDialog = false },
+            onSaveCsvToUri = onSaveCsvToUri,
+            onFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+        )
     }
 }
 

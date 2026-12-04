@@ -1,15 +1,21 @@
 package com.myphone.dialer.ui
 
+import android.Manifest
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -31,15 +38,21 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,7 +91,12 @@ import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.export.CallDossierFormatter
+import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
+import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -100,7 +118,7 @@ import com.myphone.dialer.ui.theme.TabularNumeralStyle
 import com.myphone.dialer.ui.theme.myPhoneCardBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MainPhoneScreen(
     viewModel: MainViewModel,
@@ -112,11 +130,21 @@ fun MainPhoneScreen(
     val settings by viewModel.settingsFlow.collectAsState()
     val contacts by viewModel.contactsFlow.collectAsState()
     val callLogs by viewModel.callLogsFlow.collectAsState()
+    val callNotes by viewModel.callNotesFlow.collectAsState()
     val groupedCalls by viewModel.groupedCallLogs.collectAsState()
     val voicemails by viewModel.voicemailsFlow.collectAsState()
     val blockRules by viewModel.blockRulesFlow.collectAsState()
     val blockedLogs by viewModel.blockedLogsFlow.collectAsState()
     val inCallState by viewModel.inCallState.collectAsState()
+    val hasCalendarPermission by viewModel.hasCalendarPermission.collectAsState()
+    val upcomingMeetingDialIn by viewModel.upcomingMeetingDialIn.collectAsState()
+    val recentCompletedCallFollowUp by viewModel.recentCompletedCallFollowUp.collectAsState()
+
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.refreshCalendarContext()
+    }
 
     val selectedTab by viewModel.selectedTab.collectAsState()
     val subDestination by viewModel.subDestination.collectAsState()
@@ -198,6 +226,7 @@ fun MainPhoneScreen(
                 },
                 onAddRuleWithExpiry = viewModel::addBlockRule,
                 onUpdateRuleWithExpiry = viewModel::updateBlockRule,
+                onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
             )
             return
         }
@@ -237,6 +266,15 @@ fun MainPhoneScreen(
                 onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
                 onExportVaultToUri = viewModel::exportVaultToUri,
                 onImportVaultFromUri = viewModel::importVaultFromUri,
+                hasCalendarPermission = hasCalendarPermission,
+                onRequestCalendarPermission = {
+                    runCatching {
+                        calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                    }
+                },
+                onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
+                callLogs = callLogs,
+                onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
             )
             return
         }
@@ -246,6 +284,8 @@ fun MainPhoneScreen(
                 report = callInsightsReport,
                 onCallNumber = ::placeCall,
                 onBack = viewModel::closeSubDestination,
+                callLogs = callLogs,
+                onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
             )
             return
         }
@@ -423,6 +463,177 @@ fun MainPhoneScreen(
                             }
                         }
                     }
+
+                    upcomingMeetingDialIn?.let { meeting ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("next_meeting_dialin_card"),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                            shape = RoundedCornerShape(18.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Event,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Next meeting: ${meeting.title}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = meeting.bridge.dialableString,
+                                        style = TabularLabelStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { placeCall(meeting.bridge.dialableString) },
+                                    modifier = Modifier.testTag("next_meeting_dialin_join_button"),
+                                ) {
+                                    Text("Join")
+                                }
+                                IconButton(
+                                    onClick = viewModel::dismissNextMeetingCard,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("next_meeting_dialin_dismiss_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    recentCompletedCallFollowUp?.let { followUp ->
+                        val who = followUp.displayName?.takeIf { it.isNotBlank() }
+                            ?: PhoneDisplayFormatter.formatNumberForDisplay(followUp.number)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("post_call_followup_card"),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                            shape = RoundedCornerShape(18.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Follow up with $who",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (!followUp.latestNote.isNullOrBlank()) {
+                                            Text(
+                                                text = followUp.latestNote,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = viewModel::dismissCompletedCallFollowUp,
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .testTag("post_call_followup_dismiss"),
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    AssistChip(
+                                        onClick = {
+                                            WorkspaceActionsHelper.launchGoogleTasks(
+                                                context = context,
+                                                title = "Follow up with $who",
+                                                notes = followUp.latestNote.orEmpty(),
+                                            )
+                                        },
+                                        label = { Text("Add to Tasks") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.TaskAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        modifier = Modifier.testTag("followup_action_google_tasks"),
+                                    )
+                                    AssistChip(
+                                        onClick = {
+                                            WorkspaceActionsHelper.launchGoogleKeep(
+                                                context = context,
+                                                subject = "Call follow-up: $who",
+                                                body = followUp.latestNote?.takeIf { it.isNotBlank() }
+                                                    ?: "Follow up with $who (${followUp.number})",
+                                            )
+                                        },
+                                        label = { Text("Save to Keep") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        modifier = Modifier.testTag("followup_action_google_keep"),
+                                    )
+                                    if (!followUp.contactEmail.isNullOrBlank()) {
+                                        AssistChip(
+                                            onClick = {
+                                                WorkspaceActionsHelper.launchFollowUpEmail(
+                                                    context = context,
+                                                    email = followUp.contactEmail,
+                                                    callerLabel = who,
+                                                    latestNote = followUp.latestNote.orEmpty(),
+                                                )
+                                            },
+                                            label = { Text("Email") },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            },
+                                            modifier = Modifier.testTag("followup_action_email"),
+                                        )
+                                    }
+                                    AssistChip(
+                                        onClick = {
+                                            PaymentLaunchHelper.launchPayNumber(
+                                                context = context,
+                                                rawNumber = followUp.number,
+                                                defaultCountryIso = defaultCountryIso,
+                                            )
+                                        },
+                                        label = { Text("Pay Number") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        modifier = Modifier.testTag("action_pay_number"),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             },
             bottomBar = {
@@ -593,6 +804,11 @@ fun MainPhoneScreen(
                 onLaunchDirectChat = { platform, number ->
                     DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
                 },
+                upcomingMeetingDialIn = upcomingMeetingDialIn,
+                onJoinMeetingDialIn = { meeting ->
+                    placeCall(meeting.bridge.dialableString)
+                    viewModel.closeDialpad()
+                },
             )
         }
     }
@@ -630,6 +846,13 @@ fun MainPhoneScreen(
         val contactSpamAssessment = remember(spamReputations, freshContact.primaryNumber) {
             if (freshContact.primaryNumber.isBlank()) null
             else viewModel.assessSpamForNumber(freshContact.primaryNumber, isSavedContact = true)
+        }
+        val contactNotes = remember(callNotes, freshContact, defaultCountryIso) {
+            callNotes.filter { note ->
+                freshContact.phones.any { phone ->
+                    PhoneNumberNormalizer.numbersMatch(phone.number, note.phoneNumber, defaultCountryIso)
+                }
+            }
         }
 
         ContactDetailSheet(
@@ -680,6 +903,57 @@ fun MainPhoneScreen(
             stayInTouchCadence = stayInTouchStatuses[freshContact.id]?.cadence ?: StayInTouchCadence.OFF,
             onSelectStayInTouchCadence = { cadence ->
                 viewModel.setStayInTouchCadence(freshContact, cadence)
+            },
+            contactCallNotes = contactNotes,
+            onMeetVideoCall = { c ->
+                VideoCallIntegrationHelper.launchMeetVideoCall(
+                    context = context,
+                    rawNumber = c.primaryNumber,
+                    contactId = if (c.isLocalOnly) null else c.id,
+                )
+            },
+            onAddGoogleTask = { c ->
+                val latest = contactCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
+                    ?: contactNotes.firstOrNull { it.noteText.isNotBlank() }?.noteText.orEmpty()
+                WorkspaceActionsHelper.launchGoogleTasks(
+                    context = context,
+                    title = "Follow up with ${c.displayName}",
+                    notes = latest,
+                )
+            },
+            onSaveGoogleKeep = { c ->
+                val latest = contactCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
+                    ?: contactNotes.firstOrNull { it.noteText.isNotBlank() }?.noteText.orEmpty()
+                WorkspaceActionsHelper.launchGoogleKeep(
+                    context = context,
+                    subject = "Call note: ${c.displayName}",
+                    body = latest.ifBlank { "Follow up with ${c.displayName} (${c.primaryNumber})" },
+                )
+            },
+            onExportDossierDocs = { c, markdown ->
+                DocumentShareHelper.launchOpenInDocs(
+                    context = context,
+                    fileName = CallDossierFormatter.suggestedMarkdownFileName(c),
+                    content = markdown,
+                    title = "Contact Call Dossier: ${c.displayName}",
+                )
+            },
+            onSaveDossierMarkdownToUri = { uri, markdown ->
+                viewModel.exportTextToUri(uri, markdown)
+            },
+            onNavigateAddress = { addr ->
+                WorkspaceActionsHelper.launchMapsNavigation(context, addr)
+            },
+            onFollowUpEmail = { c, note ->
+                WorkspaceActionsHelper.launchFollowUpEmail(
+                    context = context,
+                    email = c.email,
+                    callerLabel = c.displayName,
+                    latestNote = note,
+                )
+            },
+            onPayNumber = { number ->
+                PaymentLaunchHelper.launchPayNumber(context, number, defaultCountryIso)
             },
         )
     }

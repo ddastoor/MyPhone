@@ -44,6 +44,8 @@ data class VaultAppSettingsDto(
     val hideBlockedAndSpamInAllRecents: Boolean = false,
     val vibrateOnCallConnected: Boolean = true,
     val autoSpeakerWhenFlatEnabled: Boolean = false,
+    val strictFocusShieldEnabled: Boolean = false,
+    val strictFocusShieldUntilMillis: Long = 0L,
 )
 
 @Serializable
@@ -132,6 +134,7 @@ data class VaultLocalContactDto(
     val email: String = "",
     val notes: String = "",
     val expiresAtMillis: Long? = null,
+    val postalAddress: String? = null,
 )
 
 @Serializable
@@ -297,6 +300,7 @@ class VaultBackupRepository(
                     email = c.email,
                     notes = c.notes,
                     expiresAtMillis = c.expiresAtMillis,
+                    postalAddress = c.postalAddress,
                 )
             },
         )
@@ -468,6 +472,7 @@ class VaultBackupRepository(
                         notes = dto.notes,
                         isLocalOnly = true,
                         expiresAtMillis = dto.expiresAtMillis,
+                        postalAddress = dto.postalAddress,
                     )
                 },
                 nowMillis = nowMillis,
@@ -565,6 +570,8 @@ class VaultBackupRepository(
         hideBlockedAndSpamInAllRecents = hideBlockedAndSpamInAllRecents,
         vibrateOnCallConnected = vibrateOnCallConnected,
         autoSpeakerWhenFlatEnabled = autoSpeakerWhenFlatEnabled,
+        strictFocusShieldEnabled = strictFocusShieldEnabled,
+        strictFocusShieldUntilMillis = strictFocusShieldUntilMillis,
     )
 
     companion object {

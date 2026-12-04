@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
+import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
@@ -120,6 +122,8 @@ fun DialpadSheet(
     onClearSpeedDial: ((Int) -> Unit)? = null,
     defaultCountryIso: String = "US",
     onLaunchDirectChat: ((DirectChatPlatform, String) -> Unit)? = null,
+    upcomingMeetingDialIn: UpcomingMeetingDialIn? = null,
+    onJoinMeetingDialIn: ((UpcomingMeetingDialIn) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -283,6 +287,44 @@ fun DialpadSheet(
                             } else {
                                 "Paste ${PhoneDisplayFormatter.formatNumberForDisplay(parsedClip.dialableString)}"
                             },
+                            style = TabularLabelStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            } else if (input.isEmpty() && upcomingMeetingDialIn != null) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .heightIn(max = 34.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable {
+                            if (onJoinMeetingDialIn != null) {
+                                onJoinMeetingDialIn(upcomingMeetingDialIn)
+                            } else {
+                                onCall(upcomingMeetingDialIn.bridge.dialableString)
+                            }
+                        }
+                        .testTag("dialpad_meeting_dialin_chip"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Event,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Join ${upcomingMeetingDialIn.title}",
                             style = TabularLabelStyle,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,

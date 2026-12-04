@@ -40,6 +40,7 @@ data class BlockingSettings(
     val customScheduleEndMinute: Int = 7 * 60,
     val spamProtectionMode: SpamProtectionMode = SpamProtectionMode.WARN_ONLY,
     val strictTelemarketerScreening: Boolean = false,
+    val strictFocusShieldActive: Boolean = false,
 )
 
 data class IncomingCallContext(
@@ -188,6 +189,14 @@ object CallBlockingEvaluator {
             if (shouldBlockForSpam) {
                 return BlockDecision.Blocked(reason = BlockReason.SUSPECTED_SPAM)
             }
+        }
+
+        if (settings.strictFocusShieldActive &&
+            !context.isSavedContact &&
+            !verifiedSafe &&
+            !breakthroughAllowed
+        ) {
+            return BlockDecision.Blocked(reason = BlockReason.UNKNOWN_OR_PRIVATE)
         }
 
         return BlockDecision.Allowed

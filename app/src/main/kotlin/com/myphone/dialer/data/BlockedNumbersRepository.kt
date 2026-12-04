@@ -420,7 +420,7 @@ class BlockedNumbersRepository(
         nowMillis: Long = System.currentTimeMillis(),
     ): Pair<BlockDecision, SpamAssessment> {
         val appSettings = settingsRepository.readSnapshotBlocking()
-        val blockingSettings = appSettings.toBlockingSettings()
+        val blockingSettings = appSettings.toBlockingSettings(nowMillis)
         val rules = getRulesSnapshot()
         val isRepeatRecent = if (blockingSettings.allowRepeatCallerBreakthrough) {
             isRecentRepeatCaller(
