@@ -41,6 +41,7 @@ data class BlockingSettings(
     val spamProtectionMode: SpamProtectionMode = SpamProtectionMode.WARN_ONLY,
     val strictTelemarketerScreening: Boolean = false,
     val strictFocusShieldActive: Boolean = false,
+    val deliveryPassActive: Boolean = false,
 )
 
 data class IncomingCallContext(
@@ -133,12 +134,13 @@ object CallBlockingEvaluator {
 
         val breakthroughAllowed = (settings.allowRepeatCallerBreakthrough && context.isRepeatCallerRecent) ||
             context.isVipContact
+        val passOrBreakthrough = breakthroughAllowed || settings.deliveryPassActive
 
         if (isRestrictedOrEmpty) {
             return if (!settings.blockUnknownPrivate) {
                 // Do not let '*' or other patterns match empty/restricted/private caller IDs.
                 BlockDecision.Allowed
-            } else if (breakthroughAllowed) {
+            } else if (passOrBreakthrough) {
                 BlockDecision.Allowed
             } else {
                 BlockDecision.Blocked(reason = BlockReason.UNKNOWN_OR_PRIVATE)
@@ -149,7 +151,7 @@ object CallBlockingEvaluator {
             it.enabled && (it.expiresAtMillis == null || nowMillis < it.expiresAtMillis)
         }
 
-        // Exact blocks always win, even for saved contacts and repeat-caller breakthrough.
+        // Exact blocks always win, even for saved contacts, repeat callers, and Delivery Pass.
         for (rule in activeRules) {
             if (rule.kind == RuleKind.EXACT &&
                 WildcardPhoneMatcher.matchesNormalizedPattern(
@@ -162,8 +164,8 @@ object CallBlockingEvaluator {
             }
         }
 
-        // Wildcard patterns can optionally let saved contacts or recent repeat callers bypass.
-        if (!(context.isSavedContact && settings.allowContactsBypassPatterns) && !breakthroughAllowed) {
+        // Wildcard patterns can optionally let saved contacts, repeat callers, or Delivery Pass bypass.
+        if (!(context.isSavedContact && settings.allowContactsBypassPatterns) && !passOrBreakthrough) {
             for (rule in activeRules) {
                 if (rule.kind == RuleKind.WILDCARD &&
                     WildcardPhoneMatcher.matchesNormalizedPattern(
@@ -182,12 +184,17 @@ object CallBlockingEvaluator {
             settings.spamProtectionMode == SpamProtectionMode.AUTO_REJECT_SPAM
         if (!verifiedSafe && autoRejectSpam && !breakthroughAllowed) {
             val verdict = context.spamAssessment?.verdict
-            val shouldBlockForSpam = context.verificationStatus == Connection.VERIFICATION_STATUS_FAILED ||
-                verdict == SpamVerdict.USER_REPORTED_SPAM ||
-                verdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
-                (verdict == SpamVerdict.SUSPECTED_SPAM &&
-                    (settings.spamProtectionMode == SpamProtectionMode.AUTO_REJECT_SPAM ||
-                        settings.strictTelemarketerScreening))
+            val shouldBlockForSpam = if (settings.deliveryPassActive) {
+                // Delivery Pass still protects against explicitly user-reported spam numbers.
+                verdict == SpamVerdict.USER_REPORTED_SPAM
+            } else {
+                context.verificationStatus == Connection.VERIFICATION_STATUS_FAILED ||
+                    verdict == SpamVerdict.USER_REPORTED_SPAM ||
+                    verdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
+                    (verdict == SpamVerdict.SUSPECTED_SPAM &&
+                        (settings.spamProtectionMode == SpamProtectionMode.AUTO_REJECT_SPAM ||
+                            settings.strictTelemarketerScreening))
+            }
             if (shouldBlockForSpam) {
                 return BlockDecision.Blocked(reason = BlockReason.SUSPECTED_SPAM)
             }
@@ -196,7 +203,7 @@ object CallBlockingEvaluator {
         if (settings.strictFocusShieldActive &&
             !context.isSavedContact &&
             !verifiedSafe &&
-            !breakthroughAllowed
+            !passOrBreakthrough
         ) {
             return BlockDecision.Blocked(reason = BlockReason.UNKNOWN_OR_PRIVATE)
         }

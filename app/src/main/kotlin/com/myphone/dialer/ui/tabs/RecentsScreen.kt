@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallMissed
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Snooze
@@ -52,6 +54,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,8 +86,10 @@ import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.spam.TraiDndReporter
 import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
@@ -98,6 +103,7 @@ import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
+import com.myphone.dialer.ui.components.OccasionNudgeBanner
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.PreCallContextDialog
 import com.myphone.dialer.ui.components.RefinedFilterChip
@@ -116,6 +122,7 @@ import com.myphone.dialer.ui.theme.callOutgoingColor
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.spamBadgeColors
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import java.time.LocalDate
 
 @Composable
 fun RecentsScreen(
@@ -147,13 +154,23 @@ fun RecentsScreen(
     onLaunchDirectChatWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
     onGeminiScamCheck: ((CallLogEntry) -> Unit)? = null,
     onCallWithContext: ((number: String, channel: PreCallContextChannel, message: String) -> Unit)? = null,
+    isDeliveryPassActive: Boolean = false,
+    deliveryPassRemainingMinutes: Int = 0,
+    onActivateDeliveryPass: ((durationMillis: Long) -> Unit)? = null,
+    onCancelDeliveryPass: (() -> Unit)? = null,
+    occasionToday: LocalDate = LocalDate.now(),
+    dismissedOccasionKeys: Set<String> = emptySet(),
+    onDismissOccasion: ((String) -> Unit)? = null,
+    onSendOccasionWish: ((PhoneContact, String) -> Unit)? = null,
+    onSendTraiDndReport: ((number: String, category: SpamCategory, smsBody: String, simLabel: String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var detailsGroup by remember { mutableStateOf<GroupedCallLogItem?>(null) }
     var smartBlockerNumber by remember { mutableStateOf<String?>(null) }
     var editingNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
-    var reportingSpamNumber by remember { mutableStateOf<String?>(null) }
+    var reportingSpamEntry by remember { mutableStateOf<CallLogEntry?>(null) }
+    var showDeliveryPassDialog by remember { mutableStateOf(false) }
     var directChatNumber by remember { mutableStateOf<String?>(null) }
     var reminderEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     var preCallContextTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -210,6 +227,82 @@ fun RecentsScreen(
                     modifier = Modifier.testTag(chipTag),
                 )
             }
+            if (onActivateDeliveryPass != null || onCancelDeliveryPass != null || isDeliveryPassActive) {
+                RefinedFilterChip(
+                    selected = isDeliveryPassActive,
+                    onClick = { showDeliveryPassDialog = true },
+                    label = if (isDeliveryPassActive) {
+                        "Delivery Pass (${deliveryPassRemainingMinutes}m)"
+                    } else {
+                        "Delivery Pass"
+                    },
+                    modifier = Modifier.testTag("recents_delivery_pass_chip"),
+                )
+            }
+        }
+
+        if (isDeliveryPassActive) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+                border = myPhoneSubtleBorder(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("recents_delivery_pass_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalShipping,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Delivery / Ride Pass active ($deliveryPassRemainingMinutes min left)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        Text(
+                            text = "Unknown & bridge numbers ring through automatically",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                    if (onCancelDeliveryPass != null) {
+                        TextButton(
+                            onClick = onCancelDeliveryPass,
+                            modifier = Modifier.testTag("recents_delivery_pass_relock"),
+                        ) {
+                            Text("Relock now")
+                        }
+                    }
+                }
+            }
+        }
+
+        val upcomingOccasions = remember(contacts, occasionToday, dismissedOccasionKeys) {
+            ContactOccasionEvaluator.findUpcomingOccasions(
+                contacts = contacts,
+                today = occasionToday,
+                maxDaysAhead = 1,
+                dismissedKeys = dismissedOccasionKeys,
+            )
+        }
+        if (upcomingOccasions.isNotEmpty()) {
+            OccasionNudgeBanner(
+                occasions = upcomingOccasions,
+                defaultCountryIso = defaultCountryIso,
+                onCallNumber = onCallNumber,
+                onDismissOccasion = onDismissOccasion,
+                onSendWish = onSendOccasionWish,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
         }
 
         if (activeReminders.isNotEmpty()) {
@@ -268,7 +361,7 @@ fun RecentsScreen(
                                 null
                             },
                             onReportSpam = if (onReportSpam != null) {
-                                { reportingSpamNumber = item.primaryEntry.number }
+                                { reportingSpamEntry = item.primaryEntry }
                             } else {
                                 null
                             },
@@ -341,7 +434,7 @@ fun RecentsScreen(
                                 null
                             },
                             onReportSpam = if (onReportSpam != null) {
-                                { reportingSpamNumber = item.primaryEntry.number }
+                                { reportingSpamEntry = item.primaryEntry }
                             } else {
                                 null
                             },
@@ -414,7 +507,7 @@ fun RecentsScreen(
                                 null
                             },
                             onReportSpam = if (onReportSpam != null) {
-                                { reportingSpamNumber = item.primaryEntry.number }
+                                { reportingSpamEntry = item.primaryEntry }
                             } else {
                                 null
                             },
@@ -622,17 +715,88 @@ fun RecentsScreen(
         }
     }
 
-    reportingSpamNumber?.let { targetNumber ->
+    reportingSpamEntry?.let { entry ->
         if (onReportSpam != null) {
             ReportSpamCategoryDialog(
-                number = targetNumber,
-                onDismiss = { reportingSpamNumber = null },
+                number = entry.number,
+                onDismiss = { reportingSpamEntry = null },
                 onConfirm = { category, alsoBlock ->
-                    onReportSpam(targetNumber, category, alsoBlock)
-                    reportingSpamNumber = null
+                    onReportSpam(entry.number, category, alsoBlock)
+                    reportingSpamEntry = null
+                },
+                defaultCountryIso = defaultCountryIso,
+                callTimestampMillis = entry.timestampMillis,
+                onSendTraiDnd = { smsBody, category ->
+                    if (onSendTraiDndReport != null) {
+                        onSendTraiDndReport(entry.number, category, smsBody, entry.simLabel)
+                    } else {
+                        TraiDndReporter.sendTraiReport(context, smsBody)
+                    }
                 },
             )
         }
+    }
+
+    if (showDeliveryPassDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeliveryPassDialog = false },
+            shape = MaterialTheme.shapes.large,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text("Delivery / Ride Pass") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("delivery_pass_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Temporarily let unknown numbers, bridge callers, and suspected telemarketers ring through, then auto-relock. Exact blocks and user-reported spam remain blocked.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    listOf(
+                        Triple(15L * 60_000L, "15 minutes", "delivery_pass_preset_15m"),
+                        Triple(30L * 60_000L, "30 minutes", "delivery_pass_preset_30m"),
+                        Triple(60L * 60_000L, "1 hour", "delivery_pass_preset_60m"),
+                    ).forEach { (durationMs, title, tag) ->
+                        OutlinedButton(
+                            onClick = {
+                                onActivateDeliveryPass?.invoke(durationMs)
+                                showDeliveryPassDialog = false
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(tag),
+                        ) {
+                            Text("Enable for $title")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (isDeliveryPassActive && onCancelDeliveryPass != null) {
+                    TextButton(
+                        onClick = {
+                            onCancelDeliveryPass()
+                            showDeliveryPassDialog = false
+                        },
+                        modifier = Modifier.testTag("delivery_pass_dialog_relock"),
+                    ) {
+                        Text("Relock now")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeliveryPassDialog = false }) {
+                    Text("Close")
+                }
+            },
+        )
     }
 
     preCallContextTarget?.let { (targetNumber, targetName) ->
@@ -678,9 +842,34 @@ internal fun ReportSpamCategoryDialog(
     number: String,
     onDismiss: () -> Unit,
     onConfirm: (category: SpamCategory, alsoBlock: Boolean) -> Unit,
+    defaultCountryIso: String = "US",
+    callTimestampMillis: Long? = null,
+    onSendTraiDnd: ((smsBody: String, category: SpamCategory) -> Unit)? = null,
 ) {
     var selectedCategory by remember { mutableStateOf(SpamCategory.TELEMARKETER) }
     var alsoBlock by remember { mutableStateOf(false) }
+    var alsoReportTrai1909 by remember { mutableStateOf(false) }
+    val traiTenDigit = remember(number, defaultCountryIso) {
+        TraiDndReporter.extractIndianTenDigitNumber(number, defaultCountryIso)
+    }
+    val traiEligible = remember(number, callTimestampMillis, defaultCountryIso) {
+        onSendTraiDnd != null && TraiDndReporter.isEligible(
+            rawNumber = number,
+            callTimestampMillis = callTimestampMillis,
+            defaultCountryIso = defaultCountryIso,
+        )
+    }
+    val traiPreviewSms = remember(selectedCategory, traiTenDigit, callTimestampMillis) {
+        if (traiTenDigit != null) {
+            TraiDndReporter.formatDndSms(
+                category = selectedCategory,
+                tenDigitNumber = traiTenDigit,
+                callTimestampMillis = callTimestampMillis ?: System.currentTimeMillis(),
+            )
+        } else {
+            ""
+        }
+    }
 
     val selectableCategories = remember {
         listOf(
@@ -703,7 +892,9 @@ internal fun ReportSpamCategoryDialog(
         title = { Text("Report spam") },
         text = {
             Column(
-                modifier = Modifier.testTag("report_spam_dialog"),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .testTag("report_spam_dialog"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
@@ -741,11 +932,42 @@ internal fun ReportSpamCategoryDialog(
                     )
                     Text("Also block this number", style = MaterialTheme.typography.bodyMedium)
                 }
+                if (traiEligible && traiPreviewSms.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { alsoReportTrai1909 = !alsoReportTrai1909 },
+                    ) {
+                        Checkbox(
+                            checked = alsoReportTrai1909,
+                            onCheckedChange = { alsoReportTrai1909 = it },
+                            modifier = Modifier.testTag("report_spam_trai_1909_checkbox"),
+                        )
+                        Column {
+                            Text(
+                                "Also report to TRAI DND (1909) via SMS",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                traiPreviewSms,
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("report_spam_trai_1909_preview"),
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(selectedCategory, alsoBlock) },
+                onClick = {
+                    if (traiEligible && alsoReportTrai1909 && traiPreviewSms.isNotEmpty()) {
+                        onSendTraiDnd?.invoke(traiPreviewSms, selectedCategory)
+                    }
+                    onConfirm(selectedCategory, alsoBlock)
+                },
                 modifier = Modifier.testTag("report_spam_confirm_button"),
             ) {
                 Text("Report")

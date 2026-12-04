@@ -114,6 +114,7 @@ import com.myphone.dialer.domain.qr.QrCodeGenerator
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.spam.TraiDndReporter
 import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.GoogleLensHelper
@@ -1617,12 +1618,18 @@ fun ContactDetailSheet(
     }
 
     if (showReportSpamDialog && onReportSpam != null && contact.primaryNumber.isNotBlank()) {
+        val latestTimestamp = recentCalls.firstOrNull()?.timestampMillis
         ReportSpamCategoryDialog(
             number = contact.primaryNumber,
             onDismiss = { showReportSpamDialog = false },
             onConfirm = { category, alsoBlock ->
                 onReportSpam(contact.primaryNumber, category, alsoBlock)
                 showReportSpamDialog = false
+            },
+            defaultCountryIso = defaultCountryIso,
+            callTimestampMillis = latestTimestamp,
+            onSendTraiDnd = { smsBody, _ ->
+                TraiDndReporter.sendTraiReport(context, smsBody)
             },
         )
     }
@@ -1832,6 +1839,7 @@ fun CreateEditContactDialog(
     initialUpiId: String = "",
     onSaveWithUpi: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?) -> Unit)? = null,
     scannedCard: ParsedBusinessCard? = null,
+    onSaveWithOccasions: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?, birthday: String?, anniversary: String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(existingContact?.displayName ?: "") }
@@ -1840,6 +1848,8 @@ fun CreateEditContactDialog(
     var isFavorite by remember { mutableStateOf(existingContact?.isFavorite ?: false) }
     var email by remember { mutableStateOf(existingContact?.email ?: "") }
     var upiId by remember(initialUpiId) { mutableStateOf(initialUpiId) }
+    var birthday by remember(existingContact) { mutableStateOf(existingContact?.birthday ?: "") }
+    var anniversary by remember(existingContact) { mutableStateOf(existingContact?.anniversary ?: "") }
 
     LaunchedEffect(scannedCard) {
         if (scannedCard != null) {
@@ -1913,6 +1923,24 @@ fun CreateEditContactDialog(
                         .fillMaxWidth()
                         .testTag("contact_dialog_upi_id_field"),
                 )
+                OutlinedTextField(
+                    value = birthday,
+                    onValueChange = { birthday = it },
+                    label = { Text("Birthday (YYYY-MM-DD or --MM-DD)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_edit_birthday_input"),
+                )
+                OutlinedTextField(
+                    value = anniversary,
+                    onValueChange = { anniversary = it },
+                    label = { Text("Anniversary (YYYY-MM-DD or --MM-DD)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_edit_anniversary_input"),
+                )
                 Text(
                     text = "Keep contact",
                     style = MaterialTheme.typography.labelLarge,
@@ -1969,7 +1997,19 @@ fun CreateEditContactDialog(
                     val expiresAt = selectedTtlHours?.let { hours ->
                         System.currentTimeMillis() + hours * 3_600_000L
                     }
-                    if (onSaveWithUpi != null) {
+                    if (onSaveWithOccasions != null) {
+                        onSaveWithOccasions(
+                            name,
+                            phone,
+                            label,
+                            isFavorite,
+                            email,
+                            upiId.trim(),
+                            expiresAt,
+                            birthday.trim().takeIf { it.isNotEmpty() },
+                            anniversary.trim().takeIf { it.isNotEmpty() },
+                        )
+                    } else if (onSaveWithUpi != null) {
                         onSaveWithUpi(name, phone, label, isFavorite, email, upiId.trim(), expiresAt)
                     } else if (onSaveWithExpiry != null) {
                         onSaveWithExpiry(name, phone, label, isFavorite, email, expiresAt)

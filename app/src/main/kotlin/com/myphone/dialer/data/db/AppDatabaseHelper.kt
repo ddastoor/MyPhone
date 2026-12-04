@@ -260,6 +260,7 @@ class AppDatabaseHelper(
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "expires_at_millis", "INTEGER")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
+        ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
     }
 
@@ -269,6 +270,7 @@ class AppDatabaseHelper(
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "expires_at_millis", "INTEGER")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
+        ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
     }
 
@@ -277,6 +279,7 @@ class AppDatabaseHelper(
         if (!db.isReadOnly) {
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
+            ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
         }
     }
 

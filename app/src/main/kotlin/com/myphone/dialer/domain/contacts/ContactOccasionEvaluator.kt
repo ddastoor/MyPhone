@@ -2,9 +2,11 @@ package com.myphone.dialer.domain.contacts
 
 import com.myphone.dialer.data.PhoneContact
 import java.time.LocalDate
+import java.time.Month
 import java.time.MonthDay
 import java.time.Year
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 enum class OccasionKind {
     BIRTHDAY,
@@ -17,13 +19,21 @@ data class OccasionMatch(
     val daysUntil: Int,
 )
 
+data class UpcomingContactOccasion(
+    val contact: PhoneContact,
+    val match: OccasionMatch,
+    val dismissKey: String,
+)
+
 /**
- * Pure offline evaluator for upcoming contact birthdays and anniversaries within 0..2 days.
+ * Pure offline evaluator for upcoming contact birthdays and anniversaries.
  */
 object ContactOccasionEvaluator {
 
     private val ISO_FULL_DATE_REGEX = Regex("""^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$""")
     private val MONTH_DAY_ONLY_REGEX = Regex("""^(?:--)?(\d{1,2})[-/](\d{1,2})$""")
+    private val DAY_MONTH_NAME_REGEX = Regex("""^(\d{1,2})\s+([A-Za-z]+)(?:[\s,]+\d{4})?$""")
+    private val MONTH_NAME_DAY_REGEX = Regex("""^([A-Za-z]+)\s+(\d{1,2})(?:[\s,]+\d{4})?$""")
 
     fun parseMonthDay(rawDate: String?): MonthDay? {
         val trimmed = rawDate?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -39,16 +49,38 @@ object ContactOccasionEvaluator {
             val day = mdMatch.groupValues[2].toIntOrNull() ?: return null
             return runCatching { MonthDay.of(month, day) }.getOrNull()
         }
+        val dayMonthNameMatch = DAY_MONTH_NAME_REGEX.matchEntire(trimmed)
+        if (dayMonthNameMatch != null) {
+            val day = dayMonthNameMatch.groupValues[1].toIntOrNull() ?: return null
+            val month = parseMonthToken(dayMonthNameMatch.groupValues[2]) ?: return null
+            return runCatching { MonthDay.of(month, day) }.getOrNull()
+        }
+        val monthNameDayMatch = MONTH_NAME_DAY_REGEX.matchEntire(trimmed)
+        if (monthNameDayMatch != null) {
+            val month = parseMonthToken(monthNameDayMatch.groupValues[1]) ?: return null
+            val day = monthNameDayMatch.groupValues[2].toIntOrNull() ?: return null
+            return runCatching { MonthDay.of(month, day) }.getOrNull()
+        }
         return null
+    }
+
+    private fun parseMonthToken(token: String): Month? {
+        val lower = token.trim().lowercase(Locale.ROOT)
+        if (lower.length < 3) return null
+        return Month.entries.firstOrNull { m ->
+            val name = m.name.lowercase(Locale.ROOT)
+            name == lower || name.startsWith(lower.take(3))
+        }
     }
 
     fun evaluateDates(
         birthday: String?,
         anniversary: String?,
         today: LocalDate = LocalDate.now(),
+        maxDaysAhead: Int = 2,
     ): OccasionMatch? {
-        val birthdayMatch = evaluateSingle(birthday, OccasionKind.BIRTHDAY, today)
-        val anniversaryMatch = evaluateSingle(anniversary, OccasionKind.ANNIVERSARY, today)
+        val birthdayMatch = evaluateSingle(birthday, OccasionKind.BIRTHDAY, today, maxDaysAhead)
+        val anniversaryMatch = evaluateSingle(anniversary, OccasionKind.ANNIVERSARY, today, maxDaysAhead)
         return when {
             birthdayMatch != null && anniversaryMatch != null ->
                 if (birthdayMatch.daysUntil <= anniversaryMatch.daysUntil) birthdayMatch else anniversaryMatch
@@ -60,19 +92,67 @@ object ContactOccasionEvaluator {
     fun evaluateContact(
         contact: PhoneContact?,
         today: LocalDate = LocalDate.now(),
+        maxDaysAhead: Int = 2,
     ): OccasionMatch? {
         if (contact == null) return null
         return evaluateDates(
             birthday = contact.birthday,
             anniversary = contact.anniversary,
             today = today,
+            maxDaysAhead = maxDaysAhead,
         )
+    }
+
+    fun findUpcomingOccasions(
+        contacts: List<PhoneContact>,
+        today: LocalDate = LocalDate.now(),
+        maxDaysAhead: Int = 1,
+        dismissedKeys: Set<String> = emptySet(),
+    ): List<UpcomingContactOccasion> {
+        return contacts.mapNotNull { contact ->
+            if (contact.primaryNumber.isBlank()) return@mapNotNull null
+            val match = evaluateContact(contact, today, maxDaysAhead = maxDaysAhead) ?: return@mapNotNull null
+            val key = "${contact.id}:${match.kind.name}:$today"
+            if (key in dismissedKeys) return@mapNotNull null
+            UpcomingContactOccasion(
+                contact = contact,
+                match = match,
+                dismissKey = key,
+            )
+        }.sortedWith(
+            compareBy<UpcomingContactOccasion> { it.match.daysUntil }
+                .thenBy { it.contact.displayName.lowercase(Locale.ROOT) }
+        )
+    }
+
+    fun buildWishMessage(
+        displayName: String,
+        kind: OccasionKind,
+        daysUntil: Int,
+    ): String {
+        val firstName = displayName.trim()
+            .substringBefore(' ')
+            .takeIf { it.isNotEmpty() }
+            ?: "there"
+        return when (kind) {
+            OccasionKind.BIRTHDAY -> if (daysUntil == 0) {
+                "Happy Birthday, $firstName! Wishing you a wonderful year ahead."
+            } else {
+                "Wishing you a very Happy Birthday in advance, $firstName!"
+            }
+            OccasionKind.ANNIVERSARY -> if (daysUntil == 0) {
+                "Happy Anniversary, $firstName! Wishing you a wonderful celebration."
+            } else {
+                "Wishing you a Happy Anniversary in advance, $firstName!"
+            }
+        }
     }
 
     private fun evaluateSingle(
         rawDate: String?,
         kind: OccasionKind,
         today: LocalDate,
+        maxDaysAhead: Int = 2,
     ): OccasionMatch? {
         val monthDay = parseMonthDay(rawDate) ?: return null
         val occurrenceThisYear = resolveOccurrenceInYear(monthDay, today.year)
@@ -82,7 +162,7 @@ object ContactOccasionEvaluator {
             occurrenceThisYear
         }
         val daysUntil = ChronoUnit.DAYS.between(today, nextOccurrence).toInt()
-        if (daysUntil !in 0..2) return null
+        if (daysUntil !in 0..maxDaysAhead) return null
 
         val prefix = when (kind) {
             OccasionKind.BIRTHDAY -> "Birthday"

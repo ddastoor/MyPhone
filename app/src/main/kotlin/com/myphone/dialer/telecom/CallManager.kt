@@ -192,6 +192,10 @@ object CallManager {
         service.callAudioState?.let { onAudioStateChanged(it) }
     }
 
+    fun silenceUrgentRinger() {
+        (inCallService as? PhoneInCallService)?.silenceUrgentRinger()
+    }
+
     fun detachService(service: InCallService) {
         if (inCallService === service) {
             inCallService = null

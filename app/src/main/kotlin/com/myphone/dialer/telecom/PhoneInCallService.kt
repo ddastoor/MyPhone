@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.spam.SpamProtectionMode
+import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.ui.incall.InCallActivity
 
 /**
@@ -31,6 +32,7 @@ class PhoneInCallService : InCallService() {
     private var deskAutoSpeakerDetector: DeskAutoSpeakerDetector? = null
     private var headsetAutoAnswerController: HeadsetAutoAnswerController? = null
     private var raiseToEarDetector: RaiseToEarDetector? = null
+    private var vipUrgentRingerController: VipUrgentRingerController? = null
     private val trackedCallStates = mutableMapOf<String, Int>()
     private val focusShieldNotifiedCallIds = mutableSetOf<String>()
 
@@ -39,6 +41,7 @@ class PhoneInCallService : InCallService() {
         flipToSilenceDetector = FlipToSilenceDetector(this)
         callerIdAnnouncer = CallerIdAnnouncer(this)
         deskAutoSpeakerDetector = DeskAutoSpeakerDetector(this)
+        vipUrgentRingerController = VipUrgentRingerController(this)
         headsetAutoAnswerController = HeadsetAutoAnswerController(
             onAutoAnswer = { callId ->
                 val current = CallManager.uiState.value.primaryCall
@@ -159,6 +162,12 @@ class PhoneInCallService : InCallService() {
         flipToSilenceDetector?.stop()
         callerIdAnnouncer?.stopAndShutdown()
         headsetAutoAnswerController?.cancel("stop_ringing_helpers")
+        vipUrgentRingerController?.stop()
+    }
+
+    internal fun silenceUrgentRinger() {
+        vipUrgentRingerController?.stop()
+        callerIdAnnouncer?.stopAndShutdown()
     }
 
     private fun handleRingingHelpers(primaryCall: ManagedCallUi) {
@@ -172,8 +181,12 @@ class PhoneInCallService : InCallService() {
         val app = application as? MyPhoneApplication
         val settings = app?.container?.settingsRepository?.readSnapshotBlocking()
             ?: com.myphone.dialer.data.AppSettings()
+        val deliveryPassActive = settings.isDeliveryPassActive()
 
-        if (primaryCall.isSpam && settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER) {
+        if (primaryCall.isSpam &&
+            settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER &&
+            (!deliveryPassActive || primaryCall.spamVerdict == SpamVerdict.USER_REPORTED_SPAM)
+        ) {
             runCatching {
                 @Suppress("DEPRECATION")
                 getSystemService(TelecomManager::class.java)?.silenceRinger()
@@ -188,7 +201,7 @@ class PhoneInCallService : InCallService() {
                     @Suppress("DEPRECATION")
                     getSystemService(TelecomManager::class.java)?.silenceRinger()
                 }
-                callerIdAnnouncer?.stopAndShutdown()
+                silenceUrgentRinger()
             }
         } else {
             flipToSilenceDetector?.stop()
@@ -207,6 +220,21 @@ class PhoneInCallService : InCallService() {
         val isSavedContact = matchedContact != null ||
             (app?.container?.contactsRepository?.isSavedPhoneNumber(primaryCall.number) == true)
         val isVip = app?.container?.contactTagsRepository?.isVipNumber(primaryCall.number, defaultIso) == true
+        val isRepeatWithin2Min = if (isVip) {
+            app?.container?.blockedNumbersRepository?.isRecentRepeatCaller(
+                rawNumber = primaryCall.number,
+                windowMillis = VipUrgentRingerController.VIP_REPEAT_WINDOW_MILLIS,
+                defaultCountryIso = defaultIso,
+            ) == true
+        } else {
+            false
+        }
+        vipUrgentRingerController?.startIfEligible(
+            callId = primaryCall.id,
+            mode = settings.vipUrgentRingMode,
+            isVip = isVip,
+            isRepeatWithin2Min = isRepeatWithin2Min,
+        )
         val isFavoriteOrVip = (matchedContact?.isFavorite == true) || isVip
         headsetAutoAnswerController?.evaluateAndSchedule(
             callId = primaryCall.id,

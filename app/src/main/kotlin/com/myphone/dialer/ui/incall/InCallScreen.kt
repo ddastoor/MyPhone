@@ -42,11 +42,13 @@ import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.HeadsetMic
+import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -79,9 +81,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -110,6 +116,7 @@ import kotlin.math.roundToInt
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.domain.calllog.CallContextSummary
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.ClipboardOtpExtractor
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.VideoCallTarget
@@ -192,8 +199,11 @@ fun InCallScreen(
     onDeclineViaWhatsApp: ((String) -> Unit)? = null,
     defaultCountryIso: String = "US",
     contactId: Long? = null,
+    isDeliveryPassActive: Boolean = false,
+    isVipCaller: Boolean = false,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val primary = state.primaryCall
     var showKeypad by remember { mutableStateOf(false) }
     var dtmfSequence by remember { mutableStateOf("") }
@@ -201,9 +211,21 @@ fun InCallScreen(
     var showAudioRoutes by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
+    var dismissedOtpCode by remember { mutableStateOf<String?>(null) }
+    var clipboardRefreshTick by remember { mutableIntStateOf(0) }
     var videoCallChooserTargets by remember { mutableStateOf<List<VideoCallTarget>?>(null) }
     val videoCallLauncher = rememberVideoCallUiLauncher()
     val isCompactHeight = LocalConfiguration.current.screenHeightDp < 680
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                clipboardRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val hostView = LocalView.current
     SideEffect {
@@ -419,6 +441,51 @@ fun InCallScreen(
                                     color = InCallOnBackground,
                                     style = TabularLabelStyle,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        if (isVipCaller) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = GoogleBluePrimaryContainerLight,
+                                border = myPhoneCardBorder(InCallStatusAccent.copy(alpha = 0.25f)),
+                                modifier = Modifier.testTag("incall_vip_badge"),
+                            ) {
+                                Text(
+                                    text = "VIP",
+                                    color = GoogleBlueOnPrimaryContainerLight,
+                                    style = TabularLabelStyle,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (isIncoming && isDeliveryPassActive && !primary.isSpam) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = InCallBannerContainer,
+                            border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .testTag("incall_delivery_pass_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalShipping,
+                                    contentDescription = null,
+                                    tint = InCallStatusAccent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Allowed by Delivery / Ride Pass",
+                                    color = InCallOnBackground,
+                                    style = MaterialTheme.typography.labelMedium,
                                 )
                             }
                         }
@@ -732,6 +799,82 @@ fun InCallScreen(
                         }
                     }
 
+                    if (!isIncoming && !showKeypad) {
+                        clipboardRefreshTick
+                        val clipRaw = clipboard.getText()?.text.orEmpty()
+                        val extractedOtp = ClipboardOtpExtractor.extractOtp(clipRaw)
+                        if (extractedOtp != null && extractedOtp != dismissedOtpCode) {
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = GoogleSurfaceContainerLowLight,
+                                border = myPhoneCardBorder(InCallStatusAccent.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("incall_clipboard_otp_pill"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentPaste,
+                                        contentDescription = null,
+                                        tint = InCallStatusAccent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            val sent = onSendDtmfSequence(extractedOtp)
+                                            if (sent.isNotEmpty()) dtmfSequence += sent
+                                            dismissedOtpCode = extractedOtp
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("incall_otp_send_digits"),
+                                    ) {
+                                        Text(
+                                            text = "Send $extractedOtp",
+                                            color = InCallStatusAccent,
+                                            style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val seq = "$extractedOtp#"
+                                            val sent = onSendDtmfSequence(seq)
+                                            if (sent.isNotEmpty()) dtmfSequence += sent
+                                            dismissedOtpCode = extractedOtp
+                                        },
+                                        modifier = Modifier.testTag("incall_otp_send_with_hash"),
+                                    ) {
+                                        Text(
+                                            text = "+ #",
+                                            color = InCallStatusAccent,
+                                            style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { dismissedOtpCode = extractedOtp },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("incall_otp_dismiss"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Dismiss copied code",
+                                            tint = InCallOnBackgroundSecondary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.weight(1f))
 
                     if (isIncoming) {
@@ -802,9 +945,10 @@ fun InCallScreen(
                                     }
                                 }
                                 val clipText = clipboard.getText()?.text.orEmpty()
+                                val otpDigits = ClipboardOtpExtractor.extractOtp(clipText)
                                 if (clipText.any { it in '0'..'9' }) {
                                     TextButton(onClick = {
-                                        val sent = onSendDtmfSequence(clipText)
+                                        val sent = onSendDtmfSequence(otpDigits ?: clipText)
                                         if (sent.isNotEmpty()) {
                                             dtmfSequence += sent
                                         }

@@ -32,6 +32,7 @@ import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
+import com.myphone.dialer.data.VipUrgentRingMode
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoicemailItem
 import com.myphone.dialer.domain.blocking.BlockDecision
@@ -181,6 +182,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedTagFilter = MutableStateFlow<String?>(null)
     val selectedTagFilter: StateFlow<String?> = _selectedTagFilter.asStateFlow()
+
+    private val _dismissedOccasionKeys = MutableStateFlow<Set<String>>(emptySet())
+    val dismissedOccasionKeysFlow: StateFlow<Set<String>> = _dismissedOccasionKeys.asStateFlow()
 
     val availableTagsFlow: StateFlow<List<String>> = contactTagsFlow
         .map { container.contactTagsRepository.allAvailableTags() }
@@ -511,6 +515,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         existing: PhoneContact? = null,
         expiresAtMillis: Long? = null,
         postalAddress: String = "",
+        birthday: String? = existing?.birthday,
+        anniversary: String? = existing?.anniversary,
     ): Boolean {
         val ok = container.contactsRepository.saveContact(
             displayName = displayName,
@@ -522,6 +528,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             existingContact = existing,
             expiresAtMillis = expiresAtMillis,
             postalAddress = postalAddress,
+            birthday = birthday,
+            anniversary = anniversary,
         )
         container.callLogRepository.refresh()
         return ok
@@ -538,6 +546,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         expiresAtMillis: Long? = null,
         postalAddress: String = "",
         upiId: String = "",
+        birthday: String? = existing?.birthday,
+        anniversary: String? = existing?.anniversary,
     ): Boolean {
         val ok = saveContact(
             displayName = displayName,
@@ -549,6 +559,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             existing = existing,
             expiresAtMillis = expiresAtMillis,
             postalAddress = postalAddress,
+            birthday = birthday,
+            anniversary = anniversary,
         )
         if (ok && phoneNumber.isNotBlank()) {
             val iso = resolveDefaultCountryIso()
@@ -826,6 +838,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFocusShieldAutoReplyMessage(message: String) = viewModelScope.launch {
         container.settingsRepository.setFocusShieldAutoReplyMessage(message)
+    }
+
+    fun setDeliveryPass(
+        enabled: Boolean,
+        durationMillis: Long = 30L * 60_000L,
+    ) = viewModelScope.launch {
+        container.settingsRepository.setDeliveryPass(enabled = enabled, durationMillis = durationMillis)
+    }
+
+    fun setVipUrgentRingMode(mode: VipUrgentRingMode) = viewModelScope.launch {
+        container.settingsRepository.setVipUrgentRingMode(mode)
+    }
+
+    fun dismissOccasion(dismissKey: String) {
+        _dismissedOccasionKeys.value = _dismissedOccasionKeys.value + dismissKey
+    }
+
+    fun toggleVipContact(contact: PhoneContact) {
+        val primary = contact.primaryNumber.trim()
+        if (primary.isEmpty()) return
+        val iso = resolveDefaultCountryIso()
+        val currentlyVip = container.contactTagsRepository.isVipContact(contact, iso)
+        contact.phones.forEach { phone ->
+            if (currentlyVip) {
+                container.contactTagsRepository.removeTag(phone.number, ContactTagsRepository.VIP_TAG, iso)
+            }
+        }
+        if (!currentlyVip) {
+            container.contactTagsRepository.addTag(primary, ContactTagsRepository.VIP_TAG, iso)
+        }
+    }
+
+    fun sendTraiDndReport(
+        smsBody: String,
+        simLabel: String? = null,
+    ): Boolean {
+        val subId = resolveSubscriptionIdForSimLabel(simLabel)
+        return com.myphone.dialer.domain.spam.TraiDndReporter.sendTraiReport(
+            context = app,
+            smsBody = smsBody,
+            subscriptionId = subId,
+        )
+    }
+
+    private fun resolveSubscriptionIdForSimLabel(simLabel: String?): Int? {
+        if (simLabel.isNullOrBlank()) return null
+        val match = container.preferredSimRepository.getAvailableSimOptions(app)
+            .firstOrNull { it.label.equals(simLabel, ignoreCase = true) }
+            ?: return null
+        val parsed = match.accountId.toIntOrNull()
+        if (parsed != null && parsed >= 0) return parsed
+        val hasPhoneState = androidx.core.content.ContextCompat.checkSelfPermission(
+            app,
+            android.Manifest.permission.READ_PHONE_STATE,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasPhoneState) return null
+        return runCatching {
+            val sm = app.getSystemService(android.telephony.SubscriptionManager::class.java)
+            @Suppress("DEPRECATION")
+            sm?.activeSubscriptionInfoList?.firstOrNull {
+                it.displayName?.toString().equals(simLabel, ignoreCase = true) ||
+                    it.carrierName?.toString().equals(simLabel, ignoreCase = true) ||
+                    it.simSlotIndex == match.index - 1
+            }?.subscriptionId
+        }.getOrNull()
     }
 
     // Callback reminders

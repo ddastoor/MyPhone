@@ -62,6 +62,21 @@ enum class HeadsetAutoAnswerMode(
     ALL_NON_SPAM("All non-spam calls", "Auto-answer incoming non-spam calls on headset"),
 }
 
+enum class VipUrgentRingMode(
+    val displayName: String,
+    val description: String,
+) {
+    SECOND_CALL_WITHIN_2M(
+        "2nd call within 2 min",
+        "Ring audibly on a VIP's 2nd call within 2 minutes even on Vibrate or Silent",
+    ),
+    EVERY_VIP_CALL(
+        "Every VIP call",
+        "Ring audibly on every incoming VIP call even on Vibrate or Silent",
+    ),
+    OFF("Off", "Follow normal phone ringer and vibrate mode for VIP calls"),
+}
+
 data class AppSettings(
     val blockUnknownPrivate: Boolean = false,
     val allowContactsBypassPatterns: Boolean = true,
@@ -97,9 +112,22 @@ data class AppSettings(
     val simRoutingRules: List<SimRoutingRule> = emptyList(),
     val focusShieldAutoReplyEnabled: Boolean = false,
     val focusShieldAutoReplyMessage: String = DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE,
+    val deliveryPassEnabled: Boolean = false,
+    val deliveryPassUntilMillis: Long = 0L,
+    val vipUrgentRingMode: VipUrgentRingMode = VipUrgentRingMode.SECOND_CALL_WITHIN_2M,
 ) {
     fun isStrictFocusShieldActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         strictFocusShieldEnabled && (strictFocusShieldUntilMillis == 0L || nowMillis < strictFocusShieldUntilMillis)
+
+    fun isDeliveryPassActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        deliveryPassEnabled && deliveryPassUntilMillis > nowMillis
+
+    fun deliveryPassRemainingMinutes(nowMillis: Long = System.currentTimeMillis()): Int {
+        if (!isDeliveryPassActive(nowMillis)) return 0
+        return (((deliveryPassUntilMillis - nowMillis) + 59_999L) / 60_000L)
+            .toInt()
+            .coerceAtLeast(1)
+    }
 
     fun toBlockingSettings(nowMillis: Long = System.currentTimeMillis()): BlockingSettings = BlockingSettings(
         blockUnknownPrivate = blockUnknownPrivate,
@@ -112,6 +140,7 @@ data class AppSettings(
         spamProtectionMode = spamProtectionMode,
         strictTelemarketerScreening = strictTelemarketerScreening,
         strictFocusShieldActive = isStrictFocusShieldActive(nowMillis),
+        deliveryPassActive = isDeliveryPassActive(nowMillis),
     )
 
     companion object {
@@ -316,6 +345,23 @@ class SettingsRepository(
         updatePreference { it[KEY_FOCUS_SHIELD_AUTO_REPLY_MESSAGE] = clean }
     }
 
+    suspend fun setDeliveryPass(
+        enabled: Boolean,
+        durationMillis: Long = 30L * 60_000L,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        val effectiveDuration = durationMillis.coerceAtLeast(60_000L)
+        val until = if (enabled) nowMillis + effectiveDuration else 0L
+        updatePreference { prefs ->
+            prefs[KEY_DELIVERY_PASS_ENABLED] = enabled
+            prefs[KEY_DELIVERY_PASS_UNTIL] = until
+        }
+    }
+
+    suspend fun setVipUrgentRingMode(mode: VipUrgentRingMode) {
+        updatePreference { it[KEY_VIP_URGENT_RING_MODE] = mode.name }
+    }
+
     suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
         val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
         val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
@@ -336,6 +382,8 @@ class SettingsRepository(
             ?: HeadsetAutoAnswerMode.OFF
         val cleanAutoReply = dto.focusShieldAutoReplyMessage.trim()
             .ifEmpty { AppSettings.DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE }
+        val vipUrgentMode = VipUrgentRingMode.entries.firstOrNull { it.name == dto.vipUrgentRingMode }
+            ?: VipUrgentRingMode.SECOND_CALL_WITHIN_2M
 
         updatePreference { prefs ->
             prefs[KEY_BLOCK_UNKNOWN_PRIVATE] = dto.blockUnknownPrivate
@@ -372,6 +420,9 @@ class SettingsRepository(
             prefs[KEY_SIM_ROUTING_RULES] = json.encodeToString(dto.simRoutingRules)
             prefs[KEY_FOCUS_SHIELD_AUTO_REPLY_ENABLED] = dto.focusShieldAutoReplyEnabled
             prefs[KEY_FOCUS_SHIELD_AUTO_REPLY_MESSAGE] = cleanAutoReply
+            prefs[KEY_DELIVERY_PASS_ENABLED] = dto.deliveryPassEnabled
+            prefs[KEY_DELIVERY_PASS_UNTIL] = dto.deliveryPassUntilMillis
+            prefs[KEY_VIP_URGENT_RING_MODE] = vipUrgentMode.name
         }
     }
 
@@ -417,6 +468,10 @@ class SettingsRepository(
             runCatching { json.decodeFromString<List<SimRoutingRule>>(raw) }.getOrNull()
         } ?: emptyList()
 
+        val vipUrgentMode = prefs[KEY_VIP_URGENT_RING_MODE]?.let { name ->
+            VipUrgentRingMode.entries.firstOrNull { it.name == name }
+        } ?: VipUrgentRingMode.SECOND_CALL_WITHIN_2M
+
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
             allowContactsBypassPatterns = prefs[KEY_ALLOW_CONTACTS_BYPASS] ?: true,
@@ -454,6 +509,9 @@ class SettingsRepository(
             focusShieldAutoReplyMessage = prefs[KEY_FOCUS_SHIELD_AUTO_REPLY_MESSAGE]
                 ?.takeIf { it.isNotBlank() }
                 ?: AppSettings.DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE,
+            deliveryPassEnabled = prefs[KEY_DELIVERY_PASS_ENABLED] ?: false,
+            deliveryPassUntilMillis = prefs[KEY_DELIVERY_PASS_UNTIL] ?: 0L,
+            vipUrgentRingMode = vipUrgentMode,
         )
     }
 
@@ -492,5 +550,8 @@ class SettingsRepository(
         private val KEY_SIM_ROUTING_RULES = stringPreferencesKey("sim_routing_rules_json")
         private val KEY_FOCUS_SHIELD_AUTO_REPLY_ENABLED = booleanPreferencesKey("focus_shield_auto_reply_enabled")
         private val KEY_FOCUS_SHIELD_AUTO_REPLY_MESSAGE = stringPreferencesKey("focus_shield_auto_reply_message")
+        private val KEY_DELIVERY_PASS_ENABLED = booleanPreferencesKey("delivery_pass_enabled")
+        private val KEY_DELIVERY_PASS_UNTIL = longPreferencesKey("delivery_pass_until_millis")
+        private val KEY_VIP_URGENT_RING_MODE = stringPreferencesKey("vip_urgent_ring_mode")
     }
 }

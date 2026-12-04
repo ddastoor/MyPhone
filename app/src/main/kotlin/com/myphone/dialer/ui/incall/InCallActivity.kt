@@ -54,10 +54,15 @@ class InCallActivity : ComponentActivity() {
             val allShortcuts by app.container.ivrShortcutsRepository.shortcutsFlow.collectAsState()
             val allNotes by app.container.callNotesRepository.notesFlow.collectAsState()
             val allCallLogs by app.container.callLogRepository.callLogsFlow.collectAsState()
+            val contactTags by app.container.contactTagsRepository.tagsByPhoneKeyFlow.collectAsState()
 
             val primaryCall = callState.primaryCall
             val defaultIso = remember(settings.defaultCountryIsoOverride) {
                 app.container.settingsRepository.resolveDefaultCountryIso()
+            }
+            val isVipCaller = remember(primaryCall?.number, contactTags, defaultIso) {
+                val number = primaryCall?.number
+                !number.isNullOrBlank() && app.container.contactTagsRepository.isVipNumber(number, defaultIso)
             }
             val matchedContact = remember(primaryCall) {
                 val p = primaryCall ?: return@remember null
@@ -157,6 +162,8 @@ class InCallActivity : ComponentActivity() {
                     callContext = resolvedCallContext,
                     defaultCountryIso = defaultIso,
                     contactId = matchedContactId,
+                    isDeliveryPassActive = settings.isDeliveryPassActive(),
+                    isVipCaller = isVipCaller,
                     onStartTimer = { minutes ->
                         val p = primaryCall
                         val label = p?.displayName?.takeIf { it.isNotBlank() } ?: p?.number.orEmpty()
@@ -193,6 +200,7 @@ class InCallActivity : ComponentActivity() {
         val state = CallManager.uiState.value.primaryCall?.state
         val isRinging = state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING
         if (isRinging && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            CallManager.silenceUrgentRinger()
             runCatching {
                 @Suppress("DEPRECATION")
                 getSystemService(TelecomManager::class.java)?.silenceRinger()

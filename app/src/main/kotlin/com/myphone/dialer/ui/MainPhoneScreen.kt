@@ -210,6 +210,7 @@ fun MainPhoneScreen(
     val stayInTouchStatuses by viewModel.stayInTouchStatuses.collectAsState()
     val contactUpis by viewModel.contactUpisFlow.collectAsState()
     val contactTags by viewModel.contactTagsFlow.collectAsState()
+    val dismissedOccasionKeys by viewModel.dismissedOccasionKeysFlow.collectAsState()
     val voiceNotes by viewModel.voiceNotesFlow.collectAsState()
     val selectedTagFilter by viewModel.selectedTagFilter.collectAsState()
     val availableTags by viewModel.availableTagsFlow.collectAsState()
@@ -523,6 +524,9 @@ fun MainPhoneScreen(
                     onAddRuleWithExpiry = viewModel::addBlockRule,
                     onUpdateRuleWithExpiry = viewModel::updateBlockRule,
                     onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
+                    onToggleDeliveryPass = { enabled ->
+                        viewModel.setDeliveryPass(enabled = enabled, durationMillis = 30L * 60_000L)
+                    },
                 )
             }
 
@@ -593,6 +597,9 @@ fun MainPhoneScreen(
                     onSetFocusShieldAutoReplyMessage = viewModel::setFocusShieldAutoReplyMessage,
                     contactHygieneReport = contactHygieneReport,
                     defaultCountryIso = defaultCountryIso,
+                    contactTagsByPhoneKey = contactTags,
+                    onSetVipUrgentRingMode = viewModel::setVipUrgentRingMode,
+                    onToggleVipContact = viewModel::toggleVipContact,
                 )
             }
 
@@ -688,6 +695,9 @@ fun MainPhoneScreen(
                                 channel = channel,
                                 message = message,
                             )
+                        },
+                        onSendTraiDndReport = { _, _, smsBody, simLabel ->
+                            viewModel.sendTraiDndReport(smsBody, simLabel)
                         },
                     )
                 }
@@ -1147,6 +1157,9 @@ fun MainPhoneScreen(
                                             onOpenContactDetail = { selectedContactForDetail = it },
                                             stayInTouchStatuses = stayInTouchStatuses,
                                             onSelectStayInTouchCadence = viewModel::setStayInTouchCadence,
+                                            defaultCountryIso = defaultCountryIso,
+                                            dismissedOccasionKeys = dismissedOccasionKeys,
+                                            onDismissOccasion = viewModel::dismissOccasion,
                                         )
 
                                         PhoneTab.RECENTS -> RecentsScreen(
@@ -1209,6 +1222,17 @@ fun MainPhoneScreen(
                                                     channel = channel,
                                                     message = message,
                                                 )
+                                            },
+                                            isDeliveryPassActive = settings.isDeliveryPassActive(),
+                                            deliveryPassRemainingMinutes = settings.deliveryPassRemainingMinutes(),
+                                            onActivateDeliveryPass = { durationMs ->
+                                                viewModel.setDeliveryPass(enabled = true, durationMillis = durationMs)
+                                            },
+                                            onCancelDeliveryPass = { viewModel.setDeliveryPass(enabled = false) },
+                                            dismissedOccasionKeys = dismissedOccasionKeys,
+                                            onDismissOccasion = viewModel::dismissOccasion,
+                                            onSendTraiDndReport = { _, _, smsBody, simLabel ->
+                                                viewModel.sendTraiDndReport(smsBody, simLabel)
                                             },
                                         )
 
@@ -1636,6 +1660,23 @@ fun MainPhoneScreen(
                 createContactScannedCard = null
             },
             scannedCard = createContactScannedCard,
+            onSaveWithOccasions = { name, phone, label, isFav, email, upiId, expiresAtMillis, birthday, anniversary ->
+                viewModel.saveContactWithUpi(
+                    displayName = name,
+                    phoneNumber = phone,
+                    numberType = label,
+                    isFavorite = isFav,
+                    email = email,
+                    existing = editingContact,
+                    expiresAtMillis = expiresAtMillis,
+                    upiId = upiId,
+                    birthday = birthday,
+                    anniversary = anniversary,
+                )
+                showCreateContactDialog = false
+                editingContact = null
+                createContactScannedCard = null
+            },
         )
     }
 

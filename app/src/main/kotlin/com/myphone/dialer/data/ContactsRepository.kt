@@ -247,6 +247,7 @@ class ContactsRepository(
         expiresAtMillis: Long? = null,
         postalAddress: String = "",
         birthday: String? = existingContact?.birthday,
+        anniversary: String? = existingContact?.anniversary,
     ): Boolean {
         val cleanName = displayName.trim()
         val cleanPhone = phoneNumber.trim()
@@ -255,7 +256,14 @@ class ContactsRepository(
         val forceLocalForTtl = expiresAtMillis != null || existingContact?.isLocalOnly == true
 
         if (!forceLocalForTtl && existingContact != null && !existingContact.isLocalOnly && hasWriteContactsPermission()) {
-            val updated = updateSystemContact(existingContact.id, cleanName, cleanPhone, isFavorite)
+            val updated = updateSystemContact(
+                contactId = existingContact.id,
+                name = cleanName,
+                phone = cleanPhone,
+                isFavorite = isFavorite,
+                birthday = birthday,
+                anniversary = anniversary,
+            )
             if (updated) {
                 refresh()
                 return true
@@ -270,6 +278,8 @@ class ContactsRepository(
                 isFavorite = isFavorite,
                 postalAddress = postalAddress.trim(),
                 notes = notes.trim(),
+                birthday = birthday?.trim().orEmpty(),
+                anniversary = anniversary?.trim().orEmpty(),
             )
             if (inserted) {
                 refresh()
@@ -292,6 +302,12 @@ class ContactsRepository(
                 put("birthday", cleanBirthday)
             } else {
                 putNull("birthday")
+            }
+            val cleanAnniversary = anniversary?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanAnniversary != null) {
+                put("anniversary", cleanAnniversary)
+            } else {
+                putNull("anniversary")
             }
             put("created_at_millis", nowProvider())
             if (expiresAtMillis != null) {
@@ -367,6 +383,12 @@ class ContactsRepository(
                         put("birthday", cleanBirthday)
                     } else {
                         putNull("birthday")
+                    }
+                    val cleanAnniversary = c.anniversary?.trim()?.takeIf { it.isNotEmpty() }
+                    if (cleanAnniversary != null) {
+                        put("anniversary", cleanAnniversary)
+                    } else {
+                        putNull("anniversary")
                     }
                     put("created_at_millis", nowMillis)
                     if (c.expiresAtMillis != null) {
@@ -457,6 +479,8 @@ class ContactsRepository(
             ?: ""
         val mergedBirthday = primary.birthday?.takeIf { it.isNotBlank() }
             ?: duplicates.firstNotNullOfOrNull { it.birthday?.takeIf { b -> b.isNotBlank() } }
+        val mergedAnniversary = primary.anniversary?.takeIf { it.isNotBlank() }
+            ?: duplicates.firstNotNullOfOrNull { it.anniversary?.takeIf { a -> a.isNotBlank() } }
 
         if (targetNumber.isNotEmpty()) {
             duplicates.forEach { dup ->
@@ -481,6 +505,9 @@ class ContactsRepository(
                 put("postal_address", mergedAddress)
                 if (!mergedBirthday.isNullOrBlank()) {
                     put("birthday", mergedBirthday)
+                }
+                if (!mergedAnniversary.isNullOrBlank()) {
+                    put("anniversary", mergedAnniversary)
                 }
             }
             dbHelper.writableDatabase.update(
@@ -662,6 +689,8 @@ class ContactsRepository(
         isFavorite: Boolean,
         postalAddress: String = "",
         notes: String = "",
+        birthday: String = "",
+        anniversary: String = "",
     ): Boolean {
         return runCatching {
             val ops = ArrayList<ContentProviderOperation>()
@@ -740,6 +769,38 @@ class ContactsRepository(
                         .build()
                 )
             }
+            if (birthday.isNotEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE,
+                        )
+                        .withValue(ContactsContract.CommonDataKinds.Event.START_DATE, birthday)
+                        .withValue(
+                            ContactsContract.CommonDataKinds.Event.TYPE,
+                            ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY,
+                        )
+                        .build()
+                )
+            }
+            if (anniversary.isNotEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE,
+                        )
+                        .withValue(ContactsContract.CommonDataKinds.Event.START_DATE, anniversary)
+                        .withValue(
+                            ContactsContract.CommonDataKinds.Event.TYPE,
+                            ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY,
+                        )
+                        .build()
+                )
+            }
             context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
             true
         }.getOrDefault(false)
@@ -750,6 +811,8 @@ class ContactsRepository(
         name: String,
         phone: String,
         isFavorite: Boolean,
+        birthday: String? = null,
+        anniversary: String? = null,
     ): Boolean {
         return runCatching {
             val contactUri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
@@ -783,8 +846,61 @@ class ContactsRepository(
                     ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
                 ),
             )
+            upsertSystemEventDate(contactId, ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY, birthday)
+            upsertSystemEventDate(contactId, ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY, anniversary)
             true
         }.getOrDefault(false)
+    }
+
+    private fun upsertSystemEventDate(
+        contactId: Long,
+        eventType: Int,
+        rawDate: String?,
+    ) {
+        val clean = rawDate?.trim().orEmpty()
+        val where = "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ? AND ${ContactsContract.CommonDataKinds.Event.TYPE} = ?"
+        val args = arrayOf(
+            contactId.toString(),
+            ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE,
+            eventType.toString(),
+        )
+        if (clean.isEmpty()) {
+            runCatching { context.contentResolver.delete(ContactsContract.Data.CONTENT_URI, where, args) }
+            return
+        }
+        val updatedRows = runCatching {
+            context.contentResolver.update(
+                ContactsContract.Data.CONTENT_URI,
+                ContentValues().apply {
+                    put(ContactsContract.CommonDataKinds.Event.START_DATE, clean)
+                },
+                where,
+                args,
+            )
+        }.getOrDefault(0)
+        if (updatedRows > 0) return
+
+        val rawContactId = runCatching {
+            context.contentResolver.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(ContactsContract.RawContacts._ID),
+                "${ContactsContract.RawContacts.CONTACT_ID} = ?",
+                arrayOf(contactId.toString()),
+                null,
+            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        }.getOrNull() ?: return
+
+        runCatching {
+            context.contentResolver.insert(
+                ContactsContract.Data.CONTENT_URI,
+                ContentValues().apply {
+                    put(ContactsContract.Data.RAW_CONTACT_ID, rawContactId)
+                    put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE)
+                    put(ContactsContract.CommonDataKinds.Event.START_DATE, clean)
+                    put(ContactsContract.CommonDataKinds.Event.TYPE, eventType)
+                },
+            )
+        }
     }
 
     private fun readLocalContacts(
@@ -795,7 +911,7 @@ class ContactsRepository(
         val list = mutableListOf<PhoneContact>()
         db.rawQuery(
             """
-            SELECT id, display_name, phone_number, number_type, is_favorite, email, notes, expires_at_millis, postal_address, birthday
+            SELECT id, display_name, phone_number, number_type, is_favorite, email, notes, expires_at_millis, postal_address, birthday, anniversary
             FROM ${AppDatabaseHelper.TABLE_LOCAL_CONTACTS}
             ORDER BY display_name COLLATE NOCASE ASC
             """.trimIndent(),
@@ -809,6 +925,7 @@ class ContactsRepository(
                 }
                 val address = if (cursor.isNull(8)) null else cursor.getString(8)?.trim()?.takeIf { it.isNotEmpty() }
                 val birthday = if (cursor.isNull(9)) null else cursor.getString(9)?.trim()?.takeIf { it.isNotEmpty() }
+                val anniversary = if (cursor.isNull(10)) null else cursor.getString(10)?.trim()?.takeIf { it.isNotEmpty() }
                 list.add(
                     PhoneContact(
                         id = -id, // Negative ID space prevents collisions with ContactsContract IDs
@@ -826,6 +943,7 @@ class ContactsRepository(
                         expiresAtMillis = expiresAt,
                         postalAddress = address,
                         birthday = birthday,
+                        anniversary = anniversary,
                     )
                 )
             }

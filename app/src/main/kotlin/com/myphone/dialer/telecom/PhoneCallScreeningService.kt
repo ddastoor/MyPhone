@@ -6,6 +6,7 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.CallBlockingEvaluator
 import com.myphone.dialer.domain.spam.SpamProtectionMode
+import com.myphone.dialer.domain.spam.SpamVerdict
 
 /**
  * Screens incoming calls against exact numbers, `*` and `?` wildcard rules,
@@ -65,10 +66,11 @@ class PhoneCallScreeningService : CallScreeningService() {
             }
             BlockDecision.Allowed -> {
                 val settings = container.settingsRepository.readSnapshotBlocking()
+                val deliveryPassActive = settings.isDeliveryPassActive()
                 val defaultIso = container.settingsRepository.resolveDefaultCountryIso()
                 val isVip = container.contactTagsRepository.isVipNumber(rawHandle, defaultIso)
                 val shieldSilenced = FocusShieldReplyHelper.isEligibleForReply(
-                    strictFocusShieldActive = settings.isStrictFocusShieldActive(),
+                    strictFocusShieldActive = settings.isStrictFocusShieldActive() && !deliveryPassActive,
                     autoReplyEnabled = settings.focusShieldAutoReplyEnabled,
                     isSavedContact = isSavedContact,
                     isSpam = spamAssessment.isSpam,
@@ -90,7 +92,8 @@ class PhoneCallScreeningService : CallScreeningService() {
                     )
                 }
                 val silenceSpam = spamAssessment.isSpam &&
-                    settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER
+                    settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER &&
+                    (!deliveryPassActive || spamAssessment.verdict == SpamVerdict.USER_REPORTED_SPAM)
                 decision to allowResponse(silenceCall = silenceSpam || shieldSilenced)
             }
         }

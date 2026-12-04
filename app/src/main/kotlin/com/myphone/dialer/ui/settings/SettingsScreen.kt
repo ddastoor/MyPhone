@@ -79,6 +79,7 @@ import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
+import com.myphone.dialer.data.VipUrgentRingMode
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.contacts.ContactHygieneAnalyzer
@@ -157,6 +158,9 @@ fun SettingsScreen(
     onSetFocusShieldAutoReplyMessage: (String) -> Unit = {},
     contactHygieneReport: ContactHygieneReport? = null,
     defaultCountryIso: String = "US",
+    contactTagsByPhoneKey: Map<String, Set<String>> = emptyMap(),
+    onSetVipUrgentRingMode: (VipUrgentRingMode) -> Unit = {},
+    onToggleVipContact: ((PhoneContact) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -177,6 +181,8 @@ fun SettingsScreen(
     var showSimRoutingDialog by remember { mutableStateOf(false) }
     var showFocusAutoReplyMessageDialog by remember { mutableStateOf(false) }
     var showCalendarContextDialog by remember { mutableStateOf(false) }
+    var showVipUrgentRingDialog by remember { mutableStateOf(false) }
+    var showVipContactsManagerDialog by remember { mutableStateOf(false) }
     val resolvedHygieneReport = remember(contactHygieneReport, contacts, defaultCountryIso) {
         contactHygieneReport ?: ContactHygieneAnalyzer.analyze(contacts, defaultCountryIso)
     }
@@ -795,6 +801,45 @@ fun SettingsScreen(
             }
 
             item {
+                val vipCount = remember(contacts, contactTagsByPhoneKey, defaultCountryIso) {
+                    contacts.count { c ->
+                        c.phones.any { p ->
+                            val key = com.myphone.dialer.domain.blocking.PhoneNumberNormalizer.normalizeLookupKey(
+                                p.number,
+                                defaultCountryIso,
+                            )
+                            contactTagsByPhoneKey[key]?.any {
+                                it.equals(ContactTagsRepository.VIP_TAG, ignoreCase = true)
+                            } == true
+                        }
+                    }
+                }
+                SettingsGroupCard(title = "VIP & call priority") {
+                    SettingsNavRow(
+                        title = "VIP urgent ring escalation",
+                        subtitle = "${settings.vipUrgentRingMode.displayName} — ${settings.vipUrgentRingMode.description}",
+                        onClick = { showVipUrgentRingDialog = true },
+                        modifier = Modifier.testTag("settings_vip_urgent_ring_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Manage VIP contacts",
+                        subtitle = if (vipCount == 0) {
+                            "No VIP contacts yet — tap to mark urgent contacts"
+                        } else {
+                            "$vipCount VIP contact(s) — bypass Strict Focus Shield & silent mode"
+                        },
+                        onClick = { showVipContactsManagerDialog = true },
+                        modifier = Modifier.testTag("settings_vip_contacts_row"),
+                    )
+                }
+            }
+
+            item {
                 SettingsGroupCard(title = "About") {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Phone (Private Clone)", style = MaterialTheme.typography.titleMedium)
@@ -1386,6 +1431,145 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showCalendarContextDialog = false }) { Text("Done") }
+            },
+        )
+    }
+
+    if (showVipUrgentRingDialog) {
+        AlertDialog(
+            onDismissRequest = { showVipUrgentRingDialog = false },
+            shape = MaterialTheme.shapes.large,
+            title = { Text("VIP urgent ring escalation") },
+            text = {
+                Column(modifier = Modifier.testTag("vip_urgent_ring_dialog")) {
+                    VipUrgentRingMode.entries.forEach { mode ->
+                        val optionTag = when (mode) {
+                            VipUrgentRingMode.SECOND_CALL_WITHIN_2M -> "vip_ring_option_second_call"
+                            VipUrgentRingMode.EVERY_VIP_CALL -> "vip_ring_option_every_call"
+                            VipUrgentRingMode.OFF -> "vip_ring_option_off"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(optionTag)
+                                .clickable {
+                                    onSetVipUrgentRingMode(mode)
+                                    showVipUrgentRingDialog = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.vipUrgentRingMode == mode,
+                                onClick = {
+                                    onSetVipUrgentRingMode(mode)
+                                    showVipUrgentRingDialog = false
+                                },
+                            )
+                            Column {
+                                Text(mode.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVipUrgentRingDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showVipContactsManagerDialog) {
+        var vipSearch by remember { mutableStateOf("") }
+        val filtered = remember(contacts, vipSearch) {
+            val q = vipSearch.trim()
+            contacts.filter { c ->
+                c.primaryNumber.isNotBlank() &&
+                    (q.isEmpty() || c.displayName.contains(q, ignoreCase = true) || c.primaryNumber.contains(q))
+            }.take(40)
+        }
+        AlertDialog(
+            onDismissRequest = { showVipContactsManagerDialog = false },
+            shape = MaterialTheme.shapes.large,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text("Manage VIP contacts") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vip_contacts_manager_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = vipSearch,
+                        onValueChange = { vipSearch = it },
+                        label = { Text("Search contacts") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (filtered.isEmpty()) {
+                            Text(
+                                text = "No contacts with phone numbers available.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            filtered.forEach { contact ->
+                                val isVip = contact.phones.any { p ->
+                                    val key = com.myphone.dialer.domain.blocking.PhoneNumberNormalizer.normalizeLookupKey(
+                                        p.number,
+                                        defaultCountryIso,
+                                    )
+                                    contactTagsByPhoneKey[key]?.any {
+                                        it.equals(ContactTagsRepository.VIP_TAG, ignoreCase = true)
+                                    } == true
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("vip_contact_row_${contact.id}")
+                                        .clickable(enabled = onToggleVipContact != null) {
+                                            onToggleVipContact?.invoke(contact)
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(contact.displayName, style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            contact.primaryNumber,
+                                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = isVip,
+                                        onCheckedChange = { onToggleVipContact?.invoke(contact) },
+                                        modifier = Modifier.testTag("vip_contact_switch_${contact.id}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVipContactsManagerDialog = false }) { Text("Done") }
             },
         )
     }

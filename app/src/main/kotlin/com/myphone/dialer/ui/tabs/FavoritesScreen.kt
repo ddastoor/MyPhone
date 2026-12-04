@@ -56,8 +56,10 @@ import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
+import com.myphone.dialer.domain.contacts.UpcomingContactOccasion
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
+import com.myphone.dialer.ui.components.OccasionNudgeBanner
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
@@ -83,12 +85,24 @@ fun FavoritesScreen(
     onJoinMeetingDialIn: ((UpcomingMeetingDialIn) -> Unit)? = null,
     onDismissMeetingDialIn: (() -> Unit)? = null,
     occasionToday: LocalDate = LocalDate.now(),
+    defaultCountryIso: String = "US",
+    dismissedOccasionKeys: Set<String> = emptySet(),
+    onDismissOccasion: ((String) -> Unit)? = null,
+    onSendOccasionWish: ((PhoneContact, String) -> Unit)? = null,
 ) {
     val favorites = remember(contacts) { contacts.filter { it.isFavorite } }
+    val upcomingOccasions = remember(contacts, occasionToday, dismissedOccasionKeys) {
+        ContactOccasionEvaluator.findUpcomingOccasions(
+            contacts = contacts,
+            today = occasionToday,
+            maxDaysAhead = 1,
+            dismissedKeys = dismissedOccasionKeys,
+        )
+    }
     var showAddFavoriteDialog by remember { mutableStateOf(false) }
     var cadenceEditingContact by remember { mutableStateOf<PhoneContact?>(null) }
 
-    if (favorites.isEmpty() && frequentContacts.isEmpty() && upcomingMeetingDialIn == null) {
+    if (favorites.isEmpty() && frequentContacts.isEmpty() && upcomingMeetingDialIn == null && upcomingOccasions.isEmpty()) {
         EmptyStatePlaceholder(
             icon = Icons.Rounded.StarOutline,
             title = "Call your favorite contacts with just one tap",
@@ -104,6 +118,17 @@ fun FavoritesScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (upcomingOccasions.isNotEmpty()) {
+                item {
+                    OccasionNudgeBanner(
+                        occasions = upcomingOccasions,
+                        defaultCountryIso = defaultCountryIso,
+                        onCallNumber = onCallNumber,
+                        onDismissOccasion = onDismissOccasion,
+                        onSendWish = onSendOccasionWish,
+                    )
+                }
+            }
             if (upcomingMeetingDialIn != null) {
                 item {
                     Surface(

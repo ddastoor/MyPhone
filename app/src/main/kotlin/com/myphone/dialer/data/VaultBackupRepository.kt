@@ -55,6 +55,9 @@ data class VaultAppSettingsDto(
     val simRoutingRules: List<SimRoutingRule> = emptyList(),
     val focusShieldAutoReplyEnabled: Boolean = false,
     val focusShieldAutoReplyMessage: String = AppSettings.DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE,
+    val deliveryPassEnabled: Boolean = false,
+    val deliveryPassUntilMillis: Long = 0L,
+    val vipUrgentRingMode: String = VipUrgentRingMode.SECOND_CALL_WITHIN_2M.name,
 )
 
 @Serializable
@@ -145,6 +148,7 @@ data class VaultLocalContactDto(
     val expiresAtMillis: Long? = null,
     val postalAddress: String? = null,
     val birthday: String? = null,
+    val anniversary: String? = null,
 )
 
 @Serializable
@@ -336,6 +340,7 @@ class VaultBackupRepository(
                     expiresAtMillis = c.expiresAtMillis,
                     postalAddress = c.postalAddress,
                     birthday = c.birthday,
+                    anniversary = c.anniversary,
                 )
             },
             contactUpiIds = contactUpiRepository?.snapshot().orEmpty().map { rec ->
@@ -527,6 +532,7 @@ class VaultBackupRepository(
                         expiresAtMillis = dto.expiresAtMillis,
                         postalAddress = dto.postalAddress,
                         birthday = dto.birthday,
+                        anniversary = dto.anniversary,
                     )
                 },
                 nowMillis = nowMillis,
@@ -656,6 +662,9 @@ class VaultBackupRepository(
         simRoutingRules = simRoutingRules,
         focusShieldAutoReplyEnabled = focusShieldAutoReplyEnabled,
         focusShieldAutoReplyMessage = focusShieldAutoReplyMessage,
+        deliveryPassEnabled = deliveryPassEnabled,
+        deliveryPassUntilMillis = deliveryPassUntilMillis,
+        vipUrgentRingMode = vipUrgentRingMode.name,
     )
 
     companion object {

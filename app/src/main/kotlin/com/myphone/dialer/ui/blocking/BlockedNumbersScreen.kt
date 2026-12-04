@@ -131,6 +131,7 @@ fun BlockedNumbersScreen(
     onAddRuleWithExpiry: ((pattern: String, label: String, expiresAtMillis: Long?) -> AddRuleResult)? = null,
     onUpdateRuleWithExpiry: ((id: Long, pattern: String, label: String, enabled: Boolean, expiresAtMillis: Long?) -> AddRuleResult)? = null,
     onToggleStrictFocusShield: ((Boolean) -> Unit)? = null,
+    onToggleDeliveryPass: ((Boolean) -> Unit)? = null,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var editingRule by remember { mutableStateOf<BlockRule?>(null) }
@@ -333,6 +334,21 @@ fun BlockedNumbersScreen(
                                     )
                                 },
                                 modifier = Modifier.testTag("blocked_focus_shield_chip"),
+                            )
+                            val deliveryPassActive = settings.isDeliveryPassActive()
+                            FilterChip(
+                                selected = deliveryPassActive,
+                                onClick = { onToggleDeliveryPass?.invoke(!deliveryPassActive) },
+                                label = {
+                                    Text(
+                                        if (deliveryPassActive) {
+                                            "Delivery Pass (${settings.deliveryPassRemainingMinutes()}m)"
+                                        } else {
+                                            "Delivery Pass"
+                                        }
+                                    )
+                                },
+                                modifier = Modifier.testTag("blocked_delivery_pass_chip"),
                             )
                         }
                     }
