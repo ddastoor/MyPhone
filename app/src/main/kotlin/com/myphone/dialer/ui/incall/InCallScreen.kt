@@ -111,11 +111,14 @@ import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.domain.calllog.CallContextSummary
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.VideoCallChooserDialog
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.CallEndRed
@@ -186,6 +189,8 @@ fun InCallScreen(
     onStartTimer: ((Int) -> Unit)? = null,
     onNavigateToAddress: ((String) -> Unit)? = null,
     onDeclineViaWhatsApp: ((String) -> Unit)? = null,
+    defaultCountryIso: String = "US",
+    contactId: Long? = null,
 ) {
     val context = LocalContext.current
     val primary = state.primaryCall
@@ -195,6 +200,7 @@ fun InCallScreen(
     var showAudioRoutes by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
+    var videoCallChooserTargets by remember { mutableStateOf<List<VideoCallTarget>?>(null) }
     val isCompactHeight = LocalConfiguration.current.screenHeightDp < 680
 
     val hostView = LocalView.current
@@ -495,7 +501,21 @@ fun InCallScreen(
                                     modifier = Modifier
                                         .heightIn(min = 28.dp, max = 34.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .clickable { onEscalateToMeet?.invoke() }
+                                        .clickable {
+                                            if (onEscalateToMeet != null) {
+                                                onEscalateToMeet()
+                                            } else if (primary.number.isNotBlank()) {
+                                                VideoCallIntegrationHelper.launchOrChooseVideoCall(
+                                                    context = context,
+                                                    rawNumber = primary.number,
+                                                    contactId = contactId,
+                                                    defaultCountryIso = defaultCountryIso,
+                                                    onChooseTargets = { targets ->
+                                                        videoCallChooserTargets = targets
+                                                    },
+                                                )
+                                            }
+                                        }
                                         .testTag("incall_action_meet_video"),
                                 ) {
                                     Row(
@@ -1313,6 +1333,21 @@ fun InCallScreen(
                 TextButton(onClick = { showTimerDialog = false }) {
                     Text("Cancel", color = InCallStatusAccent)
                 }
+            },
+        )
+    }
+
+    videoCallChooserTargets?.let { targets ->
+        val targetNumber = primary?.number.orEmpty()
+        VideoCallChooserDialog(
+            rawNumber = targetNumber,
+            targets = targets,
+            defaultCountryIso = defaultCountryIso,
+            lightSurfaceOnly = true,
+            onDismiss = { videoCallChooserTargets = null },
+            onSelectTarget = { target ->
+                videoCallChooserTargets = null
+                VideoCallIntegrationHelper.launchVideoCallTarget(context, target)
             },
         )
     }

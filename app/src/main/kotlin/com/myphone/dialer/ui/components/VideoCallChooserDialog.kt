@@ -1,0 +1,155 @@
+package com.myphone.dialer.ui.components
+
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.VideoCallTarget
+import com.myphone.dialer.ui.theme.GoogleSurfaceContainerLowLight
+import com.myphone.dialer.ui.theme.InCallOnBackground
+import com.myphone.dialer.ui.theme.InCallOnBackgroundSecondary
+import com.myphone.dialer.ui.theme.InCallStatusAccent
+import com.myphone.dialer.ui.theme.withTabularNumerals
+
+@Composable
+fun VideoCallChooserDialog(
+    rawNumber: String,
+    targets: List<VideoCallTarget>,
+    defaultCountryIso: String = "US",
+    lightSurfaceOnly: Boolean = false,
+    onDismiss: () -> Unit,
+    onSelectTarget: (VideoCallTarget) -> Unit,
+) {
+    val normalized = VideoCallIntegrationHelper.normalizeNumberForVideo(rawNumber, defaultCountryIso)
+        .ifEmpty { rawNumber.trim() }
+
+    val containerColor = if (lightSurfaceOnly) Color.White else MaterialTheme.colorScheme.surface
+    val titleColor = if (lightSurfaceOnly) InCallOnBackground else MaterialTheme.colorScheme.onSurface
+    val primaryTextColor = if (lightSurfaceOnly) InCallOnBackground else MaterialTheme.colorScheme.onSurface
+    val secondaryTextColor = if (lightSurfaceOnly) {
+        InCallOnBackgroundSecondary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val cardContainerColor = if (lightSurfaceOnly) {
+        GoogleSurfaceContainerLowLight
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val accentColor = if (lightSurfaceOnly) InCallStatusAccent else MaterialTheme.colorScheme.primary
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        containerColor = containerColor,
+        titleContentColor = titleColor,
+        textContentColor = primaryTextColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = { Text("Video call", color = titleColor) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("video_call_chooser_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (normalized.isNotBlank()) {
+                    Text(
+                        text = PhoneDisplayFormatter.formatNumberForDisplay(normalized),
+                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                        color = secondaryTextColor,
+                    )
+                }
+                targets.forEach { target ->
+                    val optionInteraction = remember(target.provider, target.packageName) {
+                        MutableInteractionSource()
+                    }
+                    TonalSurfaceCard(
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = cardContainerColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tactilePress(optionInteraction, pressedScale = 0.98f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .testTag(target.provider.testTag)
+                            .clickable(
+                                interactionSource = optionInteraction,
+                                indication = LocalIndication.current,
+                            ) {
+                                onSelectTarget(target)
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Videocam,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = target.displayName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = primaryTextColor,
+                                )
+                                Text(
+                                    text = if (target.usesClipboardFallback) {
+                                        "Copy number and open ${target.displayName}"
+                                    } else {
+                                        "Start video call via ${target.displayName}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = secondaryTextColor,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("video_call_chooser_cancel"),
+            ) {
+                Text("Cancel", color = accentColor)
+            }
+        },
+    )
+}

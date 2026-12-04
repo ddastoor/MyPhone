@@ -116,7 +116,6 @@ import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.GoogleLensHelper
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
-import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.DialerCallController
@@ -1201,13 +1200,6 @@ fun MainPhoneScreen(
                 viewModel.setStayInTouchCadence(freshContact, cadence)
             },
             contactCallNotes = contactNotes,
-            onMeetVideoCall = { c ->
-                VideoCallIntegrationHelper.launchMeetVideoCall(
-                    context = context,
-                    rawNumber = c.primaryNumber,
-                    contactId = if (c.isLocalOnly) null else c.id,
-                )
-            },
             onAddGoogleTask = { c ->
                 val latest = contactCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
                     ?: contactNotes.firstOrNull { it.noteText.isNotBlank() }?.noteText.orEmpty()

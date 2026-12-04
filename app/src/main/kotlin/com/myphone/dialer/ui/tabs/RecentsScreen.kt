@@ -92,6 +92,7 @@ import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.PreCallContextChannel
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -103,6 +104,7 @@ import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.VideoCallChooserDialog
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
@@ -154,7 +156,30 @@ fun RecentsScreen(
     var directChatNumber by remember { mutableStateOf<String?>(null) }
     var reminderEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     var preCallContextTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var videoCallChooserRequest by remember { mutableStateOf<Pair<String, List<VideoCallTarget>>?>(null) }
     val clipboard = LocalClipboardManager.current
+
+    val handleVideoCall: (CallLogEntry) -> Unit = { entry ->
+        if (onMeetVideoCall != null) {
+            onMeetVideoCall(entry.number)
+        } else {
+            val matchedContactId = contacts.firstOrNull { contact ->
+                !contact.isLocalOnly &&
+                    contact.phones.any { phone ->
+                        PhoneNumberNormalizer.numbersMatch(phone.number, entry.number, defaultCountryIso)
+                    }
+            }?.id
+            VideoCallIntegrationHelper.launchOrChooseVideoCall(
+                context = context,
+                rawNumber = entry.number,
+                contactId = matchedContactId,
+                defaultCountryIso = defaultCountryIso,
+                onChooseTargets = { targets ->
+                    videoCallChooserRequest = entry.number to targets
+                },
+            )
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -257,13 +282,7 @@ fun RecentsScreen(
                             } else {
                                 null
                             },
-                            onMeetVideo = {
-                                if (onMeetVideoCall != null) {
-                                    onMeetVideoCall(item.primaryEntry.number)
-                                } else {
-                                    VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
-                                }
-                            },
+                            onMeetVideo = { handleVideoCall(item.primaryEntry) },
                             defaultCountryIso = defaultCountryIso,
                             onGeminiScamCheck = {
                                 if (onGeminiScamCheck != null) {
@@ -336,13 +355,7 @@ fun RecentsScreen(
                             } else {
                                 null
                             },
-                            onMeetVideo = {
-                                if (onMeetVideoCall != null) {
-                                    onMeetVideoCall(item.primaryEntry.number)
-                                } else {
-                                    VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
-                                }
-                            },
+                            onMeetVideo = { handleVideoCall(item.primaryEntry) },
                             defaultCountryIso = defaultCountryIso,
                             onGeminiScamCheck = {
                                 if (onGeminiScamCheck != null) {
@@ -415,13 +428,7 @@ fun RecentsScreen(
                             } else {
                                 null
                             },
-                            onMeetVideo = {
-                                if (onMeetVideoCall != null) {
-                                    onMeetVideoCall(item.primaryEntry.number)
-                                } else {
-                                    VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
-                                }
-                            },
+                            onMeetVideo = { handleVideoCall(item.primaryEntry) },
                             defaultCountryIso = defaultCountryIso,
                             onGeminiScamCheck = {
                                 if (onGeminiScamCheck != null) {
@@ -644,6 +651,19 @@ fun RecentsScreen(
                         onPlaceCall = onCallNumber,
                     )
                 }
+            },
+        )
+    }
+
+    videoCallChooserRequest?.let { (targetNumber, targets) ->
+        VideoCallChooserDialog(
+            rawNumber = targetNumber,
+            targets = targets,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { videoCallChooserRequest = null },
+            onSelectTarget = { target ->
+                videoCallChooserRequest = null
+                VideoCallIntegrationHelper.launchVideoCallTarget(context, target)
             },
         )
     }

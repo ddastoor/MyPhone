@@ -23,7 +23,6 @@ import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.telecom.DirectChatHelper
-import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.ui.theme.MyPhoneTheme
@@ -60,11 +59,17 @@ class InCallActivity : ComponentActivity() {
             val defaultIso = remember(settings.defaultCountryIsoOverride) {
                 app.container.settingsRepository.resolveDefaultCountryIso()
             }
-            val resolvedCallContext = remember(primaryCall, allCallLogs, allNotes, defaultIso, callState.callContext) {
+            val matchedContact = remember(primaryCall) {
                 val p = primaryCall ?: return@remember null
-                val matchedContact = runCatching {
+                runCatching {
                     app.container.contactsRepository.lookupContactByNumber(p.number)
                 }.getOrNull()
+            }
+            val matchedContactId = remember(matchedContact) {
+                matchedContact?.takeIf { !it.isLocalOnly }?.id
+            }
+            val resolvedCallContext = remember(primaryCall, matchedContact, allCallLogs, allNotes, defaultIso, callState.callContext) {
+                val p = primaryCall ?: return@remember null
                 val occasionLabel = callState.callContext?.occasionLabel
                     ?: ContactOccasionEvaluator.evaluateContact(matchedContact)?.label
                 val summarized = CallContextSummarizer.summarize(
@@ -150,17 +155,8 @@ class InCallActivity : ComponentActivity() {
                         app.container.callLogRepository.refresh()
                     },
                     callContext = resolvedCallContext,
-                    onEscalateToMeet = {
-                        val p = primaryCall ?: return@InCallScreen
-                        val contactId = app.container.contactsRepository.lookupContactByNumber(p.number)
-                            ?.takeIf { !it.isLocalOnly }
-                            ?.id
-                        VideoCallIntegrationHelper.launchMeetVideoCall(
-                            context = this@InCallActivity,
-                            rawNumber = p.number,
-                            contactId = contactId,
-                        )
-                    },
+                    defaultCountryIso = defaultIso,
+                    contactId = matchedContactId,
                     onStartTimer = { minutes ->
                         val p = primaryCall
                         val label = p?.displayName?.takeIf { it.isNotBlank() } ?: p?.number.orEmpty()

@@ -120,6 +120,7 @@ import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.domain.telecom.PreCallContextChannel
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.SimAccountOption
@@ -133,6 +134,7 @@ import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.VideoCallChooserDialog
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
@@ -433,6 +435,7 @@ fun ContactDetailSheet(
     var showEditUpiDialog by remember { mutableStateOf(false) }
     var showPreCallContextDialog by remember { mutableStateOf(false) }
     var showAddCustomTagDialog by remember { mutableStateOf(false) }
+    var videoCallTargets by remember { mutableStateOf<List<VideoCallTarget>?>(null) }
 
     val latestNoteText = remember(recentCalls, contactCallNotes) {
         recentCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
@@ -732,10 +735,12 @@ fun ContactDetailSheet(
                             if (onMeetVideoCall != null) {
                                 onMeetVideoCall(contact)
                             } else {
-                                VideoCallIntegrationHelper.launchMeetVideoCall(
+                                VideoCallIntegrationHelper.launchOrChooseVideoCall(
                                     context = context,
                                     rawNumber = contact.primaryNumber,
                                     contactId = if (contact.isLocalOnly) null else contact.id,
+                                    defaultCountryIso = defaultCountryIso,
+                                    onChooseTargets = { targets -> videoCallTargets = targets },
                                 )
                             }
                         },
@@ -1792,6 +1797,19 @@ fun ContactDetailSheet(
                 TextButton(onClick = { showAddCustomTagDialog = false }) {
                     Text("Cancel")
                 }
+            },
+        )
+    }
+
+    videoCallTargets?.let { targets ->
+        VideoCallChooserDialog(
+            rawNumber = contact.primaryNumber,
+            targets = targets,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { videoCallTargets = null },
+            onSelectTarget = { target ->
+                videoCallTargets = null
+                VideoCallIntegrationHelper.launchVideoCallTarget(context, target)
             },
         )
     }

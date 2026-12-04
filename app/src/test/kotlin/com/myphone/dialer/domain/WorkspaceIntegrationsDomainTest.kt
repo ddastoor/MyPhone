@@ -24,7 +24,6 @@ import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.Connection
 import android.telecom.TelecomManager
-import android.telecom.VideoProfile
 import androidx.test.core.app.ApplicationProvider
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.ProcessTextDialActivity
@@ -320,14 +319,15 @@ class WorkspaceIntegrationsDomainTest {
         try {
             ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
 
-            // Without READ_CONTACTS -> lookupMeetDataRow safely returns null and buildMeetVideoIntent uses tel:
+            // Without READ_CONTACTS -> lookupMeetDataRow safely returns null and buildMeetVideoIntent uses ACTION_MEET_CALL
             shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
             assertNull(VideoCallIntegrationHelper.lookupMeetDataRow(baseContext, 42L))
             val fallbackIntent = VideoCallIntegrationHelper.buildMeetVideoIntent(baseContext, "+14155550100", 42L)
             assertNotNull(fallbackIntent)
-            assertEquals(Intent.ACTION_VIEW, fallbackIntent!!.action)
+            assertEquals(VideoCallIntegrationHelper.ACTION_MEET_CALL, fallbackIntent!!.action)
             assertEquals(VideoCallIntegrationHelper.GOOGLE_MEET_PACKAGE, fallbackIntent.`package`)
-            assertEquals("tel", fallbackIntent.data?.scheme)
+            assertEquals(Uri.parse("tel:+14155550100"), fallbackIntent.data)
+            assertFalse(fallbackIntent.getBooleanExtra(VideoCallIntegrationHelper.EXTRA_MEET_IS_AUDIO_ONLY, true))
 
             assertNull(VideoCallIntegrationHelper.buildMeetVideoIntent(baseContext, "   ", null))
 
@@ -349,21 +349,28 @@ class WorkspaceIntegrationsDomainTest {
             assertTrue(VideoCallIntegrationHelper.launchMeetVideoCall(recCtx, "+14155550100", 42L))
             assertEquals(VideoCallIntegrationHelper.GOOGLE_MEET_PACKAGE, launched.single().`package`)
 
-            // When Google Meet is NOT resolvable (different number without Data row) and carrier video IS available with CALL_PHONE
+            // When Google Meet is NOT resolvable, even if carrier ACTION_CALL / ACTION_DIAL IS available with CALL_PHONE,
+            // VideoCallIntegrationHelper MUST NEVER fall back to a cellular call.
             fakeProvider.returnRow = false
             launched.clear()
             shadowOf(app).grantPermissions(Manifest.permission.CALL_PHONE)
-            val carrierIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:%2B14155550200"))
-            registerResolvableActivity(baseContext, carrierIntent, "com.android.server.telecom")
-            assertTrue(VideoCallIntegrationHelper.launchMeetVideoCall(recCtx, "+14155550200", null))
-            assertEquals(Intent.ACTION_CALL, launched.single().action)
-            assertEquals(
-                VideoProfile.STATE_BIDIRECTIONAL,
-                launched.single().getIntExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", -1),
-            )
-
-            // When neither Meet nor carrier video is available -> safe Toast / feedback and returns false
+            val carrierCallIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:+14155550200"))
+            val carrierDialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:+14155550200"))
+            registerResolvableActivity(baseContext, carrierCallIntent, "com.android.server.telecom")
+            registerResolvableActivity(baseContext, carrierDialIntent, "com.android.dialer")
             val feedback = mutableListOf<String>()
+            val noCarrierFallbackOk = VideoCallIntegrationHelper.launchMeetVideoCall(
+                context = recCtx,
+                rawNumber = "+14155550200",
+                contactId = null,
+                onFeedback = { feedback += it },
+            )
+            assertFalse(noCarrierFallbackOk)
+            assertTrue("Must NEVER launch cellular fallback, got $launched", launched.isEmpty())
+            assertEquals(VideoCallIntegrationHelper.VIDEO_UNAVAILABLE_MESSAGE, feedback.single())
+
+            // When neither Meet nor WhatsApp is available -> safe feedback and returns false
+            feedback.clear()
             val noHandlerOk = VideoCallIntegrationHelper.launchMeetVideoCall(
                 context = recCtx,
                 rawNumber = "+14155550999",
@@ -371,7 +378,8 @@ class WorkspaceIntegrationsDomainTest {
                 onFeedback = { feedback += it },
             )
             assertFalse(noHandlerOk)
-            assertEquals("Google Meet is not installed on this device", feedback.single())
+            assertTrue(launched.isEmpty())
+            assertEquals(VideoCallIntegrationHelper.VIDEO_UNAVAILABLE_MESSAGE, feedback.single())
         } finally {
             ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
             shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)

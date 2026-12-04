@@ -25,6 +25,7 @@
 
     <queries>
         <package android:name="com.google.android.apps.tachyon" />
+        <package android:name="com.google.android.apps.meetings" />
         <package android:name="com.google.android.apps.tasks" />
         <package android:name="com.google.android.apps.keep" />
         <package android:name="com.google.android.keep" />
@@ -122,6 +123,14 @@
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="text/vcard" />
+        </intent>
+        <intent>
+            <action android:name="com.google.android.apps.tachyon.action.CALL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="vnd.android.cursor.item/*" />
         </intent>
     </queries>
 
