@@ -3,6 +3,7 @@ package com.myphone.dialer.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myphone.dialer.ui.theme.AvatarPalette
+import com.myphone.dialer.ui.theme.InCallStatusAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +35,7 @@ fun ContactAvatar(
     isBlocked: Boolean = false,
     size: Dp = 44.dp,
     modifier: Modifier = Modifier,
+    showHaloRing: Boolean = false,
 ) {
     if (isBlocked) {
         Box(
@@ -40,7 +43,7 @@ fun ContactAvatar(
                 .size(size)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.errorContainer)
-                .border(1.dp, MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.18f), CircleShape),
+                .border(0.75.dp, MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.16f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -58,32 +61,48 @@ fun ContactAvatar(
     val (bg, fg) = AvatarPalette[paletteIndex]
     val initial = displayName?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, fg.copy(alpha = 0.16f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (initial != null) {
-            Text(
-                text = initial.toString(),
-                color = fg,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = (size.value * 0.41f).sp,
-                    letterSpacing = (-0.2).sp,
-                ),
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.Person,
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(size * 0.52f),
-            )
+    val avatarContent: @Composable (Modifier) -> Unit = { circleModifier ->
+        Box(
+            modifier = circleModifier
+                .size(size)
+                .clip(CircleShape)
+                .background(bg)
+                .border(0.75.dp, fg.copy(alpha = 0.12f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (initial != null) {
+                Text(
+                    text = initial.toString(),
+                    color = fg,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = (size.value * 0.41f).sp,
+                        letterSpacing = (-0.2).sp,
+                    ),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(size * 0.52f),
+                )
+            }
         }
+    }
+
+    if (showHaloRing) {
+        Box(
+            modifier = modifier
+                .size(size + 10.dp)
+                .border(3.dp, InCallStatusAccent.copy(alpha = 0.12f), CircleShape)
+                .padding(5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            avatarContent(Modifier)
+        }
+    } else {
+        avatarContent(modifier)
     }
 }
 

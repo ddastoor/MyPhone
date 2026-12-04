@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import com.myphone.dialer.data.ThemeMode
 
@@ -19,9 +20,9 @@ private val LightColorScheme = lightColorScheme(
     secondary = GoogleBlueSecondaryLight,
     secondaryContainer = GoogleBlueSecondaryContainerLight,
     onSecondaryContainer = GoogleBlueOnSecondaryContainerLight,
-    background = GoogleSurfaceLight,
+    background = GoogleBackgroundCanvasLight,
     onBackground = GoogleOnSurfaceLight,
-    surface = GoogleSurfaceLight,
+    surface = GoogleBackgroundCanvasLight,
     onSurface = GoogleOnSurfaceLight,
     surfaceVariant = GoogleSurfaceVariantLight,
     onSurfaceVariant = GoogleOnSurfaceVariantLight,
@@ -78,10 +79,12 @@ fun MyPhoneTheme(
         else -> LightColorScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        shapes = MyPhoneShapes,
-        typography = MyPhoneTypography,
-        content = content,
-    )
+    CompositionLocalProvider(LocalSpacing provides MyPhoneSpacing()) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            shapes = MyPhoneShapes,
+            typography = MyPhoneTypography,
+            content = content,
+        )
+    }
 }

@@ -6,7 +6,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -68,9 +70,10 @@ import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
+import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
-import com.myphone.dialer.ui.theme.SectionOverlineStyle
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 
@@ -190,7 +193,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "See caller and spam ID",
@@ -201,7 +205,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Filter suspected spam calls",
@@ -212,7 +217,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Spam protection mode",
@@ -222,7 +228,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Strict 140/1600 telemarketer screening",
@@ -233,7 +240,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Hide blocked & spam calls in All",
@@ -244,7 +252,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Repeat-caller breakthrough",
@@ -255,7 +264,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     val shieldActive = settings.isStrictFocusShieldActive()
                     SettingsSwitchRow(
@@ -271,7 +281,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Blocking schedule",
@@ -282,7 +293,8 @@ fun SettingsScreen(
                     if (!isDefaultDialer) {
                         HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                         SettingsNavRow(
                             title = "Set as default phone app",
@@ -293,7 +305,8 @@ fun SettingsScreen(
                     if (!isCallScreeningHeld) {
                         HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                         SettingsNavRow(
                             title = "Enable Call Screening service",
@@ -318,7 +331,8 @@ fun SettingsScreen(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                         SettingsSwitchRow(
                             title = "Dynamic color (Material You)",
@@ -329,7 +343,8 @@ fun SettingsScreen(
                     }
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Sort contacts by last name",
@@ -358,7 +373,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Haptic feedback",
@@ -368,7 +384,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Vibrate on call answer & hangup",
@@ -379,7 +396,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Auto-speakerphone when placed flat",
@@ -390,7 +408,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsSwitchRow(
                         title = "Flip to silence",
@@ -401,7 +420,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Caller ID announcement",
@@ -415,7 +435,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Speed dial (2–9)",
@@ -425,7 +446,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Quick responses",
@@ -434,7 +456,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Voicemail number",
@@ -443,7 +466,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Calling accounts",
@@ -452,7 +476,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "System sound & vibration settings",
@@ -467,7 +492,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Calendar meeting context & dial-in",
@@ -498,7 +524,8 @@ fun SettingsScreen(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                         SettingsNavRow(
                             title = "Full-screen incoming call alerts",
@@ -523,7 +550,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Export Call Log (Sheets / CSV)",
@@ -533,7 +561,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Export MyPhone Vault (.json)",
@@ -551,7 +580,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                     SettingsNavRow(
                         title = "Import MyPhone Vault (.json)",
@@ -926,19 +956,16 @@ private fun SettingsGroupCard(
     content: @Composable () -> Unit,
 ) {
     Column {
-        Text(
-            text = title,
-            style = SectionOverlineStyle,
-            color = MaterialTheme.colorScheme.primary,
+        SectionOverlineHeader(
+            title = title,
+            accentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
         )
-        Surface(
+        TonalSurfaceCard(
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = myPhoneCardBorder(),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column { content() }
+            content()
         }
     }
 }
@@ -950,10 +977,16 @@ private fun SettingsNavRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .tactilePress(interactionSource, pressedScale = 0.985f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

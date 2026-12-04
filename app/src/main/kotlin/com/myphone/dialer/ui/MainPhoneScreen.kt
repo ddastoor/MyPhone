@@ -5,9 +5,15 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -33,6 +39,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
@@ -43,10 +51,10 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -85,7 +93,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
@@ -100,7 +107,10 @@ import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallActivity
 import com.myphone.dialer.ui.insights.CallInsightsScreen
@@ -112,10 +122,10 @@ import com.myphone.dialer.ui.tabs.FavoritesScreen
 import com.myphone.dialer.ui.tabs.RecentsScreen
 import com.myphone.dialer.ui.tabs.VoicemailScreen
 import com.myphone.dialer.ui.theme.CallAnswerGreen
-import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.TabularNumeralStyle
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.isAppDarkSurface
+import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -192,624 +202,633 @@ fun MainPhoneScreen(
         }
     }
 
-    when (subDestination) {
-        SubDestination.BLOCKED_NUMBERS -> {
-            BlockedNumbersScreen(
-                rules = blockRules,
-                blockedLogs = blockedLogs,
-                settings = settings,
-                isDefaultDialer = isDefaultDialer,
-                isCallScreeningHeld = isCallScreeningHeld,
-                prefillPattern = prefillRulePattern,
-                onConsumePrefillPattern = viewModel::consumePrefillRulePattern,
-                onRequestDefaultDialer = onRequestDefaultDialer,
-                onRequestCallScreeningRole = onRequestCallScreeningRole,
-                onToggleBlockUnknown = viewModel::setBlockUnknownPrivate,
-                onToggleAllowContactsBypass = viewModel::setAllowContactsBypassPatterns,
-                onAddRule = viewModel::addBlockRule,
-                onUpdateRule = viewModel::updateBlockRule,
-                onToggleRule = viewModel::toggleBlockRule,
-                onDeleteRule = viewModel::deleteBlockRule,
-                onClearBlockedHistory = viewModel::clearBlockedHistory,
-                onEvaluateTestNumber = viewModel::evaluateTestNumber,
-                onExportRulesToUri = viewModel::exportRulesToUri,
-                onImportRulesFromUri = viewModel::importRulesFromUri,
-                onBack = viewModel::closeSubDestination,
-                onToggleRepeatCallerBreakthrough = viewModel::setAllowRepeatCallerBreakthrough,
-                onSelectBlockingScheduleMode = viewModel::setBlockingScheduleMode,
-                onSetCustomScheduleWindow = viewModel::setCustomScheduleWindow,
-                onSelectSpamProtectionMode = viewModel::setSpamProtectionMode,
-                onToggleStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
-                onToggleHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
-                onEvaluateTestSpam = { num, isContact ->
-                    viewModel.evaluateTestNumberDetailed(num, isContact).second
-                },
-                onAddRuleWithExpiry = viewModel::addBlockRule,
-                onUpdateRuleWithExpiry = viewModel::updateBlockRule,
-                onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
-            )
-            return
-        }
-
-        SubDestination.SETTINGS -> {
-            SettingsScreen(
-                settings = settings,
-                isDefaultDialer = isDefaultDialer,
-                isCallScreeningHeld = isCallScreeningHeld,
-                onRequestDefaultDialer = onRequestDefaultDialer,
-                onRequestCallScreeningRole = onRequestCallScreeningRole,
-                onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
-                onSetFilterSpam = viewModel::setFilterSuspectedSpam,
-                onSetCallerIdSpam = viewModel::setShowCallerAndSpamId,
-                onSetThemeMode = viewModel::setThemeMode,
-                onSetDynamicColor = viewModel::setDynamicColorEnabled,
-                onSetSortOrder = viewModel::setContactSortOrder,
-                onSetDialpadTones = viewModel::setDialpadTonesEnabled,
-                onSetVibrateActions = viewModel::setVibrateOnCallActions,
-                onSetVoicemailNumber = viewModel::setVoicemailNumber,
-                onSetQuickResponses = viewModel::setQuickResponses,
-                onBack = viewModel::closeSubDestination,
-                onSetRepeatCallerBreakthrough = viewModel::setAllowRepeatCallerBreakthrough,
-                onSetBlockingScheduleMode = viewModel::setBlockingScheduleMode,
-                onSetCustomScheduleWindow = viewModel::setCustomScheduleWindow,
-                onSetFlipToSilence = viewModel::setFlipToSilenceEnabled,
-                onSetCallerIdAnnouncerMode = viewModel::setCallerIdAnnouncerMode,
-                speedDials = speedDials,
-                contacts = contacts,
-                onAssignSpeedDial = viewModel::assignSpeedDial,
-                onClearSpeedDial = viewModel::clearSpeedDial,
-                onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
-                onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
-                onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
-                onSetVibrateOnCallConnected = viewModel::setVibrateOnCallConnected,
-                onSetAutoSpeakerWhenFlat = viewModel::setAutoSpeakerWhenFlatEnabled,
-                onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
-                onExportVaultToUri = viewModel::exportVaultToUri,
-                onImportVaultFromUri = viewModel::importVaultFromUri,
-                hasCalendarPermission = hasCalendarPermission,
-                onRequestCalendarPermission = {
-                    runCatching {
-                        calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
-                    }
-                },
-                onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
-                callLogs = callLogs,
-                onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
-            )
-            return
-        }
-
-        SubDestination.CALL_INSIGHTS -> {
-            CallInsightsScreen(
-                report = callInsightsReport,
-                onCallNumber = ::placeCall,
-                onBack = viewModel::closeSubDestination,
-                callLogs = callLogs,
-                onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
-            )
-            return
-        }
-
-        SubDestination.CALL_HISTORY -> {
-            var confirmClearAll by remember { mutableStateOf(false) }
-            Scaffold(
-                topBar = {
-                    TopAppBar(
-                        title = { Text("Call history") },
-                        navigationIcon = {
-                            IconButton(onClick = viewModel::closeSubDestination) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                            }
-                        },
-                        actions = {
-                            if (groupedCalls.isNotEmpty()) {
-                                TextButton(onClick = { confirmClearAll = true }) {
-                                    Text("Clear history")
-                                }
-                            }
-                        },
-                    )
-                },
-            ) { padding ->
-                RecentsScreen(
-                    groupedCalls = groupedCalls,
-                    activeFilter = recentsFilter,
-                    onSelectFilter = viewModel::setRecentsFilter,
-                    onCallNumber = ::placeCall,
-                    onMessageNumber = { DialerCallController.openSms(context, it) },
-                    onEditBeforeCall = { viewModel.openDialpad(it) },
-                    onCreateContact = { num ->
-                        createContactInitialNumber = num
-                        editingContact = null
-                        showCreateContactDialog = true
+    AnimatedContent(
+        targetState = subDestination,
+        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+        label = "sub_destination",
+    ) { dest ->
+        when (dest) {
+            SubDestination.BLOCKED_NUMBERS -> {
+                BlockedNumbersScreen(
+                    rules = blockRules,
+                    blockedLogs = blockedLogs,
+                    settings = settings,
+                    isDefaultDialer = isDefaultDialer,
+                    isCallScreeningHeld = isCallScreeningHeld,
+                    prefillPattern = prefillRulePattern,
+                    onConsumePrefillPattern = viewModel::consumePrefillRulePattern,
+                    onRequestDefaultDialer = onRequestDefaultDialer,
+                    onRequestCallScreeningRole = onRequestCallScreeningRole,
+                    onToggleBlockUnknown = viewModel::setBlockUnknownPrivate,
+                    onToggleAllowContactsBypass = viewModel::setAllowContactsBypassPatterns,
+                    onAddRule = viewModel::addBlockRule,
+                    onUpdateRule = viewModel::updateBlockRule,
+                    onToggleRule = viewModel::toggleBlockRule,
+                    onDeleteRule = viewModel::deleteBlockRule,
+                    onClearBlockedHistory = viewModel::clearBlockedHistory,
+                    onEvaluateTestNumber = viewModel::evaluateTestNumber,
+                    onExportRulesToUri = viewModel::exportRulesToUri,
+                    onImportRulesFromUri = viewModel::importRulesFromUri,
+                    onBack = viewModel::closeSubDestination,
+                    onToggleRepeatCallerBreakthrough = viewModel::setAllowRepeatCallerBreakthrough,
+                    onSelectBlockingScheduleMode = viewModel::setBlockingScheduleMode,
+                    onSetCustomScheduleWindow = viewModel::setCustomScheduleWindow,
+                    onSelectSpamProtectionMode = viewModel::setSpamProtectionMode,
+                    onToggleStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
+                    onToggleHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onEvaluateTestSpam = { num, isContact ->
+                        viewModel.evaluateTestNumberDetailed(num, isContact).second
                     },
-                    onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
-                    onDeleteCallEntry = viewModel::deleteCallEntry,
-                    modifier = Modifier.padding(padding),
-                    allCallLogs = callLogs,
+                    onAddRuleWithExpiry = viewModel::addBlockRule,
+                    onUpdateRuleWithExpiry = viewModel::updateBlockRule,
+                    onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
+                )
+            }
+
+            SubDestination.SETTINGS -> {
+                SettingsScreen(
+                    settings = settings,
+                    isDefaultDialer = isDefaultDialer,
+                    isCallScreeningHeld = isCallScreeningHeld,
+                    onRequestDefaultDialer = onRequestDefaultDialer,
+                    onRequestCallScreeningRole = onRequestCallScreeningRole,
+                    onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
+                    onSetFilterSpam = viewModel::setFilterSuspectedSpam,
+                    onSetCallerIdSpam = viewModel::setShowCallerAndSpamId,
+                    onSetThemeMode = viewModel::setThemeMode,
+                    onSetDynamicColor = viewModel::setDynamicColorEnabled,
+                    onSetSortOrder = viewModel::setContactSortOrder,
+                    onSetDialpadTones = viewModel::setDialpadTonesEnabled,
+                    onSetVibrateActions = viewModel::setVibrateOnCallActions,
+                    onSetVoicemailNumber = viewModel::setVoicemailNumber,
+                    onSetQuickResponses = viewModel::setQuickResponses,
+                    onBack = viewModel::closeSubDestination,
+                    onSetRepeatCallerBreakthrough = viewModel::setAllowRepeatCallerBreakthrough,
+                    onSetBlockingScheduleMode = viewModel::setBlockingScheduleMode,
+                    onSetCustomScheduleWindow = viewModel::setCustomScheduleWindow,
+                    onSetFlipToSilence = viewModel::setFlipToSilenceEnabled,
+                    onSetCallerIdAnnouncerMode = viewModel::setCallerIdAnnouncerMode,
+                    speedDials = speedDials,
                     contacts = contacts,
-                    defaultCountryIso = defaultCountryIso,
-                    onAddBlockRule = viewModel::addBlockRule,
-                    onSaveCallNote = viewModel::saveCallLogNote,
-                    onDeleteCallNote = viewModel::deleteCallLogNote,
-                    onReportSpam = viewModel::reportSpam,
-                    onMarkNotSpam = viewModel::markNotSpam,
-                    onLaunchDirectChat = { platform, number ->
-                        DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
+                    onAssignSpeedDial = viewModel::assignSpeedDial,
+                    onClearSpeedDial = viewModel::clearSpeedDial,
+                    onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
+                    onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
+                    onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onSetVibrateOnCallConnected = viewModel::setVibrateOnCallConnected,
+                    onSetAutoSpeakerWhenFlat = viewModel::setAutoSpeakerWhenFlatEnabled,
+                    onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
+                    onExportVaultToUri = viewModel::exportVaultToUri,
+                    onImportVaultFromUri = viewModel::importVaultFromUri,
+                    hasCalendarPermission = hasCalendarPermission,
+                    onRequestCalendarPermission = {
+                        runCatching {
+                            calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                        }
                     },
-                    activeReminders = activeReminders,
-                    onScheduleReminder = { num, name, note, atMillis ->
-                        viewModel.scheduleCallbackReminder(num, name, note, atMillis)
-                    },
-                    onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
-                    onCompleteReminder = viewModel::completeCallbackReminder,
-                    onAddBlockRuleWithExpiry = viewModel::addBlockRule,
+                    onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
+                    callLogs = callLogs,
+                    onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
                 )
             }
-            if (confirmClearAll) {
-                AlertDialog(
-                    onDismissRequest = { confirmClearAll = false },
-                    title = { Text("Clear call history?") },
-                    text = { Text("All local and call history entries will be permanently removed.") },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            viewModel.clearCallHistory()
-                            confirmClearAll = false
-                        }) { Text("Clear") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
-                    },
+
+            SubDestination.CALL_INSIGHTS -> {
+                CallInsightsScreen(
+                    report = callInsightsReport,
+                    onCallNumber = ::placeCall,
+                    onBack = viewModel::closeSubDestination,
+                    callLogs = callLogs,
+                    onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
                 )
             }
-            return
-        }
 
-        SubDestination.NONE -> Unit
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(top = 8.dp, bottom = 4.dp),
-                ) {
-                    GooglePhoneSearchBar(
-                        query = searchQuery,
-                        onQueryChange = viewModel::setSearchQuery,
-                        onOpenCallHistory = { viewModel.openSubDestination(SubDestination.CALL_HISTORY) },
-                        onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
-                        onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
-                        onOpenSettings = { viewModel.openSubDestination(SubDestination.SETTINGS) },
+            SubDestination.CALL_HISTORY -> {
+                var confirmClearAll by remember { mutableStateOf(false) }
+                Scaffold(
+                    topBar = {
+                        TopAppBar(
+                            title = { Text("Call history") },
+                            navigationIcon = {
+                                IconButton(onClick = viewModel::closeSubDestination) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                                }
+                            },
+                            actions = {
+                                if (groupedCalls.isNotEmpty()) {
+                                    TextButton(onClick = { confirmClearAll = true }) {
+                                        Text("Clear history")
+                                    }
+                                }
+                            },
+                        )
+                    },
+                ) { padding ->
+                    RecentsScreen(
+                        groupedCalls = groupedCalls,
+                        activeFilter = recentsFilter,
+                        onSelectFilter = viewModel::setRecentsFilter,
+                        onCallNumber = ::placeCall,
+                        onMessageNumber = { DialerCallController.openSms(context, it) },
+                        onEditBeforeCall = { viewModel.openDialpad(it) },
+                        onCreateContact = { num ->
+                            createContactInitialNumber = num
+                            editingContact = null
+                            showCreateContactDialog = true
+                        },
+                        onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
+                        onDeleteCallEntry = viewModel::deleteCallEntry,
+                        modifier = Modifier.padding(padding),
+                        allCallLogs = callLogs,
+                        contacts = contacts,
+                        defaultCountryIso = defaultCountryIso,
+                        onAddBlockRule = viewModel::addBlockRule,
+                        onSaveCallNote = viewModel::saveCallLogNote,
+                        onDeleteCallNote = viewModel::deleteCallLogNote,
+                        onReportSpam = viewModel::reportSpam,
+                        onMarkNotSpam = viewModel::markNotSpam,
+                        onLaunchDirectChat = { platform, number ->
+                            DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
+                        },
+                        activeReminders = activeReminders,
+                        onScheduleReminder = { num, name, note, atMillis ->
+                            viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+                        },
+                        onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
+                        onCompleteReminder = viewModel::completeCallbackReminder,
+                        onAddBlockRuleWithExpiry = viewModel::addBlockRule,
                     )
+                }
+                if (confirmClearAll) {
+                    AlertDialog(
+                        onDismissRequest = { confirmClearAll = false },
+                        title = { Text("Clear call history?") },
+                        text = { Text("All local and call history entries will be permanently removed.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                viewModel.clearCallHistory()
+                                confirmClearAll = false
+                            }) { Text("Clear") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
+                        },
+                    )
+                }
+            }
 
-                    if (inCallState.hasActiveOrRingingCall) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable {
-                                    context.startActivity(
-                                        Intent(context, InCallActivity::class.java).apply {
-                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                        }
-                                    )
-                                },
-                            color = CallAnswerGreen,
-                            shape = RoundedCornerShape(18.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.22f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhoneInTalk,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = "Tap to return to active call • ${
-                                        inCallState.primaryCall?.displayName ?: inCallState.primaryCall?.number.orEmpty()
-                                    }",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-
-                    if (!isDefaultDialer) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                            shape = RoundedCornerShape(18.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Set Phone as default to handle calls & pattern blocking",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Button(
-                                    onClick = onRequestDefaultDialer,
-                                    shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                ) {
-                                    Text("Set default", style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                        }
-                    }
-
-                    upcomingMeetingDialIn?.let { meeting ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .testTag("next_meeting_dialin_card"),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-                            shape = RoundedCornerShape(18.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Event,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Next meeting: ${meeting.title}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = meeting.bridge.dialableString,
-                                        style = TabularLabelStyle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                TextButton(
-                                    onClick = { placeCall(meeting.bridge.dialableString) },
-                                    modifier = Modifier.testTag("next_meeting_dialin_join_button"),
-                                ) {
-                                    Text("Join")
-                                }
-                                IconButton(
-                                    onClick = viewModel::dismissNextMeetingCard,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("next_meeting_dialin_dismiss_button"),
-                                ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-
-                    recentCompletedCallFollowUp?.let { followUp ->
-                        val who = followUp.displayName?.takeIf { it.isNotBlank() }
-                            ?: PhoneDisplayFormatter.formatNumberForDisplay(followUp.number)
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .testTag("post_call_followup_card"),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-                            shape = RoundedCornerShape(18.dp),
-                        ) {
+            SubDestination.NONE -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Scaffold(
+                        topBar = {
                             Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(top = 8.dp, bottom = 4.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Follow up with $who",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (!followUp.latestNote.isNullOrBlank()) {
-                                            Text(
-                                                text = followUp.latestNote,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = viewModel::dismissCompletedCallFollowUp,
+                                GooglePhoneSearchBar(
+                                    query = searchQuery,
+                                    onQueryChange = viewModel::setSearchQuery,
+                                    onOpenCallHistory = { viewModel.openSubDestination(SubDestination.CALL_HISTORY) },
+                                    onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
+                                    onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
+                                    onOpenSettings = { viewModel.openSubDestination(SubDestination.SETTINGS) },
+                                )
+
+                                if (inCallState.hasActiveOrRingingCall) {
+                                    Surface(
                                         modifier = Modifier
-                                            .size(32.dp)
-                                            .testTag("post_call_followup_dismiss"),
-                                    ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    AssistChip(
-                                        onClick = {
-                                            WorkspaceActionsHelper.launchGoogleTasks(
-                                                context = context,
-                                                title = "Follow up with $who",
-                                                notes = followUp.latestNote.orEmpty(),
-                                            )
-                                        },
-                                        label = { Text("Add to Tasks") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.TaskAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        modifier = Modifier.testTag("followup_action_google_tasks"),
-                                    )
-                                    AssistChip(
-                                        onClick = {
-                                            WorkspaceActionsHelper.launchGoogleKeep(
-                                                context = context,
-                                                subject = "Call follow-up: $who",
-                                                body = followUp.latestNote?.takeIf { it.isNotBlank() }
-                                                    ?: "Follow up with $who (${followUp.number})",
-                                            )
-                                        },
-                                        label = { Text("Save to Keep") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        modifier = Modifier.testTag("followup_action_google_keep"),
-                                    )
-                                    if (!followUp.contactEmail.isNullOrBlank()) {
-                                        AssistChip(
-                                            onClick = {
-                                                WorkspaceActionsHelper.launchFollowUpEmail(
-                                                    context = context,
-                                                    email = followUp.contactEmail,
-                                                    callerLabel = who,
-                                                    latestNote = followUp.latestNote.orEmpty(),
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                context.startActivity(
+                                                    Intent(context, InCallActivity::class.java).apply {
+                                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                                    }
                                                 )
                                             },
-                                            label = { Text("Email") },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        color = CallAnswerGreen,
+                                        shape = RoundedCornerShape(18.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.22f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PhoneInTalk,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                text = "Tap to return to active call • ${
+                                                    inCallState.primaryCall?.displayName ?: inCallState.primaryCall?.number.orEmpty()
+                                                }",
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (!isDefaultDialer) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(18.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "Set Phone as default to handle calls & pattern blocking",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Button(
+                                                onClick = onRequestDefaultDialer,
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                            ) {
+                                                Text("Set default", style = MaterialTheme.typography.labelLarge)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                upcomingMeetingDialIn?.let { meeting ->
+                                    TonalSurfaceCard(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                            .testTag("next_meeting_dialin_card"),
+                                        border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                                        shape = RoundedCornerShape(18.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Event,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Next meeting: ${meeting.title}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = meeting.bridge.dialableString,
+                                                    style = TabularLabelStyle,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = { placeCall(meeting.bridge.dialableString) },
+                                                modifier = Modifier.testTag("next_meeting_dialin_join_button"),
+                                            ) {
+                                                Text("Join")
+                                            }
+                                            IconButton(
+                                                onClick = viewModel::dismissNextMeetingCard,
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .testTag("next_meeting_dialin_dismiss_button"),
+                                            ) {
+                                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                recentCompletedCallFollowUp?.let { followUp ->
+                                    val who = followUp.displayName?.takeIf { it.isNotBlank() }
+                                        ?: PhoneDisplayFormatter.formatNumberForDisplay(followUp.number)
+                                    TonalSurfaceCard(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                            .testTag("post_call_followup_card"),
+                                        border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                                        shape = RoundedCornerShape(18.dp),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Follow up with $who",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (!followUp.latestNote.isNullOrBlank()) {
+                                                        Text(
+                                                            text = followUp.latestNote,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = viewModel::dismissCompletedCallFollowUp,
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .testTag("post_call_followup_dismiss"),
+                                                ) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                AssistChip(
+                                                    onClick = {
+                                                        WorkspaceActionsHelper.launchGoogleTasks(
+                                                            context = context,
+                                                            title = "Follow up with $who",
+                                                            notes = followUp.latestNote.orEmpty(),
+                                                        )
+                                                    },
+                                                    label = { Text("Add to Tasks") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.TaskAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    },
+                                                    modifier = Modifier.testTag("followup_action_google_tasks"),
+                                                )
+                                                AssistChip(
+                                                    onClick = {
+                                                        WorkspaceActionsHelper.launchGoogleKeep(
+                                                            context = context,
+                                                            subject = "Call follow-up: $who",
+                                                            body = followUp.latestNote?.takeIf { it.isNotBlank() }
+                                                                ?: "Follow up with $who (${followUp.number})",
+                                                        )
+                                                    },
+                                                    label = { Text("Save to Keep") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    },
+                                                    modifier = Modifier.testTag("followup_action_google_keep"),
+                                                )
+                                                if (!followUp.contactEmail.isNullOrBlank()) {
+                                                    AssistChip(
+                                                        onClick = {
+                                                            WorkspaceActionsHelper.launchFollowUpEmail(
+                                                                context = context,
+                                                                email = followUp.contactEmail,
+                                                                callerLabel = who,
+                                                                latestNote = followUp.latestNote.orEmpty(),
+                                                            )
+                                                        },
+                                                        label = { Text("Email") },
+                                                        leadingIcon = {
+                                                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        },
+                                                        modifier = Modifier.testTag("followup_action_email"),
+                                                    )
+                                                }
+                                                AssistChip(
+                                                    onClick = {
+                                                        PaymentLaunchHelper.launchPayNumber(
+                                                            context = context,
+                                                            rawNumber = followUp.number,
+                                                            defaultCountryIso = defaultCountryIso,
+                                                        )
+                                                    },
+                                                    label = { Text("Pay Number") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    },
+                                                    modifier = Modifier.testTag("action_pay_number"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        bottomBar = {
+                            if (!dialpadOpen) {
+                                Column {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                                    NavigationBar(
+                                        containerColor = if (isAppDarkSurface()) {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLowest
+                                        },
+                                    ) {
+                                        PhoneTab.entries.forEach { tab ->
+                                            val selected = selectedTab == tab
+                                            val icon = when (tab) {
+                                                PhoneTab.FAVORITES -> if (selected) Icons.Rounded.Star else Icons.Rounded.StarOutline
+                                                PhoneTab.RECENTS -> Icons.Rounded.History
+                                                PhoneTab.CONTACTS -> Icons.Rounded.Contacts
+                                                PhoneTab.VOICEMAIL -> Icons.Rounded.Voicemail
+                                            }
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = { viewModel.selectTab(tab) },
+                                                icon = { Icon(icon, contentDescription = tab.label) },
+                                                label = {
+                                                    Text(
+                                                        text = tab.label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        floatingActionButton = {
+                            if (!dialpadOpen && searchQuery.isEmpty()) {
+                                FloatingActionButton(
+                                    onClick = { viewModel.openDialpad() },
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    shape = RoundedCornerShape(18.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Dialpad, contentDescription = "Open dialpad")
+                                }
+                            }
+                        },
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
+                        ) {
+                            if (searchQuery.isNotBlank()) {
+                                SearchResultsOverlay(
+                                    query = searchQuery,
+                                    matches = searchMatches,
+                                    noteMatches = searchCallNotes,
+                                    onCallNumber = ::placeCall,
+                                    onOpenContact = { selectedContactForDetail = it },
+                                )
+                            } else {
+                                Crossfade(
+                                    targetState = selectedTab,
+                                    animationSpec = tween(durationMillis = 150),
+                                    label = "main_tab",
+                                ) { tab ->
+                                    when (tab) {
+                                        PhoneTab.FAVORITES -> FavoritesScreen(
+                                            contacts = contacts,
+                                            frequentContacts = frequentContacts,
+                                            onCallNumber = ::placeCall,
+                                            onToggleFavorite = viewModel::toggleFavorite,
+                                            onOpenContactDetail = { selectedContactForDetail = it },
+                                            stayInTouchStatuses = stayInTouchStatuses,
+                                            onSelectStayInTouchCadence = viewModel::setStayInTouchCadence,
+                                        )
+
+                                        PhoneTab.RECENTS -> RecentsScreen(
+                                            groupedCalls = groupedCalls,
+                                            activeFilter = recentsFilter,
+                                            onSelectFilter = viewModel::setRecentsFilter,
+                                            onCallNumber = ::placeCall,
+                                            onMessageNumber = { DialerCallController.openSms(context, it) },
+                                            onEditBeforeCall = { viewModel.openDialpad(it) },
+                                            onCreateContact = { num ->
+                                                createContactInitialNumber = num
+                                                editingContact = null
+                                                showCreateContactDialog = true
                                             },
-                                            modifier = Modifier.testTag("followup_action_email"),
+                                            onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
+                                            onDeleteCallEntry = viewModel::deleteCallEntry,
+                                            allCallLogs = callLogs,
+                                            contacts = contacts,
+                                            defaultCountryIso = defaultCountryIso,
+                                            onAddBlockRule = viewModel::addBlockRule,
+                                            onSaveCallNote = viewModel::saveCallLogNote,
+                                            onDeleteCallNote = viewModel::deleteCallLogNote,
+                                            onReportSpam = viewModel::reportSpam,
+                                            onMarkNotSpam = viewModel::markNotSpam,
+                                            onLaunchDirectChat = { platform, number ->
+                                                DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
+                                            },
+                                            activeReminders = activeReminders,
+                                            onScheduleReminder = { num, name, note, atMillis ->
+                                                viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+                                            },
+                                            onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
+                                            onCompleteReminder = viewModel::completeCallbackReminder,
+                                            onAddBlockRuleWithExpiry = viewModel::addBlockRule,
+                                        )
+
+                                        PhoneTab.CONTACTS -> ContactsScreen(
+                                            contacts = contacts,
+                                            sortOrder = settings.contactSortOrder,
+                                            onCreateContact = {
+                                                createContactInitialNumber = ""
+                                                editingContact = null
+                                                showCreateContactDialog = true
+                                            },
+                                            onOpenContactDetail = { selectedContactForDetail = it },
+                                            onCallNumber = ::placeCall,
+                                        )
+
+                                        PhoneTab.VOICEMAIL -> VoicemailScreen(
+                                            voicemails = voicemails,
+                                            voicemailNumber = settings.voicemailNumber,
+                                            onCallVoicemail = { placeCall(settings.voicemailNumber) },
+                                            onCallNumber = ::placeCall,
+                                            onMarkRead = viewModel::markVoicemailRead,
+                                            onDeleteVoicemail = viewModel::deleteVoicemail,
                                         )
                                     }
-                                    AssistChip(
-                                        onClick = {
-                                            PaymentLaunchHelper.launchPayNumber(
-                                                context = context,
-                                                rawNumber = followUp.number,
-                                                defaultCountryIso = defaultCountryIso,
-                                            )
-                                        },
-                                        label = { Text("Pay Number") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        modifier = Modifier.testTag("action_pay_number"),
-                                    )
                                 }
                             }
                         }
                     }
-                }
-            },
-            bottomBar = {
-                if (!dialpadOpen) {
-                    Column {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        ) {
-                            PhoneTab.entries.forEach { tab ->
-                                val selected = selectedTab == tab
-                                val icon = when (tab) {
-                                    PhoneTab.FAVORITES -> if (selected) Icons.Rounded.Star else Icons.Rounded.StarOutline
-                                    PhoneTab.RECENTS -> Icons.Rounded.History
-                                    PhoneTab.CONTACTS -> Icons.Rounded.Contacts
-                                    PhoneTab.VOICEMAIL -> Icons.Rounded.Voicemail
-                                }
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(tab) },
-                                    icon = { Icon(icon, contentDescription = tab.label) },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            floatingActionButton = {
-                if (!dialpadOpen && searchQuery.isEmpty()) {
-                    FloatingActionButton(
-                        onClick = { viewModel.openDialpad() },
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = RoundedCornerShape(18.dp),
-                    ) {
-                        Icon(Icons.Rounded.Dialpad, contentDescription = "Open dialpad")
-                    }
-                }
-            },
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                if (searchQuery.isNotBlank()) {
-                    SearchResultsOverlay(
-                        query = searchQuery,
-                        matches = searchMatches,
-                        noteMatches = searchCallNotes,
-                        onCallNumber = ::placeCall,
-                        onOpenContact = { selectedContactForDetail = it },
-                    )
-                } else {
-                    when (selectedTab) {
-                        PhoneTab.FAVORITES -> FavoritesScreen(
-                            contacts = contacts,
-                            frequentContacts = frequentContacts,
-                            onCallNumber = ::placeCall,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onOpenContactDetail = { selectedContactForDetail = it },
-                            stayInTouchStatuses = stayInTouchStatuses,
-                            onSelectStayInTouchCadence = viewModel::setStayInTouchCadence,
-                        )
 
-                        PhoneTab.RECENTS -> RecentsScreen(
-                            groupedCalls = groupedCalls,
-                            activeFilter = recentsFilter,
-                            onSelectFilter = viewModel::setRecentsFilter,
-                            onCallNumber = ::placeCall,
-                            onMessageNumber = { DialerCallController.openSms(context, it) },
-                            onEditBeforeCall = { viewModel.openDialpad(it) },
+                    // Slide-up Dialpad overlay
+                    AnimatedVisibility(
+                        visible = dialpadOpen,
+                        enter = slideInVertically(initialOffsetY = { it }),
+                        exit = slideOutVertically(targetOffsetY = { it }),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        val lastOutgoing = remember(callLogs) {
+                            callLogs.firstOrNull { it.type == CallDirectionType.OUTGOING }?.number
+                        }
+                        DialpadSheet(
+                            input = dialpadInput,
+                            t9Matches = t9Matches,
+                            tonesEnabled = settings.dialpadTonesEnabled,
+                            vibrateEnabled = settings.vibrateOnCallActions,
+                            voicemailNumber = settings.voicemailNumber,
+                            onDigitClick = viewModel::appendDialpadChar,
+                            onBackspace = viewModel::backspaceDialpad,
+                            onClearAll = viewModel::clearDialpad,
+                            onCall = { number ->
+                                placeCall(number)
+                                viewModel.closeDialpad()
+                            },
                             onCreateContact = { num ->
                                 createContactInitialNumber = num
                                 editingContact = null
                                 showCreateContactDialog = true
                             },
-                            onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
-                            onDeleteCallEntry = viewModel::deleteCallEntry,
-                            allCallLogs = callLogs,
+                            onDismiss = viewModel::closeDialpad,
+                            lastOutgoingNumber = lastOutgoing,
+                            onPopulateInput = viewModel::setDialpadInput,
+                            speedDials = speedDials,
                             contacts = contacts,
+                            onAssignSpeedDial = viewModel::assignSpeedDial,
+                            onClearSpeedDial = viewModel::clearSpeedDial,
                             defaultCountryIso = defaultCountryIso,
-                            onAddBlockRule = viewModel::addBlockRule,
-                            onSaveCallNote = viewModel::saveCallLogNote,
-                            onDeleteCallNote = viewModel::deleteCallLogNote,
-                            onReportSpam = viewModel::reportSpam,
-                            onMarkNotSpam = viewModel::markNotSpam,
                             onLaunchDirectChat = { platform, number ->
                                 DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
                             },
-                            activeReminders = activeReminders,
-                            onScheduleReminder = { num, name, note, atMillis ->
-                                viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+                            upcomingMeetingDialIn = upcomingMeetingDialIn,
+                            onJoinMeetingDialIn = { meeting ->
+                                placeCall(meeting.bridge.dialableString)
+                                viewModel.closeDialpad()
                             },
-                            onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
-                            onCompleteReminder = viewModel::completeCallbackReminder,
-                            onAddBlockRuleWithExpiry = viewModel::addBlockRule,
-                        )
-
-                        PhoneTab.CONTACTS -> ContactsScreen(
-                            contacts = contacts,
-                            sortOrder = settings.contactSortOrder,
-                            onCreateContact = {
-                                createContactInitialNumber = ""
-                                editingContact = null
-                                showCreateContactDialog = true
-                            },
-                            onOpenContactDetail = { selectedContactForDetail = it },
-                            onCallNumber = ::placeCall,
-                        )
-
-                        PhoneTab.VOICEMAIL -> VoicemailScreen(
-                            voicemails = voicemails,
-                            voicemailNumber = settings.voicemailNumber,
-                            onCallVoicemail = { placeCall(settings.voicemailNumber) },
-                            onCallNumber = ::placeCall,
-                            onMarkRead = viewModel::markVoicemailRead,
-                            onDeleteVoicemail = viewModel::deleteVoicemail,
                         )
                     }
                 }
             }
-        }
-
-        // Slide-up Dialpad overlay
-        AnimatedVisibility(
-            visible = dialpadOpen,
-            enter = slideInVertically(initialOffsetY = { it }),
-            exit = slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            val lastOutgoing = remember(callLogs) {
-                callLogs.firstOrNull { it.type == CallDirectionType.OUTGOING }?.number
-            }
-            DialpadSheet(
-                input = dialpadInput,
-                t9Matches = t9Matches,
-                tonesEnabled = settings.dialpadTonesEnabled,
-                vibrateEnabled = settings.vibrateOnCallActions,
-                voicemailNumber = settings.voicemailNumber,
-                onDigitClick = viewModel::appendDialpadChar,
-                onBackspace = viewModel::backspaceDialpad,
-                onClearAll = viewModel::clearDialpad,
-                onCall = { number ->
-                    placeCall(number)
-                    viewModel.closeDialpad()
-                },
-                onCreateContact = { num ->
-                    createContactInitialNumber = num
-                    editingContact = null
-                    showCreateContactDialog = true
-                },
-                onDismiss = viewModel::closeDialpad,
-                lastOutgoingNumber = lastOutgoing,
-                onPopulateInput = viewModel::setDialpadInput,
-                speedDials = speedDials,
-                contacts = contacts,
-                onAssignSpeedDial = viewModel::assignSpeedDial,
-                onClearSpeedDial = viewModel::clearSpeedDial,
-                defaultCountryIso = defaultCountryIso,
-                onLaunchDirectChat = { platform, number ->
-                    DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
-                },
-                upcomingMeetingDialIn = upcomingMeetingDialIn,
-                onJoinMeetingDialIn = { meeting ->
-                    placeCall(meeting.bridge.dialableString)
-                    viewModel.closeDialpad()
-                },
-            )
         }
     }
 
@@ -1023,8 +1042,12 @@ private fun GooglePhoneSearchBar(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .height(54.dp),
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = myPhoneCardBorder(),
+        color = if (isAppDarkSurface()) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        tonalElevation = 1.dp,
     ) {
         Row(
             modifier = Modifier
@@ -1069,8 +1092,7 @@ private fun GooglePhoneSearchBar(
             } else {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = myPhoneCardBorder(),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpenSettings),
@@ -1119,6 +1141,7 @@ private fun GooglePhoneSearchBar(
                     )
                     DropdownMenuItem(
                         text = { Text("Settings") },
+                        leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             onOpenSettings()
@@ -1138,124 +1161,126 @@ private fun SearchResultsOverlay(
     onCallNumber: (String) -> Unit,
     onOpenContact: (PhoneContact) -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (query.any { it.isDigit() }) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onCallNumber(query) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+    if (matches.isEmpty() && noteMatches.isEmpty() && query.none { it.isDigit() }) {
+        EmptyStatePlaceholder(
+            icon = Icons.Rounded.Search,
+            title = "No matching results",
+            subtitle = "No contacts or call notes matched \"$query\".",
+        )
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (query.any { it.isDigit() }) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onCallNumber(query) },
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Call,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Text(
-                            text = "Call $query",
-                            style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                text = "Call $query",
+                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }
-        }
-        items(matches, key = { it.id }) { contact ->
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = myPhoneCardBorder(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { onOpenContact(contact) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ContactAvatar(
-                        displayName = contact.displayName,
-                        number = contact.primaryNumber,
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(contact.displayName, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
-                            style = TabularNumeralStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
-                        Icon(
-                            Icons.Rounded.Call,
-                            contentDescription = "Call",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-        }
-        if (noteMatches.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Call notes",
-                    style = SectionOverlineStyle,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                        .testTag("search_call_notes_section"),
-                )
-            }
-            items(noteMatches, key = { "note_${it.note.id}" }) { result ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = myPhoneCardBorder(),
+            items(matches, key = { it.id }) { contact ->
+                TonalSurfaceCard(
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onCallNumber(result.note.phoneNumber) }
-                        .testTag("search_call_note_${result.note.id}"),
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onOpenContact(contact) },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        ContactAvatar(
+                            displayName = contact.displayName,
+                            number = contact.primaryNumber,
+                        )
+                        Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            Text(contact.displayName, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = result.displayName
-                                    ?: PhoneDisplayFormatter.formatNumberForDisplay(result.note.phoneNumber),
-                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
-                            )
-                            Text(
-                                text = result.note.noteText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
+                                style = TabularNumeralStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = { onCallNumber(result.note.phoneNumber) }) {
+                        IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
                             Icon(
                                 Icons.Rounded.Call,
                                 contentDescription = "Call",
                                 tint = MaterialTheme.colorScheme.primary,
                             )
+                        }
+                    }
+                }
+            }
+            if (noteMatches.isNotEmpty()) {
+                item {
+                    SectionOverlineHeader(
+                        title = "Call notes",
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("search_call_notes_section"),
+                    )
+                }
+                items(noteMatches, key = { "note_${it.note.id}" }) { result ->
+                    TonalSurfaceCard(
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onCallNumber(result.note.phoneNumber) }
+                            .testTag("search_call_note_${result.note.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = result.displayName
+                                        ?: PhoneDisplayFormatter.formatNumberForDisplay(result.note.phoneNumber),
+                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                )
+                                Text(
+                                    text = result.note.noteText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onCallNumber(result.note.phoneNumber) }) {
+                                Icon(
+                                    Icons.Rounded.Call,
+                                    contentDescription = "Call",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 }

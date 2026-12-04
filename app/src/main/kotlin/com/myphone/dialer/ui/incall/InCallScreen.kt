@@ -7,11 +7,13 @@ import android.telecom.Call
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,6 +111,7 @@ import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.CallEndRed
 import com.myphone.dialer.ui.theme.DialKeySublabelStyle
@@ -408,14 +411,15 @@ fun InCallScreen(
                     }
 
                     if (!showKeypad) {
-                        Spacer(Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
+                        Spacer(Modifier.height(if (isCompactHeight) 6.dp else 14.dp))
                         ContactAvatar(
                             displayName = primary.displayName,
                             number = primary.number,
-                            size = if (isCompactHeight) 72.dp else 88.dp,
+                            size = if (isCompactHeight) 64.dp else 84.dp,
+                            showHaloRing = true,
                             modifier = Modifier.testTag("incall_contact_avatar"),
                         )
-                        Spacer(Modifier.height(if (isCompactHeight) 10.dp else 18.dp))
+                        Spacer(Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
                     } else {
                         Spacer(Modifier.height(6.dp))
                     }
@@ -549,8 +553,11 @@ fun InCallScreen(
                                 .testTag("incall_context_card"),
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(
+                                    horizontal = 14.dp,
+                                    vertical = if (isCompactHeight) 8.dp else 10.dp,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 3.dp else 4.dp),
                             ) {
                                 if (!callContext.calendarContext.isNullOrBlank()) {
                                     Row(
@@ -714,14 +721,31 @@ fun InCallScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text(
-                                    text = dtmfSequence.ifEmpty { "IVR Keypad" },
-                                    color = if (dtmfSequence.isNotEmpty()) InCallOnBackground else InCallOnBackgroundSecondary,
-                                    style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                if (dtmfSequence.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = InCallBannerContainer,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = dtmfSequence,
+                                            color = InCallOnBackground,
+                                            style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "IVR Keypad",
+                                        color = InCallOnBackgroundSecondary,
+                                        style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                                 if (dtmfSequence.isNotEmpty()) {
                                     TextButton(onClick = { dtmfSequence = "" }) {
                                         Text("Clear", color = InCallStatusAccent)
@@ -1380,13 +1404,20 @@ private fun InCallActionButton(
     onClick: () -> Unit,
 ) {
     val containerShape = RoundedCornerShape(24.dp)
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(84.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .then(if (enabled) Modifier.tactilePress(interactionSource, pressedScale = 0.94f) else Modifier)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                onClick = onClick,
+            )
             .padding(vertical = 4.dp),
     ) {
         Box(
@@ -1443,14 +1474,19 @@ private fun InCallDtmfPad(onPress: (Char) -> Unit) {
             ) {
                 row.forEach { key ->
                     val keyShape = RoundedCornerShape(24.dp)
+                    val keyInteraction = remember { MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .size(width = 88.dp, height = 52.dp)
                             .testTag("incall_ivr_key_${key.digit}")
+                            .tactilePress(keyInteraction, pressedScale = 0.95f)
                             .clip(keyShape)
                             .background(InCallKeypadKeyContainer)
                             .border(1.dp, InCallOnBackground.copy(alpha = 0.08f), keyShape)
-                            .clickable { onPress(key.digit) },
+                            .clickable(
+                                interactionSource = keyInteraction,
+                                indication = LocalIndication.current,
+                            ) { onPress(key.digit) },
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

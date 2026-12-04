@@ -4,8 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
@@ -37,8 +40,6 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Message
-import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -107,14 +108,17 @@ import com.myphone.dialer.telecom.SimAccountOption
 import kotlinx.coroutines.launch
 import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.RefinedFilterChip
+import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.StatusPillBadge
+import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
-import com.myphone.dialer.ui.theme.SpamHighContainer
-import com.myphone.dialer.ui.theme.SpamHighOnContainer
-import com.myphone.dialer.ui.theme.SpamWarningContainer
-import com.myphone.dialer.ui.theme.SpamWarningOnContainer
 import com.myphone.dialer.ui.theme.TabularLabelStyle
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
+import com.myphone.dialer.ui.theme.spamBadgeColors
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import java.util.Locale
 
@@ -161,8 +165,8 @@ fun ContactsScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .clickable(onClick = onCreateContact),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
+                border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
                 shape = RoundedCornerShape(18.dp),
             ) {
                 Row(
@@ -186,18 +190,12 @@ fun ContactsScreen(
 
         if (sorted.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "No contacts found. Tap \"Create new contact\" to add one.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                EmptyStatePlaceholder(
+                    icon = Icons.Rounded.PersonAdd,
+                    title = "No contacts yet",
+                    subtitle = "Tap \"Create new contact\" above to save numbers, notes, and IVR shortcuts.",
+                    modifier = Modifier.fillParentMaxHeight(0.75f),
+                )
             }
         } else {
             grouped.forEach { (letter, groupContacts) ->
@@ -205,87 +203,84 @@ fun ContactsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = letter,
-                                style = SectionOverlineStyle,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = letter,
+                            style = SectionOverlineStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(12.dp))
                         HorizontalDivider(
                             modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
                         )
                     }
                 }
                 items(groupContacts, key = { it.id }) { contact ->
-                    Row(
+                    val rowInteraction = remember { MutableInteractionSource() }
+                    TonalSurfaceCard(
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onOpenContactDetail(contact) }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                            .tactilePress(rowInteraction, pressedScale = 0.985f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(
+                                interactionSource = rowInteraction,
+                                indication = LocalIndication.current,
+                            ) { onOpenContactDetail(contact) },
                     ) {
-                        ContactAvatar(
-                            displayName = contact.displayName,
-                            number = contact.primaryNumber,
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = contact.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ContactAvatar(
+                                displayName = contact.displayName,
+                                number = contact.primaryNumber,
                             )
-                            Text(
-                                text = PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (contact.expiresAtMillis != null) {
-                                Spacer(Modifier.height(2.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                                    modifier = Modifier.testTag("contact_expiry_badge_${contact.id}"),
-                                ) {
-                                    Text(
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = contact.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
+                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (contact.expiresAtMillis != null) {
+                                    Spacer(Modifier.height(3.dp))
+                                    StatusPillBadge(
                                         text = "Temporary • Expires ${PhoneDisplayFormatter.formatDateTime(contact.expiresAtMillis)}",
-                                        style = TabularLabelStyle,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.testTag("contact_expiry_badge_${contact.id}"),
                                     )
                                 }
                             }
-                        }
-                        if (contact.isFavorite) {
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = "Favorite",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                        }
-                        IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Call,
-                                contentDescription = "Call ${contact.displayName}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (contact.isFavorite) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = "Favorite",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Call,
+                                    contentDescription = "Call ${contact.displayName}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 }
@@ -394,48 +389,42 @@ fun ContactDetailSheet(
                         text = contact.displayName,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (contact.email.isNotBlank()) {
                         Text(
                             text = contact.email,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (contact.expiresAtMillis != null) {
                         Spacer(Modifier.height(4.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                        StatusPillBadge(
+                            text = "Temporary • Expires ${PhoneDisplayFormatter.formatDateTime(contact.expiresAtMillis)}",
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.testTag("contact_detail_expiry_badge"),
-                        ) {
-                            Text(
-                                text = "Temporary • Expires ${PhoneDisplayFormatter.formatDateTime(contact.expiresAtMillis)}",
-                                style = TabularLabelStyle,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
+                        )
                     }
                     if (spamAssessment?.isSpam == true) {
                         Spacer(Modifier.height(4.dp))
                         val highRisk = spamAssessment.verdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
                             spamAssessment.verdict == SpamVerdict.USER_REPORTED_SPAM
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (highRisk) SpamHighContainer else SpamWarningContainer,
+                        val (spamBg, spamFg) = spamBadgeColors(highRisk)
+                        StatusPillBadge(
+                            text = spamAssessment.primaryReason?.takeIf { it.isNotBlank() }
+                                ?: "Reported spam (${spamAssessment.category.displayName})",
+                            containerColor = spamBg,
+                            contentColor = spamFg,
                             modifier = Modifier.testTag("contact_spam_badge"),
-                        ) {
-                            Text(
-                                text = spamAssessment.primaryReason?.takeIf { it.isNotBlank() }
-                                    ?: "Reported spam (${spamAssessment.category.displayName})",
-                                style = TabularLabelStyle,
-                                color = if (highRisk) SpamHighOnContainer else SpamWarningOnContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
+                        )
                     }
                 }
+                Spacer(Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilledTonalIconButton(
                         onClick = { showQrDialog = true },
@@ -469,16 +458,15 @@ fun ContactDetailSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             Spacer(Modifier.height(12.dp))
 
-            Surface(
+            TonalSurfaceCard(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = myPhoneCardBorder(),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                     contact.phones.forEachIndexed { index, phone ->
                         if (index > 0) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                         }
                         Row(
                             modifier = Modifier
@@ -498,7 +486,7 @@ fun ContactDetailSheet(
                                 )
                             }
                             IconButton(onClick = { onMessageNumber(phone.number) }) {
-                                Icon(Icons.Rounded.Message, contentDescription = "Message")
+                                Icon(Icons.AutoMirrored.Rounded.Message, contentDescription = "Message")
                             }
                             IconButton(onClick = { onCallNumber(phone.number) }) {
                                 Icon(
@@ -514,10 +502,9 @@ fun ContactDetailSheet(
 
             if (!contact.postalAddress.isNullOrBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Surface(
+                TonalSurfaceCard(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = myPhoneCardBorder(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
@@ -611,7 +598,7 @@ fun ContactDetailSheet(
                         },
                         label = { Text("Save to Keep") },
                         leadingIcon = {
-                            Icon(Icons.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
                         modifier = Modifier.testTag("contact_action_google_keep"),
                     )
@@ -663,10 +650,9 @@ fun ContactDetailSheet(
 
             if (onSelectPreferredSim != null) {
                 Spacer(Modifier.height(10.dp))
-                Surface(
+                TonalSurfaceCard(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = myPhoneCardBorder(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
@@ -698,10 +684,9 @@ fun ContactDetailSheet(
 
             if (onSelectStayInTouchCadence != null) {
                 Spacer(Modifier.height(10.dp))
-                Surface(
+                TonalSurfaceCard(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = myPhoneCardBorder(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("contact_stay_in_touch_row"),
@@ -726,11 +711,10 @@ fun ContactDetailSheet(
                                 StayInTouchCadence.EVERY_14_DAYS to "contact_cadence_chip_14",
                                 StayInTouchCadence.EVERY_30_DAYS to "contact_cadence_chip_30",
                             ).forEach { (cadence, tag) ->
-                                FilterChip(
+                                RefinedFilterChip(
                                     selected = stayInTouchCadence == cadence,
                                     onClick = { onSelectStayInTouchCadence(cadence) },
-                                    label = { Text(cadence.label) },
-                                    shape = RoundedCornerShape(12.dp),
+                                    label = cadence.label,
                                     modifier = Modifier.testTag(tag),
                                 )
                             }
@@ -770,10 +754,9 @@ fun ContactDetailSheet(
                     }
                 }
                 ivrShortcuts.forEach { shortcut ->
-                    Surface(
+                    TonalSurfaceCard(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = myPhoneCardBorder(),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("contact_ivr_item_${shortcut.id}"),
@@ -813,16 +796,11 @@ fun ContactDetailSheet(
 
             if (recentCalls.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Recent history",
-                    style = SectionOverlineStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                SectionOverlineHeader(title = "Recent history")
                 Spacer(Modifier.height(6.dp))
-                Surface(
+                TonalSurfaceCard(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = myPhoneCardBorder(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(

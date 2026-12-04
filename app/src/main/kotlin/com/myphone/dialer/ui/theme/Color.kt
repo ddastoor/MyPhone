@@ -1,6 +1,9 @@
 package com.myphone.dialer.ui.theme
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 // Google Phone Material You Blue tonal palette
 val GoogleBluePrimaryLight = Color(0xFF0B57D0)
@@ -12,6 +15,7 @@ val GoogleBlueSecondaryLight = Color(0xFF00639B)
 val GoogleBlueSecondaryContainerLight = Color(0xFFC2E7FF)
 val GoogleBlueOnSecondaryContainerLight = Color(0xFF001D35)
 
+val GoogleBackgroundCanvasLight = Color(0xFFF6F8FC)
 val GoogleSurfaceLight = Color(0xFFFFFFFF)
 val GoogleSurfaceVariantLight = Color(0xFFF0F4F9)
 val GoogleSurfaceContainerLowestLight = Color(0xFFFFFFFF)
@@ -33,10 +37,10 @@ val GoogleBlueSecondaryContainerDark = Color(0xFF004A77)
 val GoogleBlueOnSecondaryContainerDark = Color(0xFFC2E7FF)
 
 val GoogleSurfaceDark = Color(0xFF131314)
-val GoogleSurfaceVariantDark = Color(0xFF1E1F20)
+val GoogleSurfaceVariantDark = Color(0xFF212327)
 val GoogleSurfaceContainerLowestDark = Color(0xFF0E0E0F)
-val GoogleSurfaceContainerLowDark = Color(0xFF1B1C1D)
-val GoogleSurfaceContainerHighDark = Color(0xFF282A2C)
+val GoogleSurfaceContainerLowDark = Color(0xFF1C1E22)
+val GoogleSurfaceContainerHighDark = Color(0xFF282A2E)
 val GoogleSurfaceContainerHighestDark = Color(0xFF333538)
 val GoogleOnSurfaceDark = Color(0xFFE3E3E3)
 val GoogleOnSurfaceVariantDark = Color(0xFFC4C7C5)
@@ -48,10 +52,45 @@ val CallEndRed = Color(0xFFD93025)
 val MissedCallRed = Color(0xFFB3261E)
 val BlockedAmber = Color(0xFFB06000)
 
+val CallIncomingGreenLight = Color(0xFF146C2E)
+val CallIncomingGreenDark = Color(0xFF6DD58C)
+val CallOutgoingBlueLight = Color(0xFF0B57D0)
+val CallOutgoingBlueDark = Color(0xFFA8C7FA)
+val MissedCallRedDark = Color(0xFFF2B8B5)
+val BlockedAmberDark = Color(0xFFFFB74D)
+
 val SpamHighContainer = Color(0xFFFFDAD6)
 val SpamHighOnContainer = Color(0xFF410002)
 val SpamWarningContainer = Color(0xFFFEEFC3)
 val SpamWarningOnContainer = Color(0xFF3E2800)
+
+val SpamHighContainerDark = Color(0xFF690005)
+val SpamHighOnContainerDark = Color(0xFFFFDAD6)
+val SpamWarningContainerDark = Color(0xFF4D3400)
+val SpamWarningOnContainerDark = Color(0xFFFEEFC3)
+
+@Composable
+fun isAppDarkSurface(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+@Composable
+fun callIncomingColor(): Color = if (isAppDarkSurface()) CallIncomingGreenDark else CallIncomingGreenLight
+
+@Composable
+fun callOutgoingColor(): Color = if (isAppDarkSurface()) CallOutgoingBlueDark else CallOutgoingBlueLight
+
+@Composable
+fun callMissedColor(): Color = if (isAppDarkSurface()) MissedCallRedDark else MissedCallRed
+
+@Composable
+fun callBlockedColor(): Color = if (isAppDarkSurface()) BlockedAmberDark else BlockedAmber
+
+@Composable
+fun spamBadgeColors(highRisk: Boolean): Pair<Color, Color> = when {
+    isAppDarkSurface() && highRisk -> SpamHighContainerDark to SpamHighOnContainerDark
+    isAppDarkSurface() -> SpamWarningContainerDark to SpamWarningOnContainerDark
+    highRisk -> SpamHighContainer to SpamHighOnContainer
+    else -> SpamWarningContainer to SpamWarningOnContainer
+}
 
 // Pastel Google Contacts monogram avatar palette
 val AvatarPalette = listOf(

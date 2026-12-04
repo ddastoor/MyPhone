@@ -5,11 +5,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,13 +23,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Snooze
@@ -91,16 +90,21 @@ import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
+import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
-import com.myphone.dialer.ui.theme.BlockedAmber
-import com.myphone.dialer.ui.theme.MissedCallRed
+import com.myphone.dialer.ui.components.RefinedFilterChip
+import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.StatusPillBadge
+import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
-import com.myphone.dialer.ui.theme.SpamHighContainer
-import com.myphone.dialer.ui.theme.SpamHighOnContainer
-import com.myphone.dialer.ui.theme.SpamWarningContainer
-import com.myphone.dialer.ui.theme.SpamWarningOnContainer
 import com.myphone.dialer.ui.theme.TabularLabelStyle
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.callBlockedColor
+import com.myphone.dialer.ui.theme.callIncomingColor
+import com.myphone.dialer.ui.theme.callMissedColor
+import com.myphone.dialer.ui.theme.callOutgoingColor
+import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
+import com.myphone.dialer.ui.theme.spamBadgeColors
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @Composable
@@ -159,11 +163,10 @@ fun RecentsScreen(
                     RecentsFilter.NON_SPAM -> "Non-spam" to "recents_filter_chip_non_spam"
                     RecentsFilter.BLOCKED -> "Blocked" to "recents_filter_chip_blocked"
                 }
-                FilterChip(
+                RefinedFilterChip(
                     selected = activeFilter == filter,
                     onClick = { onSelectFilter(filter) },
-                    label = { Text(label) },
-                    shape = RoundedCornerShape(12.dp),
+                    label = label,
                     modifier = Modifier.testTag(chipTag),
                 )
             }
@@ -182,42 +185,15 @@ fun RecentsScreen(
         }
 
         if (groupedCalls.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(84.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = when (activeFilter) {
-                            RecentsFilter.BLOCKED -> "No blocked calls yet"
-                            RecentsFilter.SPAM -> "No spam calls yet"
-                            else -> "No recent calls"
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Your recent incoming, outgoing, missed, and blocked calls appear here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            EmptyStatePlaceholder(
+                icon = Icons.Rounded.History,
+                title = when (activeFilter) {
+                    RecentsFilter.BLOCKED -> "No blocked calls yet"
+                    RecentsFilter.SPAM -> "No spam calls yet"
+                    else -> "No recent calls"
+                },
+                subtitle = "Your recent incoming, outgoing, missed, and blocked calls appear here.",
+            )
         } else {
             val todayItems = remember(groupedCalls) { groupedCalls.filter { it.dayBucket == DayBucket.TODAY } }
             val yesterdayItems = remember(groupedCalls) { groupedCalls.filter { it.dayBucket == DayBucket.YESTERDAY } }
@@ -725,7 +701,7 @@ private fun ActiveRemindersSection(
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("recents_reminder_item_${reminder.id}"),
@@ -797,10 +773,8 @@ private fun ActiveRemindersSection(
 
 @Composable
 private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = SectionOverlineStyle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    SectionOverlineHeader(
+        title = title,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
     )
 }
@@ -831,176 +805,176 @@ private fun RecentCallRow(
     val title = entry.cachedName?.takeIf { it.isNotBlank() }
         ?: PhoneDisplayFormatter.formatNumberForDisplay(entry.number)
     val countSuffix = if (item.count > 1) " (${item.count})" else ""
+    val missedColor = callMissedColor()
+    val blockedColor = callBlockedColor()
+    val incomingColor = callIncomingColor()
+    val outgoingColor = callOutgoingColor()
+    val rowInteraction = remember { MutableInteractionSource() }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 3.dp),
     ) {
-        Surface(
+        TonalSurfaceCard(
             modifier = Modifier
                 .fillMaxWidth()
+                .tactilePress(rowInteraction, pressedScale = 0.985f)
                 .clip(RoundedCornerShape(18.dp))
-                .clickable(onClick = onToggleExpand),
-            color = if (expanded) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                .clickable(
+                    interactionSource = rowInteraction,
+                    indication = LocalIndication.current,
+                    onClick = onToggleExpand,
+                ),
+            containerColor = if (expanded) MaterialTheme.colorScheme.surfaceContainer else null,
             border = if (expanded) {
-                myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), width = 1.dp)
             } else {
-                myPhoneCardBorder(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f))
+                null
             },
             shape = RoundedCornerShape(18.dp),
         ) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ContactAvatar(
-                        displayName = entry.cachedName,
-                        number = entry.number,
-                        isBlocked = isBlocked,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ContactAvatar(
+                    displayName = entry.cachedName,
+                    number = entry.number,
+                    isBlocked = isBlocked,
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$title$countSuffix",
+                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                        fontWeight = if (isMissed) FontWeight.SemiBold else FontWeight.Medium,
+                        color = when {
+                            isMissed -> missedColor
+                            isBlocked -> blockedColor
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val dirIcon = when (entry.type) {
+                            CallDirectionType.OUTGOING -> Icons.AutoMirrored.Rounded.CallMade
+                            CallDirectionType.MISSED -> Icons.AutoMirrored.Rounded.CallMissed
+                            CallDirectionType.BLOCKED -> Icons.Rounded.Block
+                            CallDirectionType.VOICEMAIL -> Icons.Rounded.Voicemail
+                            CallDirectionType.INCOMING, CallDirectionType.REJECTED ->
+                                Icons.AutoMirrored.Rounded.CallReceived
+                        }
+                        val dirTint = when (entry.type) {
+                            CallDirectionType.MISSED -> missedColor
+                            CallDirectionType.BLOCKED -> blockedColor
+                            CallDirectionType.OUTGOING -> outgoingColor
+                            CallDirectionType.INCOMING -> incomingColor
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Icon(
+                            imageVector = dirIcon,
+                            contentDescription = entry.type.name,
+                            tint = dirTint,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        val subtitle = buildString {
+                            if (!entry.blockReasonLabel.isNullOrBlank()) {
+                                append(entry.blockReasonLabel)
+                                append(" • ")
+                            } else if (!entry.cachedName.isNullOrBlank()) {
+                                append(entry.numberLabel ?: "Mobile")
+                                append(" • ")
+                            } else if (!entry.geocodedLocation.isNullOrBlank()) {
+                                append(entry.geocodedLocation)
+                                append(" • ")
+                            }
+                            append(PhoneDisplayFormatter.formatRelativeTimestamp(entry.timestampMillis))
+                        }
                         Text(
-                            text = "$title$countSuffix",
-                            style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
-                            fontWeight = if (isMissed) FontWeight.SemiBold else FontWeight.Medium,
-                            color = when {
-                                isMissed -> MissedCallRed
-                                isBlocked -> MaterialTheme.colorScheme.error
-                                else -> MaterialTheme.colorScheme.onSurface
-                            },
+                            text = subtitle,
+                            style = TabularLabelStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val dirIcon = when (entry.type) {
-                                CallDirectionType.OUTGOING -> Icons.AutoMirrored.Rounded.CallMade
-                                CallDirectionType.MISSED -> Icons.AutoMirrored.Rounded.CallMissed
-                                CallDirectionType.BLOCKED -> Icons.Rounded.Block
-                                CallDirectionType.VOICEMAIL -> Icons.Rounded.Voicemail
-                                CallDirectionType.INCOMING, CallDirectionType.REJECTED ->
-                                    Icons.AutoMirrored.Rounded.CallReceived
-                            }
-                            val dirTint = when (entry.type) {
-                                CallDirectionType.MISSED -> MissedCallRed
-                                CallDirectionType.BLOCKED -> BlockedAmber
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Icon(
-                                imageVector = dirIcon,
-                                contentDescription = entry.type.name,
-                                tint = dirTint,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            val subtitle = buildString {
-                                if (!entry.blockReasonLabel.isNullOrBlank()) {
-                                    append(entry.blockReasonLabel)
-                                    append(" • ")
-                                } else if (!entry.cachedName.isNullOrBlank()) {
-                                    append(entry.numberLabel ?: "Mobile")
-                                    append(" • ")
-                                } else if (!entry.geocodedLocation.isNullOrBlank()) {
-                                    append(entry.geocodedLocation)
-                                    append(" • ")
-                                }
-                                append(PhoneDisplayFormatter.formatRelativeTimestamp(entry.timestampMillis))
-                            }
-                            Text(
-                                text = subtitle,
-                                style = TabularLabelStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (entry.isSpamEntry) {
-                                Spacer(Modifier.width(6.dp))
-                                val highRisk = entry.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
-                                    entry.spamVerdict == SpamVerdict.USER_REPORTED_SPAM
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (highRisk) SpamHighContainer else SpamWarningContainer,
-                                    modifier = Modifier
-                                        .semantics(mergeDescendants = true) {}
-                                        .testTag("recent_spam_badge_${entry.id}"),
-                                ) {
-                                    Text(
-                                        text = when {
-                                            entry.spamCategory.displayName != "None" ->
-                                                "Spam • ${entry.spamCategory.displayName}"
-                                            entry.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM -> "High-risk spam"
-                                            else -> "Suspected spam"
-                                        },
-                                        style = TabularLabelStyle,
-                                        color = if (highRisk) SpamHighOnContainer else SpamWarningOnContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                    )
-                                }
-                            }
-                            if (!entry.simLabel.isNullOrBlank()) {
-                                Spacer(Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .semantics(mergeDescendants = true) {}
-                                        .testTag("recent_sim_badge_${entry.id}"),
-                                ) {
-                                    Text(
-                                        text = entry.simLabel,
-                                        style = TabularLabelStyle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                    )
-                                }
-                            }
-                        }
-                        if (!entry.note.isNullOrBlank()) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = entry.note,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                        if (entry.isSpamEntry) {
+                            Spacer(Modifier.width(6.dp))
+                            val highRisk = entry.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
+                                entry.spamVerdict == SpamVerdict.USER_REPORTED_SPAM
+                            val (spamBg, spamFg) = spamBadgeColors(highRisk)
+                            StatusPillBadge(
+                                text = when {
+                                    entry.spamCategory.displayName != "None" ->
+                                        "Spam • ${entry.spamCategory.displayName}"
+                                    entry.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM -> "High-risk spam"
+                                    else -> "Suspected spam"
+                                },
+                                containerColor = spamBg,
+                                contentColor = spamFg,
                                 modifier = Modifier
                                     .semantics(mergeDescendants = true) {}
-                                    .testTag("recent_call_note_${entry.id}"),
+                                    .testTag("recent_spam_badge_${entry.id}"),
+                            )
+                        }
+                        if (!entry.simLabel.isNullOrBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            StatusPillBadge(
+                                text = entry.simLabel,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .semantics(mergeDescendants = true) {}
+                                    .testTag("recent_sim_badge_${entry.id}"),
                             )
                         }
                     }
-                    IconButton(onClick = onCall) {
-                        Icon(
-                            imageVector = Icons.Rounded.Call,
-                            contentDescription = "Call $title",
-                            tint = MaterialTheme.colorScheme.primary,
+                    if (!entry.note.isNullOrBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = entry.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .semantics(mergeDescendants = true) {}
+                                .testTag("recent_call_note_${entry.id}"),
                         )
                     }
                 }
+                IconButton(onClick = onCall) {
+                    Icon(
+                        imageVector = Icons.Rounded.Call,
+                        contentDescription = "Call $title",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
 
-                AnimatedVisibility(
-                    visible = expanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    Column {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            ActionChip(Icons.Rounded.Message, "Message", onMessage)
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ActionChip(Icons.AutoMirrored.Rounded.Message, "Message", onMessage)
                             if (onMeetVideo != null) {
                                 ActionChip(
                                     icon = Icons.Rounded.Videocam,
@@ -1056,7 +1030,6 @@ private fun RecentCallRow(
                             ActionChip(Icons.Rounded.ContentCopy, "Copy", onCopy)
                             ActionChip(Icons.Rounded.Edit, "Edit", onEditBeforeCall)
                             ActionChip(Icons.Rounded.DeleteOutline, "Delete", onDelete)
-                        }
                     }
                 }
             }

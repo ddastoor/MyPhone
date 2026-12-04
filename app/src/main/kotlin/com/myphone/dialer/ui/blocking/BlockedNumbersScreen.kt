@@ -86,11 +86,15 @@ import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.RefinedFilterChip
+import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.StatusPillBadge
+import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.theme.CallAnswerGreen
-import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.callBlockedColor
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 
@@ -335,10 +339,8 @@ fun BlockedNumbersScreen(
 
                     // Google Phone style Unknown & Contact bypass toggles
                     item {
-                        Surface(
+                        TonalSurfaceCard(
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = myPhoneCardBorder(),
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                 Row(
@@ -363,7 +365,7 @@ fun BlockedNumbersScreen(
 
                                 HorizontalDivider(
                                     modifier = Modifier.padding(vertical = 6.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                                 )
 
                                 Row(
@@ -393,7 +395,7 @@ fun BlockedNumbersScreen(
 
                                 HorizontalDivider(
                                     modifier = Modifier.padding(vertical = 6.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                                 )
 
                                 Row(
@@ -428,10 +430,8 @@ fun BlockedNumbersScreen(
 
                     // Compact Blocking Schedule Mode card
                     item {
-                        Surface(
+                        TonalSurfaceCard(
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = myPhoneCardBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("blocked_schedule_card"),
@@ -474,7 +474,7 @@ fun BlockedNumbersScreen(
                                             BlockingScheduleMode.WORK_HOURS -> "blocked_schedule_chip_work_hours"
                                             BlockingScheduleMode.CUSTOM -> "blocked_schedule_chip_custom"
                                         }
-                                        FilterChip(
+                                        RefinedFilterChip(
                                             selected = settings.blockingScheduleMode == mode,
                                             onClick = {
                                                 onSelectBlockingScheduleMode(mode)
@@ -482,8 +482,7 @@ fun BlockedNumbersScreen(
                                                     showCustomScheduleDialog = true
                                                 }
                                             },
-                                            label = { Text(mode.displayName) },
-                                            shape = RoundedCornerShape(12.dp),
+                                            label = mode.displayName,
                                             modifier = Modifier.testTag(chipTag),
                                         )
                                     }
@@ -493,23 +492,19 @@ fun BlockedNumbersScreen(
                     }
 
                     item {
-                        Text(
-                            text = "Blocked numbers & patterns",
-                            style = SectionOverlineStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        SectionOverlineHeader(title = "Blocked numbers & patterns")
                     }
 
                     if (rules.isEmpty()) {
                         item {
-                            Surface(
+                            TonalSurfaceCard(
                                 shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = myPhoneCardBorder(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(24.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text("No blocking rules yet", style = MaterialTheme.typography.titleMedium)
@@ -524,10 +519,8 @@ fun BlockedNumbersScreen(
                         }
                     } else {
                         items(rules, key = { it.id }) { rule ->
-                            Surface(
+                            TonalSurfaceCard(
                                 shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = myPhoneCardBorder(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
@@ -545,20 +538,20 @@ fun BlockedNumbersScreen(
                                                 ),
                                             )
                                             Spacer(Modifier.width(8.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = if (rule.kind == RuleKind.WILDCARD) {
+                                            StatusPillBadge(
+                                                text = if (rule.kind == RuleKind.WILDCARD) "WILDCARD" else "EXACT",
+                                                containerColor = if (rule.kind == RuleKind.WILDCARD) {
                                                     MaterialTheme.colorScheme.primaryContainer
                                                 } else {
                                                     MaterialTheme.colorScheme.surfaceContainerHigh
                                                 },
-                                            ) {
-                                                Text(
-                                                    text = if (rule.kind == RuleKind.WILDCARD) "WILDCARD" else "EXACT",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                )
-                                            }
+                                                contentColor = if (rule.kind == RuleKind.WILDCARD) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                textStyle = MaterialTheme.typography.labelSmall,
+                                            )
                                         }
                                         val meta = buildString {
                                             if (rule.label.isNotBlank()) {
@@ -574,18 +567,12 @@ fun BlockedNumbersScreen(
                                         )
                                         if (rule.expiresAtMillis != null) {
                                             Spacer(Modifier.height(4.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            StatusPillBadge(
+                                                text = "Expires ${PhoneDisplayFormatter.formatDateTime(rule.expiresAtMillis)}",
+                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                                                 modifier = Modifier.testTag("block_rule_expiry_badge_${rule.id}"),
-                                            ) {
-                                                Text(
-                                                    text = "Expires ${PhoneDisplayFormatter.formatDateTime(rule.expiresAtMillis)}",
-                                                    style = TabularLabelStyle,
-                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                )
-                                            }
+                                            )
                                         }
                                     }
                                     Switch(
@@ -614,10 +601,8 @@ fun BlockedNumbersScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             // Wildcard Syntax + Interactive "Test a Number" card
-                            Surface(
+                            TonalSurfaceCard(
                                 shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = myPhoneCardBorder(),
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
@@ -740,17 +725,15 @@ fun BlockedNumbersScreen(
                             }
 
                             // Offline Spam Protection & Recents Visibility card
-                            Surface(
+                            TonalSurfaceCard(
                                 shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = myPhoneCardBorder(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("blocked_spam_protection_card"),
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
                                         text = "Spam protection: ${settings.spamProtectionMode.displayName}",
@@ -768,15 +751,15 @@ fun BlockedNumbersScreen(
                                                 SpamProtectionMode.SILENCE_SPAM_RINGER -> "blocked_spam_mode_chip_silence_spam_ringer"
                                                 SpamProtectionMode.AUTO_REJECT_SPAM -> "blocked_spam_mode_chip_auto_reject_spam"
                                             }
-                                            FilterChip(
+                                            RefinedFilterChip(
                                                 selected = settings.spamProtectionMode == mode,
                                                 onClick = { onSelectSpamProtectionMode(mode) },
-                                                label = { Text(mode.displayName) },
+                                                label = mode.displayName,
                                                 modifier = Modifier.testTag(chipTag),
                                             )
                                         }
                                     }
-                                    HorizontalDivider()
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -802,7 +785,7 @@ fun BlockedNumbersScreen(
                                             modifier = Modifier.testTag("blocked_strict_telemarketer_switch"),
                                         )
                                     }
-                                    HorizontalDivider()
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -849,22 +832,11 @@ fun BlockedNumbersScreen(
                         }
                     }
                     if (blockedLogs.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Block,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(56.dp),
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text("No blocked calls recorded", style = MaterialTheme.typography.titleMedium)
-                        }
+                        EmptyStatePlaceholder(
+                            icon = Icons.Rounded.Block,
+                            title = "No blocked calls recorded",
+                            subtitle = "Calls blocked by your exact, wildcard, or unknown-caller rules appear here.",
+                        )
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -872,10 +844,8 @@ fun BlockedNumbersScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(blockedLogs, key = { it.id }) { log ->
-                                Surface(
+                                TonalSurfaceCard(
                                     shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = myPhoneCardBorder(),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Row(
@@ -885,7 +855,7 @@ fun BlockedNumbersScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Block,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
+                                            tint = callBlockedColor(),
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {

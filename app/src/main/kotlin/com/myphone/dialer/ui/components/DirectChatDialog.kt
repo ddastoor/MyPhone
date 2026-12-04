@@ -1,6 +1,8 @@
 package com.myphone.dialer.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,10 +19,10 @@ import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,7 +33,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @Composable
@@ -59,7 +60,7 @@ fun DirectChatChooserDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("direct_chat_dialog"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = PhoneDisplayFormatter.formatNumberForDisplay(normalized),
@@ -67,15 +68,19 @@ fun DirectChatChooserDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DirectChatPlatform.entries.forEach { platform ->
-                    Surface(
+                    val optionInteraction = remember { MutableInteractionSource() }
+                    TonalSurfaceCard(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = myPhoneCardBorder(),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tactilePress(optionInteraction, pressedScale = 0.98f)
                             .clip(RoundedCornerShape(14.dp))
                             .testTag(platform.testTag)
-                            .clickable {
+                            .clickable(
+                                interactionSource = optionInteraction,
+                                indication = LocalIndication.current,
+                            ) {
                                 onSelectPlatform(platform, rawNumber)
                                 onDismiss()
                             },
@@ -113,15 +118,19 @@ fun DirectChatChooserDialog(
                         }
                     }
                 }
-                Surface(
+                val payInteraction = remember { MutableInteractionSource() }
+                TonalSurfaceCard(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = myPhoneCardBorder(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tactilePress(payInteraction, pressedScale = 0.98f)
                         .clip(RoundedCornerShape(14.dp))
                         .testTag("action_pay_number")
-                        .clickable {
+                        .clickable(
+                            interactionSource = payInteraction,
+                            indication = LocalIndication.current,
+                        ) {
                             if (onPayNumber != null) {
                                 onPayNumber(rawNumber)
                             } else {

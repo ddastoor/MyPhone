@@ -4,9 +4,11 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,12 +81,15 @@ import com.myphone.dialer.domain.telecom.SmartDialClipParser
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.DialKeySublabelStyle
 import com.myphone.dialer.ui.theme.TabularDialKeyStyle
 import com.myphone.dialer.ui.theme.TabularDisplayStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.isAppDarkSurface
+import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
 private data class DialKey(
@@ -128,10 +133,13 @@ fun DialpadSheet(
     val context = LocalContext.current
     val view = LocalView.current
     val clipboard = LocalClipboardManager.current
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val screenConfig = LocalConfiguration.current
+    val screenHeightDp = screenConfig.screenHeightDp
     val isCompactHeight = screenHeightDp < 680
+    val isCompactWidth = screenConfig.screenWidthDp < 380
     val keyHeight = if (isCompactHeight) 50.dp else 62.dp
     val callButtonHeight = if (isCompactHeight) 48.dp else 56.dp
+    val darkSurface = isAppDarkSurface()
     var assigningDigit by remember { mutableStateOf<Int?>(null) }
     var showDirectChatDialog by remember { mutableStateOf(false) }
     val clipText = clipboard.getText()?.text.orEmpty()
@@ -263,7 +271,7 @@ fun DialpadSheet(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                     modifier = Modifier
                         .heightIn(max = 34.dp)
                         .clip(RoundedCornerShape(18.dp))
@@ -299,7 +307,7 @@ fun DialpadSheet(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                    border = myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                     modifier = Modifier
                         .heightIn(max = 34.dp)
                         .clip(RoundedCornerShape(18.dp))
@@ -336,6 +344,15 @@ fun DialpadSheet(
             }
 
             // Number display row
+            val formattedDisplay = if (input.isEmpty()) "" else PhoneDisplayFormatter.formatNumberForDisplay(input)
+            val displayFontSize = when {
+                isCompactWidth && formattedDisplay.length > 16 -> 22.sp
+                isCompactWidth && formattedDisplay.length > 11 -> 25.sp
+                isCompactWidth -> 32.sp
+                formattedDisplay.length > 17 -> 24.sp
+                formattedDisplay.length > 13 -> 28.sp
+                else -> 34.sp
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -349,10 +366,8 @@ fun DialpadSheet(
                     )
                 }
                 Text(
-                    text = if (input.isEmpty()) "" else PhoneDisplayFormatter.formatNumberForDisplay(input),
-                    style = TabularDisplayStyle.copy(
-                        fontSize = if (input.length > 13) 26.sp else 34.sp,
-                    ),
+                    text = formattedDisplay,
+                    style = TabularDisplayStyle.copy(fontSize = displayFontSize),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -400,18 +415,23 @@ fun DialpadSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = if (isCompactHeight) 3.dp else 5.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach { key ->
                         val speedDialDigit = if (key.digit in '2'..'9') key.digit - '0' else null
                         val speedDialEntry = speedDialDigit?.let { speedDials[it] }
                         val keyShape = RoundedCornerShape(if (isCompactHeight) 24.dp else 28.dp)
+                        val keyInteraction = remember { MutableInteractionSource() }
                         Surface(
                             modifier = Modifier
-                                .size(width = 96.dp, height = keyHeight)
+                                .weight(1f)
+                                .height(keyHeight)
                                 .testTag("dialpad_key_${key.digit}")
+                                .tactilePress(keyInteraction)
                                 .clip(keyShape)
                                 .combinedClickable(
+                                    interactionSource = keyInteraction,
+                                    indication = LocalIndication.current,
                                     onClick = {
                                         playFeedback(key.digit)
                                         onDigitClick(key.digit)
@@ -448,8 +468,11 @@ fun DialpadSheet(
                                         }
                                     },
                                 ),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = myPhoneCardBorder(),
+                            color = if (darkSurface) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
+                            },
                             shape = keyShape,
                         ) {
                             Column(
@@ -820,12 +843,12 @@ internal fun SpeedDialContactPickerDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     callablePhones.forEachIndexed { index, phone ->
-                        Surface(
+                        TonalSurfaceCard(
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = myPhoneCardBorder(),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
                                 .testTag("speed_dial_picker_phone_${contact.id}_$index")
                                 .clickable {
                                     multiNumberContact = null

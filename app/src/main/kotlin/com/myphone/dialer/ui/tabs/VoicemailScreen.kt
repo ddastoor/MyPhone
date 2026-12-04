@@ -1,7 +1,9 @@
 package com.myphone.dialer.ui.tabs
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,19 +48,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.data.VoicemailItem
 import com.myphone.dialer.telecom.VoicemailAudioPlayer
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.delay
 
@@ -103,48 +108,15 @@ fun VoicemailScreen(
     }
 
     if (voicemails.isEmpty()) {
-        Box(
-            modifier = modifier.fillMaxSize().padding(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Voicemail,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    text = "No voicemails",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Visual voicemails and carrier voicemail access ($voicemailNumber) are available here.",
-                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(20.dp))
-                Button(
-                    onClick = onCallVoicemail,
-                    shape = RoundedCornerShape(18.dp),
-                ) {
-                    Icon(Icons.Rounded.Call, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Call Voicemail", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
+        EmptyStatePlaceholder(
+            icon = Icons.Rounded.Voicemail,
+            title = "No voicemails",
+            subtitle = "Visual voicemails and carrier voicemail access ($voicemailNumber) are available here.",
+            actionLabel = "Call Voicemail",
+            actionIcon = Icons.Rounded.Call,
+            onAction = onCallVoicemail,
+            modifier = modifier,
+        )
     } else {
         LazyColumn(
             modifier = modifier.fillMaxSize(),
@@ -172,12 +144,13 @@ fun VoicemailScreen(
                                 player.setSpeakerEnabled(useSpeaker)
                             },
                             shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.testTag("voicemail_audio_route_toggle"),
                         ) {
                             Icon(
                                 imageVector = if (useSpeaker) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.PhoneInTalk,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(if (useSpeaker) "Speaker" else "Earpiece")
@@ -185,8 +158,9 @@ fun VoicemailScreen(
                         Button(
                             onClick = onCallVoicemail,
                             shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         ) {
-                            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "Dial $voicemailNumber",
@@ -199,17 +173,21 @@ fun VoicemailScreen(
 
             items(voicemails, key = { it.id }) { vm ->
                 val isPlaying = playingId == vm.id
-                Surface(
+                val vmInteraction = remember { MutableInteractionSource() }
+                TonalSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tactilePress(vmInteraction, pressedScale = 0.985f)
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable { onMarkRead(vm) },
+                        .clickable(
+                            interactionSource = vmInteraction,
+                            indication = LocalIndication.current,
+                        ) { onMarkRead(vm) },
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = if (!vm.isRead) {
-                        myPhoneCardBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), width = 1.dp)
                     } else {
-                        myPhoneCardBorder()
+                        null
                     },
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -289,6 +267,9 @@ fun VoicemailScreen(
                             Spacer(Modifier.height(10.dp))
                             LinearProgressIndicator(
                                 progress = { progress },
+                                strokeCap = StrokeCap.Round,
+                                drawStopIndicator = {},
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(6.dp)
@@ -303,7 +284,6 @@ fun VoicemailScreen(
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = myPhoneCardBorder(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(

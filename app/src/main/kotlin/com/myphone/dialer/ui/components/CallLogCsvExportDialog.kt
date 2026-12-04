@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -110,7 +109,7 @@ fun CallLogCsvExportDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("csv_export_dialog"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     text = "$matchingCount matching calls ready to export",
@@ -122,22 +121,22 @@ fun CallLogCsvExportDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    FilterChip(
+                    RefinedFilterChip(
                         selected = dateRange == CsvDateRangeFilter.ALL,
                         onClick = { dateRange = CsvDateRangeFilter.ALL },
-                        label = { Text("All") },
+                        label = "All",
                         modifier = Modifier.testTag("csv_export_range_all"),
                     )
-                    FilterChip(
+                    RefinedFilterChip(
                         selected = dateRange == CsvDateRangeFilter.LAST_7_DAYS,
                         onClick = { dateRange = CsvDateRangeFilter.LAST_7_DAYS },
-                        label = { Text("Last 7d") },
+                        label = "Last 7d",
                         modifier = Modifier.testTag("csv_export_range_7d"),
                     )
-                    FilterChip(
+                    RefinedFilterChip(
                         selected = dateRange == CsvDateRangeFilter.LAST_30_DAYS,
                         onClick = { dateRange = CsvDateRangeFilter.LAST_30_DAYS },
-                        label = { Text("Last 30d") },
+                        label = "Last 30d",
                         modifier = Modifier.testTag("csv_export_range_30d"),
                     )
                 }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -131,7 +130,7 @@ fun CallbackReminderDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("callback_reminder_dialog"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     text = if (displayName.isNotBlank()) {
@@ -148,28 +147,28 @@ fun CallbackReminderDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FilterChip(
+                    RefinedFilterChip(
                         selected = selectedPreset == CallbackPreset.FIFTEEN_MIN,
                         onClick = { selectedPreset = CallbackPreset.FIFTEEN_MIN },
-                        label = { Text("15 min") },
+                        label = "15 min",
                         modifier = Modifier.testTag("callback_preset_15m"),
                     )
-                    FilterChip(
+                    RefinedFilterChip(
                         selected = selectedPreset == CallbackPreset.ONE_HOUR,
                         onClick = { selectedPreset = CallbackPreset.ONE_HOUR },
-                        label = { Text("1 hour") },
+                        label = "1 hour",
                         modifier = Modifier.testTag("callback_preset_1h"),
                     )
-                    FilterChip(
+                    RefinedFilterChip(
                         selected = selectedPreset == CallbackPreset.TONIGHT,
                         onClick = { selectedPreset = CallbackPreset.TONIGHT },
-                        label = { Text("Tonight 8 PM") },
+                        label = "Tonight 8 PM",
                         modifier = Modifier.testTag("callback_preset_tonight"),
                     )
-                    FilterChip(
+                    RefinedFilterChip(
                         selected = selectedPreset == CallbackPreset.CUSTOM,
                         onClick = { selectedPreset = CallbackPreset.CUSTOM },
-                        label = { Text("Custom") },
+                        label = "Custom",
                         modifier = Modifier.testTag("callback_preset_custom"),
                     )
                 }

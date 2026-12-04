@@ -42,7 +42,8 @@ import com.myphone.dialer.domain.blocking.PatternValidationResult
 import com.myphone.dialer.domain.blocking.SmartBlockPresetGenerator
 import com.myphone.dialer.domain.blocking.SmartPresetKind
 import com.myphone.dialer.domain.calllog.CallLogEntry
-import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -196,10 +197,10 @@ fun SmartSeriesBlockerDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
-                    Surface(
+                    TonalSurfaceCard(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = myPhoneCardBorder(),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = myPhoneSubtleBorder(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("smart_blocker_impact_preview"),

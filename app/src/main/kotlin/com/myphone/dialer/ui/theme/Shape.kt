@@ -22,3 +22,9 @@ fun myPhoneCardBorder(
     color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
     width: Dp = 1.dp,
 ): BorderStroke = BorderStroke(width, color)
+
+@Composable
+fun myPhoneSubtleBorder(
+    color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+    width: Dp = 0.75.dp,
+): BorderStroke = BorderStroke(width, color)

@@ -3,11 +3,11 @@
 A clean, Material 3 Google Phone clone for private personal use (`com.myphone.dialer`), built with Jetpack Compose, Android Telecom (`InCallService` + `CallScreeningService`), and wildcard (`*` / `?`) call-blocking support.
 
 ## Download & Installable APK
-- **GitHub Releases:** [Latest Release (`MyPhone-v1.9.0.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
+- **GitHub Releases:** [Latest Release (`MyPhone-v1.10.0.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
 - **Local Release Build:** `dist/MyPhone-v<version>.apk` (and `MyPhone-installable.apk`), R8-shrunk, signed with APK Signature Schemes v1, v2, and v3, and 16 KB page-aligned.
 - **Version Sync (Single Source of Truth):**
   - [`version.properties`](./version.properties) defines `VERSION_NAME` and `VERSION_CODE`.
-  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.9.0`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.9.0.apk`) and GitHub Release tag (`v1.9.0`).
+  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.10.0`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.10.0.apk`) and GitHub Release tag (`v1.10.0`).
 - **Compatibility:**
   - Works on **all Android 10+ phones** (Pixel, Samsung One UI, OnePlus/Oppo/Realme OxygenOS/ColorOS, Xiaomi/Redmi/Poco HyperOS/MIUI, Vivo/iQOO FuntouchOS, Motorola, Sony, Nothing, etc.) as well as **future Android releases** (`minSdk = 29`, `targetSdk = 36`, universal `arm64-v8a`/`armeabi-v7a`/`x86`/`x86_64`).
   - Dual-SIM support (`STATE_SELECT_PHONE_ACCOUNT` SIM chooser dialog with "Set as default for calls", active SIM badges, and per-contact preferred SIM selection).
@@ -17,9 +17,9 @@ A clean, Material 3 Google Phone clone for private personal use (`com.myphone.di
 ### Installing on Any Android Phone (Pixel or Non-Pixel)
 Via ADB:
 ```bash
-adb install -r dist/MyPhone-v1.9.0.apk
+adb install -r dist/MyPhone-v1.10.0.apk
 ```
-Or download `MyPhone-v1.9.0.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
+Or download `MyPhone-v1.10.0.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
 
 On first launch (or whenever it is not the default phone app), the app automatically checks `RoleManager.ROLE_DIALER` (with `ACTION_CHANGE_DEFAULT_DIALER` fallback for older/OEM skins) and pops up the Android **Default Phone App chooser**.
 
@@ -52,7 +52,7 @@ On first launch (or whenever it is not the default phone app), the app automatic
     - Full IVR Keypad mode with serialized non-overlapping DTMF tone queue, local audible DTMF + haptic feedback, `ABC`–`WXYZ` dial-by-name sublabels, concurrent **Mute** and **Speaker / Audio route** controls, **Paste & send** for SMS OTPs/account numbers, and `"Send IVR tones?"` confirmation dialogs for `;` post-dial extensions.
     - Ongoing call controls: live timer, Mute, DTMF Keypad, Speaker/Bluetooth/Headset audio routing, Hold/Resume, Swap, Merge Conference, Add Call, and End Call.
   - **On-Device Call Insights & MyPhone Vault Backup:** Offline monthly **Call Insights** (Dual-SIM talk minutes & counts, blocked/spam trends by pattern & hour, top contacts) and one-file **MyPhone Vault** SAF `.json` backup/restore across rules, IVR shortcuts, call notes, speed-dials, preferred SIMs, spam reputation, cadences, callback reminders, local contacts, and settings.
-  - **Modern Expressive Typography & Visual Polish:** 100% offline Material 3 Expressive typography hierarchy (`MyPhoneTypography`) with OpenType tabular lining figures (`tnum`) for jitter-free timers, timestamps, dialpad numerals, and stats; unified `MyPhoneShapes` corner system, tonal surface container layering with subtle hairline borders, and ringed tonal `ContactAvatar` styling across Light, Dark, and Dynamic Color themes (while keeping the pure `#FFFFFF` high-contrast in-call screen and compact `360x640` fit intact).
+  - **Cohesive UI/UX Design System, Typography & Visual Refinement:** 100% offline Material 3 Expressive typography hierarchy (`MyPhoneTypography`) with OpenType tabular lining figures (`tnum`) for jitter-free timers, timestamps, dialpad numerals, and stats; unified `MyPhoneSpacing` (`Spacing.kt`), `MyPhoneShapes`, reusable `DesignSystemComponents` (`EmptyStatePlaceholder`, `SectionOverlineHeader`, `StatusPillBadge`, `tactilePress` micro-interactions, and finite tab/action transitions), deliberate Dark & Light slate/surface tonal progression, semantic call/spam colors, ringed tonal `ContactAvatar` styling, polished empty & no-results states, and `360x640`-compatible dialpad & pure-`#FFFFFF` in-call refinement.
   - **100% Offline Google Workspace & Android OS Integrations (Zero `INTERNET` Permission):**
     - **Google Calendar:** Local `CalendarContract` meeting context chip on incoming/ongoing Call Context Cards, busy-meeting smart decline SMS response, and **Next Meeting Dial-In** card parsing Meet/Zoom/Teams/Webex bridges + DTMF PINs (`ConferenceBridgeParser`).
     - **Google Meet, Tasks & Keep:** One-tap **Video Call (Meet)** (`com.google.android.apps.tachyon`) from Contacts, Recents, and `InCallScreen`, plus a dismissible **Post-Call Follow-Up** card routing call notes and follow-ups directly to **Google Tasks**, **Google Keep**, or the system chooser.
@@ -62,7 +62,7 @@ On first launch (or whenever it is not the default phone app), the app automatic
 
 ## Building, Testing, & Releasing
 ```bash
-# Run all 211 unit, integration, and Robolectric Compose UI gesture, pixel-render & file-picker tests
+# Run all 223 unit, integration, and Robolectric Compose UI gesture, pixel-render & file-picker tests
 ./gradlew testDebugUnitTest
 
 # Build and verify aligned/signed APK matching version.properties
