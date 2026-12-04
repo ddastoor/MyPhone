@@ -78,7 +78,21 @@ printf '%s\n' "$VERIFY_OUT" | awk 'NR<=8'
 SHA256="$(sha256sum "$OUT_APK" | awk '{print $1}')"
 echo "==> Verified $OUT_APK (SHA-256: $SHA256)"
 
-if [[ "${1:-}" == "--publish" ]]; then
+SKIP_E2E=0
+PUBLISH=0
+for arg in "$@"; do
+  case "$arg" in
+    --skip-e2e) SKIP_E2E=1 ;;
+    --publish) PUBLISH=1 ;;
+  esac
+done
+
+if [[ "$SKIP_E2E" -eq 0 ]]; then
+  echo "==> Running unattended headless emulator E2E regression suite on $OUT_APK..."
+  ./scripts/run-e2e-regression.sh "$OUT_APK"
+fi
+
+if [[ "$PUBLISH" -eq 1 ]]; then
   TAG="v${VERSION_NAME}"
   echo "==> Tagging and publishing GitHub Release $TAG..."
   git tag -a "$TAG" -m "Release $TAG"

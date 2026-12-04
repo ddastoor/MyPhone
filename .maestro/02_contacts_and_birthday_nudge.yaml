@@ -1,0 +1,39 @@
+appId: com.myphone.dialer
+tags:
+  - contacts
+  - regression
+---
+- launchApp
+- tapOn:
+    id: "nav_tab_contacts"
+- assertVisible: "Create new contact"
+- tapOn: "Create new contact"
+- assertVisible: "Create contact"
+
+- tapOn: "Name"
+- inputText: "Khushnaz E2E"
+- tapOn: "Phone number"
+- inputText: "+919811122233"
+- hideKeyboard
+
+# Scroll inside dialog form to fill Birthday (--MM-DD = today)
+- scrollUntilVisible:
+    element: "Birthday.*"
+    direction: DOWN
+- tapOn: "Birthday.*"
+- inputText: "--${TODAY_MMDD}"
+- hideKeyboard
+- tapOn: "Save"
+
+# Verify contact saved and appears in Contacts
+- assertVisible: "Khushnaz E2E"
+
+# Verify All-Contacts Birthday Today nudge banner renders in Recents & Favorites
+- tapOn:
+    id: "nav_tab_recents"
+- assertVisible: "Khushnaz E2E"
+- assertVisible: "Birthday today.*"
+- tapOn:
+    id: "nav_tab_favorites"
+- assertVisible: "Khushnaz E2E"
+- assertVisible: "Birthday today.*"

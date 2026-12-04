@@ -1,0 +1,4 @@
+flows:
+  - 01_navigation_dialpad_settings_smoke.yaml
+  - 02_contacts_and_birthday_nudge.yaml
+  - 03_delivery_pass_and_spam_rules.yaml

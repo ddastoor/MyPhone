@@ -1,0 +1,64 @@
+appId: com.myphone.dialer
+tags:
+  - smoke
+  - regression
+---
+- launchApp
+- assertVisible:
+    id: "search_bar_lens_button"
+- assertVisible: "v1\\..*"
+
+# Verify bottom navigation tabs switch cleanly using deterministic tab tags
+- tapOn:
+    id: "nav_tab_favorites"
+- assertVisible: "Favorites"
+- tapOn:
+    id: "nav_tab_contacts"
+- assertVisible: "Create new contact"
+- tapOn:
+    id: "nav_tab_voicemail"
+- tapOn:
+    id: "nav_tab_recents"
+- assertVisible: "All"
+
+# Open Dialpad, tap digits 1-2-3, verify display & Back close
+- tapOn:
+    id: "main_dialpad_fab"
+- assertVisible:
+    id: "dialpad_key_1"
+- tapOn:
+    id: "dialpad_key_1"
+- tapOn:
+    id: "dialpad_key_2"
+- tapOn:
+    id: "dialpad_key_3"
+- assertVisible: "123"
+- pressKey: back
+- assertNotVisible:
+    id: "dialpad_key_1"
+
+# Verify Google Lens Scan & Import dialog opens and closes
+- tapOn:
+    id: "search_bar_lens_button"
+- assertVisible: "Google Lens Scan & Import"
+- tapOn: "Close"
+- assertNotVisible: "Google Lens Scan & Import"
+
+# Verify Overflow -> Settings -> VIP & About sections
+- tapOn: "More options"
+- tapOn: "Settings"
+- assertVisible: "Settings"
+- scrollUntilVisible:
+    element: "VIP & call priority"
+    direction: DOWN
+- assertVisible: "VIP urgent ring escalation"
+- tapOn: "Manage VIP contacts"
+- assertVisible: "Manage VIP contacts"
+- tapOn: "Done"
+- scrollUntilVisible:
+    element: ".*Version v.*"
+    direction: DOWN
+- assertVisible: ".*Version v.*"
+- tapOn: "Back"
+- assertVisible:
+    id: "search_bar_lens_button"

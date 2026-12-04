@@ -100,6 +100,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -107,6 +108,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -162,7 +165,7 @@ import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun MainPhoneScreen(
     viewModel: MainViewModel,
@@ -488,6 +491,7 @@ fun MainPhoneScreen(
         targetState = subDestination,
         transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
         label = "sub_destination",
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
     ) { dest ->
         when (dest) {
             SubDestination.BLOCKED_NUMBERS -> {
@@ -1110,6 +1114,7 @@ fun MainPhoneScreen(
                                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                                     )
                                                 },
+                                                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase(Locale.ROOT)}"),
                                             )
                                         }
                                     }
@@ -1123,6 +1128,7 @@ fun MainPhoneScreen(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier.testTag("main_dialpad_fab"),
                                 ) {
                                     Icon(Icons.Rounded.Dialpad, contentDescription = "Open dialpad")
                                 }

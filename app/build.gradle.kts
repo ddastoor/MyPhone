@@ -75,6 +75,14 @@ android {
       isReturnDefaultValues = true
       all {
         it.maxHeapSize = "2048m"
+        it.systemProperty(
+          "roborazzi.test.record",
+          (project.findProperty("roborazzi.test.record") ?: "false").toString(),
+        )
+        it.systemProperty(
+          "roborazzi.test.verify",
+          (project.findProperty("roborazzi.test.verify") ?: "true").toString(),
+        )
       }
     }
   }
@@ -126,6 +134,8 @@ dependencies {
   testImplementation(libs.androidx.test.core)
   testImplementation(libs.androidx.test.ext.junit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
+  testImplementation(libs.roborazzi)
+  testImplementation(libs.roborazzi.compose)
 
   // Instrumented tests
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)

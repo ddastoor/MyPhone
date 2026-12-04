@@ -1,0 +1,54 @@
+appId: com.myphone.dialer
+tags:
+  - blocking
+  - regression
+---
+- launchApp
+- tapOn:
+    id: "nav_tab_recents"
+- assertVisible: "All"
+
+# Swipe horizontally directly on the filter chip bar until Delivery Pass chip is visible
+- swipe:
+    start: "88%, 17%"
+    end: "12%, 17%"
+    duration: 400
+- runFlow:
+    when:
+      notVisible:
+        id: "recents_delivery_pass_chip"
+    commands:
+      - swipe:
+          start: "88%, 17%"
+          end: "12%, 17%"
+          duration: 400
+- assertVisible:
+    id: "recents_delivery_pass_chip"
+- tapOn:
+    id: "recents_delivery_pass_chip"
+- assertVisible: "Delivery / Ride Pass"
+- tapOn: "Enable for 15 minutes"
+- assertVisible:
+    id: "recents_delivery_pass_banner"
+- assertVisible: "Relock now"
+
+# Navigate to Blocked numbers & patterns and verify 140* wildcard rule creation
+- tapOn: "More options"
+- tapOn: "Blocked numbers & patterns"
+- assertVisible: "Blocked numbers"
+- tapOn: "Add blocking rule"
+- assertVisible: "Block a number or pattern"
+- tapOn: "Number or * / ? pattern"
+- inputText: "140*"
+- tapOn: "Label.*"
+- inputText: "E2E Telemarketer"
+- hideKeyboard
+- tapOn: "Block"
+- assertVisible: "140*"
+
+# Return to Recents and relock Delivery Pass cleanly so blocked rule applies
+- tapOn: "Back"
+- tapOn:
+    id: "nav_tab_recents"
+- tapOn: "Relock now"
+- assertNotVisible: "Relock now"

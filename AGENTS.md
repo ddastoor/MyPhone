@@ -9,10 +9,11 @@ Whenever you complete a code, UI, resource, build, or behavior change in this pr
    - Increment `VERSION_CODE` by `1` in `version.properties`.
    - Bump `VERSION_NAME` using semantic versioning (`x.Y.0` for new features/enhancements, `x.y.Z` for bug fixes/small tweaks, unless the user specifies a version).
    - Keep version references in `README.md` (and any test count note if tests were added/removed) synced with `VERSION_NAME`. `BuildConfig.VERSION_NAME` must remain displayed on the main screen badge and in Settings → About.
-2. **Test, Build, Align & Sign APK:**
+2. **Test, Visual-Verify, Build, Align & Sign APK:**
    - Run `./scripts/publish-release.sh` and confirm:
-     - `./gradlew testDebugUnitTest assembleRelease` passes 100% of unit and Robolectric Compose UI tests.
+     - `./gradlew testDebugUnitTest assembleRelease` passes 100% of unit, Robolectric Compose UI, and Roborazzi visual golden tests.
      - `dist/MyPhone-v<VERSION_NAME>.apk` matches `versionCode` and `versionName` via `aapt2`, passes 16 KB `zipalign`, and verifies v1/v2/v3 signatures via `apksigner`.
+     - `./scripts/run-e2e-regression.sh dist/MyPhone-v<VERSION_NAME>.apk` boots the headless `agent_phone` KVM emulator, passes all `.maestro/` UI flows + live GSM Telecom/spam checks with zero crashes, and shuts down the emulator cleanly.
    - Stop and fix any failure; never commit or publish a broken build.
 3. **Stage, Commit & Push (`main`):**
    - Verify `git status --short` never stages `keystore/`, `local.properties`, `*.apk`, `*.idsig`, or `dist/`.
