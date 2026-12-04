@@ -137,6 +137,7 @@ import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.VideoCallChooserDialog
+import com.myphone.dialer.ui.components.rememberVideoCallUiLauncher
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
@@ -472,6 +473,7 @@ fun ContactDetailSheet(
         }
     }
 
+    val videoCallLauncher = rememberVideoCallUiLauncher()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -723,6 +725,7 @@ fun ContactDetailSheet(
                                     rawNumber = contact.primaryNumber,
                                     contactId = if (contact.isLocalOnly) null else contact.id,
                                     defaultCountryIso = defaultCountryIso,
+                                    contactName = contact.displayName,
                                 )
                             }
                         },
@@ -737,11 +740,11 @@ fun ContactDetailSheet(
                             if (onMeetVideoCall != null) {
                                 onMeetVideoCall(contact)
                             } else {
-                                VideoCallIntegrationHelper.launchOrChooseVideoCall(
-                                    context = context,
+                                videoCallLauncher.launchOrChoose(
                                     rawNumber = contact.primaryNumber,
                                     contactId = if (contact.isLocalOnly) null else contact.id,
                                     defaultCountryIso = defaultCountryIso,
+                                    contactName = contact.displayName,
                                     onChooseTargets = { targets -> videoCallTargets = targets },
                                 )
                             }
@@ -1811,7 +1814,7 @@ fun ContactDetailSheet(
             onDismiss = { videoCallTargets = null },
             onSelectTarget = { target ->
                 videoCallTargets = null
-                VideoCallIntegrationHelper.launchVideoCallTarget(context, target)
+                videoCallLauncher.launchTarget(target)
             },
         )
     }

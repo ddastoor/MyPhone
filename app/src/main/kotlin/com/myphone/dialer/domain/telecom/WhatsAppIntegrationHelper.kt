@@ -28,12 +28,26 @@ object WhatsAppIntegrationHelper {
         preferVideo: Boolean = false,
         rawNumber: String = "",
         defaultCountryIso: String = "US",
+        contactName: String? = null,
     ): Pair<Uri, String>? {
         val hasContacts = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_CONTACTS,
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasContacts) return null
+
+        if (preferVideo) {
+            for (pkg in WHATSAPP_PACKAGES) {
+                VideoCallIntegrationHelper.lookupWhatsAppVideoDataRow(
+                    context = context,
+                    contactId = contactId,
+                    packageName = pkg,
+                    rawNumber = rawNumber,
+                    defaultCountryIso = defaultCountryIso,
+                    contactName = contactName,
+                )?.let { return it }
+            }
+        }
 
         val mimeOrder = if (preferVideo) {
             listOf(MIME_WHATSAPP_VIDEO_CALL, MIME_WHATSAPP_VOIP_CALL)
@@ -120,6 +134,7 @@ object WhatsAppIntegrationHelper {
         preferVideo: Boolean = false,
         defaultCountryIso: String = "US",
         packageName: String? = WHATSAPP_PACKAGE,
+        contactName: String? = null,
     ): Intent? {
         val dataRow = lookupWhatsAppDataRow(
             context = context,
@@ -127,6 +142,7 @@ object WhatsAppIntegrationHelper {
             preferVideo = preferVideo,
             rawNumber = rawNumber,
             defaultCountryIso = defaultCountryIso,
+            contactName = contactName,
         )
         if (dataRow != null) {
             return Intent(Intent.ACTION_VIEW).apply {
@@ -157,6 +173,7 @@ object WhatsAppIntegrationHelper {
         preferVideo: Boolean = false,
         defaultCountryIso: String = "US",
         onFeedback: ((String) -> Unit)? = null,
+        contactName: String? = null,
     ): Boolean {
         val dataRow = lookupWhatsAppDataRow(
             context = context,
@@ -164,6 +181,7 @@ object WhatsAppIntegrationHelper {
             preferVideo = preferVideo,
             rawNumber = rawNumber,
             defaultCountryIso = defaultCountryIso,
+            contactName = contactName,
         )
         if (dataRow != null) {
             for (pkg in WHATSAPP_PACKAGES) {

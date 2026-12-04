@@ -119,6 +119,7 @@ import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.VideoCallChooserDialog
+import com.myphone.dialer.ui.components.rememberVideoCallUiLauncher
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.CallEndRed
@@ -201,6 +202,7 @@ fun InCallScreen(
     var showNoteDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
     var videoCallChooserTargets by remember { mutableStateOf<List<VideoCallTarget>?>(null) }
+    val videoCallLauncher = rememberVideoCallUiLauncher()
     val isCompactHeight = LocalConfiguration.current.screenHeightDp < 680
 
     val hostView = LocalView.current
@@ -505,11 +507,11 @@ fun InCallScreen(
                                             if (onEscalateToMeet != null) {
                                                 onEscalateToMeet()
                                             } else if (primary.number.isNotBlank()) {
-                                                VideoCallIntegrationHelper.launchOrChooseVideoCall(
-                                                    context = context,
+                                                videoCallLauncher.launchOrChoose(
                                                     rawNumber = primary.number,
                                                     contactId = contactId,
                                                     defaultCountryIso = defaultCountryIso,
+                                                    contactName = primary.displayName,
                                                     onChooseTargets = { targets ->
                                                         videoCallChooserTargets = targets
                                                     },
@@ -1347,7 +1349,7 @@ fun InCallScreen(
             onDismiss = { videoCallChooserTargets = null },
             onSelectTarget = { target ->
                 videoCallChooserTargets = null
-                VideoCallIntegrationHelper.launchVideoCallTarget(context, target)
+                videoCallLauncher.launchTarget(target)
             },
         )
     }

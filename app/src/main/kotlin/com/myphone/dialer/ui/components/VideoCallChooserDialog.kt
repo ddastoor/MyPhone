@@ -1,5 +1,8 @@
 package com.myphone.dialer.ui.components
 
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,15 +25,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.VideoCallResolution
 import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.ui.theme.GoogleSurfaceContainerLowLight
 import com.myphone.dialer.ui.theme.InCallOnBackground
@@ -128,10 +136,10 @@ fun VideoCallChooserDialog(
                                     color = primaryTextColor,
                                 )
                                 Text(
-                                    text = if (target.usesClipboardFallback) {
-                                        "Copy number and open ${target.displayName}"
-                                    } else {
-                                        "Start video call via ${target.displayName}"
+                                    text = when {
+                                        target.usesClipboardFallback -> "Copy number and open ${target.displayName}"
+                                        target.requiresInAppCallTap -> "Open ${target.displayName} chat to start video call"
+                                        else -> "Start video call via ${target.displayName}"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = secondaryTextColor,
@@ -152,4 +160,76 @@ fun VideoCallChooserDialog(
             }
         },
     )
+}
+
+class VideoCallUiLauncher(
+    private val context: Context,
+    private val onNeedPermissions: (Array<String>, VideoCallTarget) -> Unit,
+) {
+    fun launchTarget(target: VideoCallTarget) {
+        VideoCallIntegrationHelper.launchVideoCallTarget(
+            context = context,
+            target = target,
+            onNeedPermissions = { perms -> onNeedPermissions(perms, target) },
+        )
+    }
+
+    fun launchOrChoose(
+        rawNumber: String,
+        contactId: Long? = null,
+        defaultCountryIso: String = "US",
+        contactName: String? = null,
+        onChooseTargets: (List<VideoCallTarget>) -> Unit,
+    ): Boolean {
+        return when (
+            val resolution = VideoCallIntegrationHelper.resolveVideoCall(
+                context = context,
+                rawNumber = rawNumber,
+                contactId = contactId,
+                defaultCountryIso = defaultCountryIso,
+                contactName = contactName,
+            )
+        ) {
+            is VideoCallResolution.SingleTarget -> {
+                launchTarget(resolution.target)
+                true
+            }
+            else -> VideoCallIntegrationHelper.launchOrChooseVideoCall(
+                context = context,
+                rawNumber = rawNumber,
+                contactId = contactId,
+                defaultCountryIso = defaultCountryIso,
+                contactName = contactName,
+                onChooseTargets = onChooseTargets,
+            )
+        }
+    }
+}
+
+@Composable
+fun rememberVideoCallUiLauncher(): VideoCallUiLauncher {
+    val context = LocalContext.current
+    var pendingTarget by remember { mutableStateOf<VideoCallTarget?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        val target = pendingTarget
+        pendingTarget = null
+        if (target != null) {
+            VideoCallIntegrationHelper.launchVideoCallTarget(context, target)
+        }
+    }
+    return remember(context, permissionLauncher) {
+        VideoCallUiLauncher(context) { perms, target ->
+            pendingTarget = target
+            val launched = runCatching {
+                permissionLauncher.launch(perms)
+                true
+            }.getOrDefault(false)
+            if (!launched) {
+                pendingTarget = null
+                VideoCallIntegrationHelper.launchVideoCallTarget(context, target)
+            }
+        }
+    }
 }

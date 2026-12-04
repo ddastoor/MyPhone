@@ -105,6 +105,7 @@ import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.VideoCallChooserDialog
+import com.myphone.dialer.ui.components.rememberVideoCallUiLauncher
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
@@ -157,23 +158,26 @@ fun RecentsScreen(
     var reminderEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     var preCallContextTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var videoCallChooserRequest by remember { mutableStateOf<Pair<String, List<VideoCallTarget>>?>(null) }
+    val videoCallLauncher = rememberVideoCallUiLauncher()
     val clipboard = LocalClipboardManager.current
 
     val handleVideoCall: (CallLogEntry) -> Unit = { entry ->
         if (onMeetVideoCall != null) {
             onMeetVideoCall(entry.number)
         } else {
-            val matchedContactId = contacts.firstOrNull { contact ->
-                !contact.isLocalOnly &&
-                    contact.phones.any { phone ->
-                        PhoneNumberNormalizer.numbersMatch(phone.number, entry.number, defaultCountryIso)
-                    }
-            }?.id
-            VideoCallIntegrationHelper.launchOrChooseVideoCall(
-                context = context,
+            val matchedContact = contacts.firstOrNull { contact ->
+                contact.phones.any { phone ->
+                    PhoneNumberNormalizer.numbersMatch(phone.number, entry.number, defaultCountryIso)
+                }
+            }
+            val matchedContactId = matchedContact?.takeIf { !it.isLocalOnly }?.id
+            val matchedContactName = matchedContact?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: entry.cachedName?.trim()?.takeIf { it.isNotEmpty() }
+            videoCallLauncher.launchOrChoose(
                 rawNumber = entry.number,
                 contactId = matchedContactId,
                 defaultCountryIso = defaultCountryIso,
+                contactName = matchedContactName,
                 onChooseTargets = { targets ->
                     videoCallChooserRequest = entry.number to targets
                 },
@@ -663,7 +667,7 @@ fun RecentsScreen(
             onDismiss = { videoCallChooserRequest = null },
             onSelectTarget = { target ->
                 videoCallChooserRequest = null
-                VideoCallIntegrationHelper.launchVideoCallTarget(context, target)
+                videoCallLauncher.launchTarget(target)
             },
         )
     }

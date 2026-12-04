@@ -32,6 +32,11 @@ data class VideoCallTarget(
     val usesClipboardFallback: Boolean = false,
     val normalizedNumberForClipboard: String = "",
     val e164Number: String = "",
+    val rawNumber: String = "",
+    val contactId: Long? = null,
+    val contactName: String? = null,
+    val defaultCountryIso: String = "US",
+    val requiresInAppCallTap: Boolean = false,
 )
 
 sealed interface VideoCallResolution {
@@ -60,10 +65,33 @@ object VideoCallIntegrationHelper {
     val WHATSAPP_PACKAGES = listOf(WHATSAPP_PACKAGE, WHATSAPP_BUSINESS_PACKAGE)
     const val MIME_WHATSAPP_VIDEO_CALL = "vnd.android.cursor.item/vnd.com.whatsapp.video.call"
     const val MIME_WHATSAPP_BUSINESS_VIDEO_CALL = "vnd.android.cursor.item/vnd.com.whatsapp.w4b.video.call"
+    const val MIME_WHATSAPP_VOIP_CALL = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
+    const val MIME_WHATSAPP_BUSINESS_VOIP_CALL = "vnd.android.cursor.item/vnd.com.whatsapp.w4b.voip.call"
+    const val MIME_WHATSAPP_PROFILE = "vnd.android.cursor.item/vnd.com.whatsapp.profile"
+    const val MIME_WHATSAPP_BUSINESS_PROFILE = "vnd.android.cursor.item/vnd.com.whatsapp.w4b.profile"
 
     const val REQUEST_CODE_VIDEO_CALL = 4912
     const val VIDEO_UNAVAILABLE_MESSAGE = "Install Google Meet or WhatsApp to make video calls"
     private const val EMPTY_NUMBER_MESSAGE = "Enter a valid phone number"
+
+    private val PHONE_SUBSTRING_REGEX = Regex("""\+?\d[\d\s().\-\u00A0]{5,}\d""")
+
+    private data class PhoneLookupInfo(
+        val contactIds: List<Long>,
+        val displayNames: List<String>,
+    )
+
+    private data class WhatsAppCandidateRow(
+        val dataId: Long,
+        val contactId: Long,
+        val rawContactId: Long,
+        val mimeType: String,
+        val data1: String,
+        val data3: String,
+        val data4: String,
+        val sync1: String,
+        val displayName: String,
+    )
 
     fun normalizeNumberForVideo(
         rawNumber: String,
@@ -81,12 +109,15 @@ object VideoCallIntegrationHelper {
     ): Pair<Uri, String>? {
         if (!hasReadContactsPermission(context)) return null
 
+        val lookupInfo = if (rawNumber.isNotBlank()) {
+            collectPhoneLookupInfo(context, rawNumber, defaultCountryIso)
+        } else {
+            PhoneLookupInfo(emptyList(), emptyList())
+        }
         val candidateIds = buildList {
             if (contactId != null && contactId > 0L) add(contactId)
-            if (rawNumber.isNotBlank()) {
-                collectPhoneLookupContactIds(context, rawNumber, defaultCountryIso).forEach { id ->
-                    if (id !in this) add(id)
-                }
+            lookupInfo.contactIds.forEach { id ->
+                if (id !in this) add(id)
             }
         }
 
@@ -133,6 +164,7 @@ object VideoCallIntegrationHelper {
         packageName: String = WHATSAPP_PACKAGE,
         rawNumber: String = "",
         defaultCountryIso: String = "US",
+        contactName: String? = null,
     ): Pair<Uri, String>? {
         if (!hasReadContactsPermission(context)) return null
 
@@ -141,29 +173,62 @@ object VideoCallIntegrationHelper {
         } else {
             MIME_WHATSAPP_VIDEO_CALL
         }
+        val normalized = if (rawNumber.isNotBlank()) normalizeNumberForVideo(rawNumber, defaultCountryIso) else ""
+        val digitsOnly = normalized.filter { it.isDigit() }
+        val tailDigits = digitsOnly.takeLast(10)
 
-        // Step A: Direct CONTACT_ID query, then Step B: PhoneLookup matching contact IDs
+        val lookupInfo = if (rawNumber.isNotBlank()) {
+            collectPhoneLookupInfo(context, rawNumber, defaultCountryIso)
+        } else {
+            PhoneLookupInfo(emptyList(), emptyList())
+        }
+
+        // Stage 1: Query via aggregate CONTACT_ID (preferring multi-number row match when rawNumber is known)
         val candidateIds = buildList {
             if (contactId != null && contactId > 0L) add(contactId)
-            if (rawNumber.isNotBlank()) {
-                collectPhoneLookupContactIds(context, rawNumber, defaultCountryIso).forEach { id ->
-                    if (id !in this) add(id)
-                }
+            lookupInfo.contactIds.forEach { id ->
+                if (id !in this) add(id)
             }
         }
         for (cid in candidateIds) {
-            queryExactMimeDataRowByContactId(context, cid, expectedMime)?.let { return it }
+            queryExactMimeDataRowByContactId(
+                context = context,
+                contactId = cid,
+                expectedMime = expectedMime,
+                normalizedNumber = normalized,
+                digitsOnly = digitsOnly,
+                tailDigits = tailDigits,
+                defaultCountryIso = defaultCountryIso,
+            )?.let { return it }
         }
 
-        // Step C: Search unmerged ContactsContract.Data rows matching JID (DATA1 = "<digits>@s.whatsapp.net") or DATA3
-        if (rawNumber.isNotBlank()) {
-            val normalized = normalizeNumberForVideo(rawNumber, defaultCountryIso)
-            val digitsOnly = normalized.filter { it.isDigit() }
-            val tailDigits = digitsOnly.takeLast(10)
-            if (tailDigits.length >= 7) {
-                queryWhatsAppDataRowByNumber(
+        if (rawNumber.isBlank() && contactName.isNullOrBlank()) return null
+
+        // Stage 2: Scan all MIMETYPE = expectedMime rows in Kotlin (formatting- & @lid-safe, no SQLite digit LIKE)
+        val videoRows = queryAllWhatsAppMimeRows(context, expectedMime)
+        if (videoRows.isEmpty()) return null
+
+        if (tailDigits.length >= 7) {
+            videoRows.firstOrNull { row ->
+                matchesTargetPhone(row.data1, normalized, digitsOnly, tailDigits, defaultCountryIso) ||
+                    matchesTargetPhone(row.data3, normalized, digitsOnly, tailDigits, defaultCountryIso) ||
+                    matchesTargetPhone(row.data4, normalized, digitsOnly, tailDigits, defaultCountryIso) ||
+                    matchesTargetPhone(row.sync1, normalized, digitsOnly, tailDigits, defaultCountryIso)
+            }?.let { matched ->
+                return ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, matched.dataId) to expectedMime
+            }
+
+            // Stage 3: Sibling RAW_CONTACT_ID / CONTACT_ID phone & profile bridge for pure @lid rows without digits
+            val hasUnmatchedLidOrDigitlessRow = videoRows.any { row ->
+                row.data1.trim().endsWith("@lid", ignoreCase = true) ||
+                    row.data3.none { it.isDigit() }
+            }
+            if (hasUnmatchedLidOrDigitlessRow) {
+                matchViaSiblingRawContactRows(
                     context = context,
+                    videoRows = videoRows,
                     expectedMime = expectedMime,
+                    packageName = packageName,
                     normalizedNumber = normalized,
                     digitsOnly = digitsOnly,
                     tailDigits = tailDigits,
@@ -171,6 +236,22 @@ object VideoCallIntegrationHelper {
                 )?.let { return it }
             }
         }
+
+        // Stage 4: Exact DISPLAY_NAME_PRIMARY bridge for unmerged @lid WhatsApp contacts
+        val candidateNames = (listOfNotNull(contactName) + lookupInfo.displayNames)
+            .map { it.trim().lowercase() }
+            .filter { name -> name.isNotEmpty() && name.any { ch -> ch.isLetter() } }
+            .toSet()
+        if (candidateNames.isNotEmpty()) {
+            val nameMatches = videoRows.filter { row ->
+                row.displayName.trim().lowercase() in candidateNames
+            }
+            if (nameMatches.distinctBy { it.rawContactId.takeIf { id -> id > 0L } ?: it.dataId }.size == 1) {
+                val chosen = nameMatches.first()
+                return ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, chosen.dataId) to expectedMime
+            }
+        }
+
         return null
     }
 
@@ -178,67 +259,165 @@ object VideoCallIntegrationHelper {
         context: Context,
         rawNumber: String,
         defaultCountryIso: String,
-    ): List<Long> {
+    ): List<Long> = collectPhoneLookupInfo(context, rawNumber, defaultCountryIso).contactIds
+
+    private fun collectPhoneLookupInfo(
+        context: Context,
+        rawNumber: String,
+        defaultCountryIso: String,
+    ): PhoneLookupInfo {
         val queries = listOf(
             rawNumber.trim(),
             normalizeNumberForVideo(rawNumber, defaultCountryIso),
         ).filter { it.isNotEmpty() }.distinct()
         val ids = LinkedHashSet<Long>()
+        val names = LinkedHashSet<String>()
+
+        val richProjection = arrayOf(
+            ContactsContract.PhoneLookup.CONTACT_ID,
+            ContactsContract.PhoneLookup._ID,
+            ContactsContract.PhoneLookup.LOOKUP_KEY,
+            ContactsContract.PhoneLookup.DISPLAY_NAME,
+        )
+        val fallbackProjection = arrayOf(ContactsContract.PhoneLookup._ID)
+
         for (q in queries) {
-            runCatching {
-                val lookupUri = Uri.withAppendedPath(
-                    ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-                    Uri.encode(q),
-                )
-                context.contentResolver.query(
-                    lookupUri,
-                    arrayOf(ContactsContract.PhoneLookup._ID),
-                    null,
-                    null,
-                    null,
-                )?.use { cursor ->
-                    while (cursor.moveToNext()) {
-                        val id = cursor.getLong(0)
-                        if (id > 0L) ids.add(id)
+            val lookupUri = Uri.withAppendedPath(
+                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                Uri.encode(q),
+            )
+            val cursor = runCatching {
+                context.contentResolver.query(lookupUri, richProjection, null, null, null)
+            }.getOrNull() ?: runCatching {
+                context.contentResolver.query(lookupUri, fallbackProjection, null, null, null)
+            }.getOrNull()
+
+            cursor?.use { c ->
+                val cidIdx = c.getColumnIndex(ContactsContract.PhoneLookup.CONTACT_ID)
+                val idIdx = c.getColumnIndex(ContactsContract.PhoneLookup._ID)
+                val keyIdx = c.getColumnIndex(ContactsContract.PhoneLookup.LOOKUP_KEY)
+                val nameIdx = c.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
+                while (c.moveToNext()) {
+                    val contactIdVal = if (cidIdx >= 0) c.getLong(cidIdx) else 0L
+                    val rowIdVal = if (idIdx >= 0) c.getLong(idIdx) else 0L
+                    // Prefer CONTACT_ID (aggregate Contacts._ID) over PhoneLookup._ID
+                    if (contactIdVal > 0L) ids.add(contactIdVal)
+                    if (keyIdx >= 0) {
+                        val lookupKey = c.getString(keyIdx)?.trim().orEmpty()
+                        val baseId = contactIdVal.takeIf { it > 0L } ?: rowIdVal
+                        if (lookupKey.isNotEmpty() && baseId > 0L) {
+                            runCatching {
+                                val lookupContactUri = ContactsContract.Contacts.getLookupUri(baseId, lookupKey)
+                                ContactsContract.Contacts.lookupContact(context.contentResolver, lookupContactUri)
+                                    ?.let { resolved -> ContentUris.parseId(resolved) }
+                            }.getOrNull()?.takeIf { it > 0L }?.let { ids.add(it) }
+                        }
+                    }
+                    if (rowIdVal > 0L) ids.add(rowIdVal)
+                    if (nameIdx >= 0) {
+                        c.getString(nameIdx)?.trim()?.takeIf { it.isNotEmpty() }?.let { names.add(it) }
                     }
                 }
             }
         }
-        return ids.toList()
+
+        // Also check CommonDataKinds.Phone rows in case PhoneLookup missed formatting variants
+        runCatching {
+            val phoneProjection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+            )
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                phoneProjection,
+                null,
+                null,
+                null,
+            )?.use { c ->
+                val cidIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val numIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val normIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER)
+                val nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
+                while (c.moveToNext()) {
+                    val number = if (numIdx >= 0) c.getString(numIdx).orEmpty() else ""
+                    val normNum = if (normIdx >= 0) c.getString(normIdx).orEmpty() else ""
+                    val matches = (normNum.isNotBlank() && PhoneNumberNormalizer.numbersMatch(normNum, rawNumber, defaultCountryIso)) ||
+                        (number.isNotBlank() && PhoneNumberNormalizer.numbersMatch(number, rawNumber, defaultCountryIso))
+                    if (matches) {
+                        if (cidIdx >= 0) {
+                            val cid = c.getLong(cidIdx)
+                            if (cid > 0L) ids.add(cid)
+                        }
+                        if (nameIdx >= 0) {
+                            c.getString(nameIdx)?.trim()?.takeIf { it.isNotEmpty() }?.let { names.add(it) }
+                        }
+                    }
+                }
+            }
+        }
+
+        return PhoneLookupInfo(ids.toList(), names.toList())
     }
 
     private fun queryExactMimeDataRowByContactId(
         context: Context,
         contactId: Long,
         expectedMime: String,
+        normalizedNumber: String = "",
+        digitsOnly: String = "",
+        tailDigits: String = "",
+        defaultCountryIso: String = "US",
     ): Pair<Uri, String>? {
-        return runCatching {
-            val projection = arrayOf(
-                ContactsContract.Data._ID,
-                ContactsContract.Data.MIMETYPE,
-            )
-            val selection = "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?"
-            val args = arrayOf(contactId.toString(), expectedMime)
-            context.contentResolver.query(
-                ContactsContract.Data.CONTENT_URI,
-                projection,
-                selection,
-                args,
-                null,
-            )?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    val dataId = cursor.getLong(0)
-                    val mime = cursor.getString(1).orEmpty()
-                    if (dataId > 0L && mime == expectedMime) {
-                        return@runCatching ContentUris.withAppendedId(
-                            ContactsContract.Data.CONTENT_URI,
-                            dataId,
-                        ) to mime
-                    }
+        val richProjection = arrayOf(
+            ContactsContract.Data._ID,
+            ContactsContract.Data.MIMETYPE,
+            ContactsContract.Data.DATA1,
+            ContactsContract.Data.DATA3,
+        )
+        val fallbackProjection = arrayOf(
+            ContactsContract.Data._ID,
+            ContactsContract.Data.MIMETYPE,
+        )
+        val selection = "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?"
+        val args = arrayOf(contactId.toString(), expectedMime)
+
+        val cursor = runCatching {
+            context.contentResolver.query(ContactsContract.Data.CONTENT_URI, richProjection, selection, args, null)
+        }.getOrNull() ?: runCatching {
+            context.contentResolver.query(ContactsContract.Data.CONTENT_URI, fallbackProjection, selection, args, null)
+        }.getOrNull() ?: return null
+
+        val rows = mutableListOf<Triple<Long, String, String>>()
+        cursor.use { c ->
+            val idIdx = c.getColumnIndex(ContactsContract.Data._ID)
+            val mimeIdx = c.getColumnIndex(ContactsContract.Data.MIMETYPE)
+            val d1Idx = c.getColumnIndex(ContactsContract.Data.DATA1)
+            val d3Idx = c.getColumnIndex(ContactsContract.Data.DATA3)
+            while (c.moveToNext()) {
+                if (idIdx < 0 || mimeIdx < 0) continue
+                val dataId = c.getLong(idIdx)
+                val mime = c.getString(mimeIdx).orEmpty()
+                if (dataId > 0L && mime == expectedMime) {
+                    val d1 = if (d1Idx >= 0) c.getString(d1Idx).orEmpty() else ""
+                    val d3 = if (d3Idx >= 0) c.getString(d3Idx).orEmpty() else ""
+                    rows.add(Triple(dataId, d1, d3))
                 }
-                null
             }
-        }.getOrNull()
+        }
+        if (rows.isEmpty()) return null
+
+        val preferred = if (tailDigits.length >= 7) {
+            rows.firstOrNull { (_, d1, d3) ->
+                matchesTargetPhone(d1, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso) ||
+                    matchesTargetPhone(d3, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso)
+            }
+        } else {
+            null
+        }
+        val chosen = preferred ?: rows.first()
+        return ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, chosen.first) to expectedMime
     }
 
     internal fun queryWhatsAppDataRowByNumber(
@@ -249,56 +428,196 @@ object VideoCallIntegrationHelper {
         tailDigits: String,
         defaultCountryIso: String,
     ): Pair<Uri, String>? {
-        return runCatching {
-            val projection = arrayOf(
-                ContactsContract.Data._ID,
-                ContactsContract.Data.MIMETYPE,
-                ContactsContract.Data.DATA1,
-                ContactsContract.Data.DATA3,
-            )
-            val selection = "${ContactsContract.Data.MIMETYPE} = ? AND " +
-                "(${ContactsContract.Data.DATA1} LIKE ? OR ${ContactsContract.Data.DATA1} LIKE ? OR ${ContactsContract.Data.DATA3} LIKE ?)"
-            val args = arrayOf(expectedMime, "$digitsOnly@%", "%$tailDigits%", "%$tailDigits%")
+        val rows = queryAllWhatsAppMimeRows(context, expectedMime)
+        val matched = rows.firstOrNull { row ->
+            matchesTargetPhone(row.data1, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso) ||
+                matchesTargetPhone(row.data3, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso) ||
+                matchesTargetPhone(row.data4, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso) ||
+                matchesTargetPhone(row.sync1, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso)
+        } ?: return null
+        return ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, matched.dataId) to expectedMime
+    }
+
+    private fun queryAllWhatsAppMimeRows(
+        context: Context,
+        expectedMime: String,
+    ): List<WhatsAppCandidateRow> {
+        val selection = "${ContactsContract.Data.MIMETYPE} = ?"
+        val args = arrayOf(expectedMime)
+        val richProjection = arrayOf(
+            ContactsContract.Data._ID,
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.Data.RAW_CONTACT_ID,
+            ContactsContract.Data.MIMETYPE,
+            ContactsContract.Data.DATA1,
+            ContactsContract.Data.DATA3,
+            ContactsContract.Data.DATA4,
+            ContactsContract.RawContacts.SYNC1,
+            ContactsContract.Data.DISPLAY_NAME_PRIMARY,
+        )
+        val midProjection = arrayOf(
+            ContactsContract.Data._ID,
+            ContactsContract.Data.RAW_CONTACT_ID,
+            ContactsContract.Data.MIMETYPE,
+            ContactsContract.Data.DATA1,
+            ContactsContract.Data.DATA3,
+            ContactsContract.Data.DATA4,
+        )
+        val minProjection = arrayOf(
+            ContactsContract.Data._ID,
+            ContactsContract.Data.MIMETYPE,
+            ContactsContract.Data.DATA1,
+            ContactsContract.Data.DATA3,
+        )
+        val cursor = runCatching {
+            context.contentResolver.query(ContactsContract.Data.CONTENT_URI, richProjection, selection, args, null)
+        }.getOrNull() ?: runCatching {
+            context.contentResolver.query(ContactsContract.Data.CONTENT_URI, midProjection, selection, args, null)
+        }.getOrNull() ?: runCatching {
+            context.contentResolver.query(ContactsContract.Data.CONTENT_URI, minProjection, selection, args, null)
+        }.getOrNull() ?: return emptyList()
+
+        val result = mutableListOf<WhatsAppCandidateRow>()
+        cursor.use { c ->
+            val idIdx = c.getColumnIndex(ContactsContract.Data._ID)
+            val cidIdx = c.getColumnIndex(ContactsContract.Data.CONTACT_ID)
+            val rawCidIdx = c.getColumnIndex(ContactsContract.Data.RAW_CONTACT_ID)
+            val mimeIdx = c.getColumnIndex(ContactsContract.Data.MIMETYPE)
+            val d1Idx = c.getColumnIndex(ContactsContract.Data.DATA1)
+            val d3Idx = c.getColumnIndex(ContactsContract.Data.DATA3)
+            val d4Idx = c.getColumnIndex(ContactsContract.Data.DATA4)
+            val sync1Idx = c.getColumnIndex(ContactsContract.RawContacts.SYNC1)
+            val nameIdx = c.getColumnIndex(ContactsContract.Data.DISPLAY_NAME_PRIMARY)
+            while (c.moveToNext()) {
+                if (idIdx < 0 || mimeIdx < 0) continue
+                val dataId = c.getLong(idIdx)
+                val mime = c.getString(mimeIdx).orEmpty()
+                if (dataId <= 0L || mime != expectedMime) continue
+                result.add(
+                    WhatsAppCandidateRow(
+                        dataId = dataId,
+                        contactId = if (cidIdx >= 0) c.getLong(cidIdx) else 0L,
+                        rawContactId = if (rawCidIdx >= 0) c.getLong(rawCidIdx) else 0L,
+                        mimeType = mime,
+                        data1 = if (d1Idx >= 0) c.getString(d1Idx).orEmpty() else "",
+                        data3 = if (d3Idx >= 0) c.getString(d3Idx).orEmpty() else "",
+                        data4 = if (d4Idx >= 0) c.getString(d4Idx).orEmpty() else "",
+                        sync1 = if (sync1Idx >= 0) c.getString(sync1Idx).orEmpty() else "",
+                        displayName = if (nameIdx >= 0) c.getString(nameIdx).orEmpty() else "",
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    private fun matchViaSiblingRawContactRows(
+        context: Context,
+        videoRows: List<WhatsAppCandidateRow>,
+        expectedMime: String,
+        packageName: String,
+        normalizedNumber: String,
+        digitsOnly: String,
+        tailDigits: String,
+        defaultCountryIso: String,
+    ): Pair<Uri, String>? {
+        val rawIds = videoRows.map { it.rawContactId }.filter { it > 0L }.toSet()
+        val contactIds = videoRows.map { it.contactId }.filter { it > 0L }.toSet()
+        if (rawIds.isEmpty() && contactIds.isEmpty()) return null
+
+        val profileMime = if (packageName == WHATSAPP_BUSINESS_PACKAGE) {
+            MIME_WHATSAPP_BUSINESS_PROFILE
+        } else {
+            MIME_WHATSAPP_PROFILE
+        }
+        val voipMime = if (packageName == WHATSAPP_BUSINESS_PACKAGE) {
+            MIME_WHATSAPP_BUSINESS_VOIP_CALL
+        } else {
+            MIME_WHATSAPP_VOIP_CALL
+        }
+        val siblingMimes = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
+            profileMime,
+            voipMime,
+        )
+        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?)"
+        val projection = arrayOf(
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.Data.RAW_CONTACT_ID,
+            ContactsContract.Data.MIMETYPE,
+            ContactsContract.Data.DATA1,
+            ContactsContract.Data.DATA3,
+            ContactsContract.Data.DATA4,
+        )
+        val cursor = runCatching {
             context.contentResolver.query(
                 ContactsContract.Data.CONTENT_URI,
                 projection,
                 selection,
-                args,
+                siblingMimes,
                 null,
-            )?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(ContactsContract.Data._ID)
-                val mimeIdx = cursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
-                val d1Idx = cursor.getColumnIndex(ContactsContract.Data.DATA1)
-                val d3Idx = cursor.getColumnIndex(ContactsContract.Data.DATA3)
-                while (cursor.moveToNext()) {
-                    if (idIdx < 0 || mimeIdx < 0) continue
-                    val dataId = cursor.getLong(idIdx)
-                    val mime = cursor.getString(mimeIdx).orEmpty()
-                    val data1 = if (d1Idx >= 0) cursor.getString(d1Idx).orEmpty() else ""
-                    val data3 = if (d3Idx >= 0) cursor.getString(d3Idx).orEmpty() else ""
-                    if (dataId <= 0L || mime != expectedMime) continue
-                    if (data1.isBlank() && data3.isBlank()) continue
-                    val matches = data1.startsWith("$digitsOnly@") ||
-                        (data1.isNotBlank() && PhoneNumberNormalizer.numbersMatch(
-                            data1.substringBefore("@"),
-                            normalizedNumber,
-                            defaultCountryIso,
-                        )) ||
-                        (data3.isNotBlank() && PhoneNumberNormalizer.numbersMatch(
-                            data3,
-                            normalizedNumber,
-                            defaultCountryIso,
-                        ))
-                    if (matches) {
-                        return@runCatching ContentUris.withAppendedId(
-                            ContactsContract.Data.CONTENT_URI,
-                            dataId,
-                        ) to mime
+            )
+        }.getOrNull() ?: return null
+
+        cursor.use { c ->
+            val cidIdx = c.getColumnIndex(ContactsContract.Data.CONTACT_ID)
+            val rawCidIdx = c.getColumnIndex(ContactsContract.Data.RAW_CONTACT_ID)
+            val mimeIdx = c.getColumnIndex(ContactsContract.Data.MIMETYPE)
+            val d1Idx = c.getColumnIndex(ContactsContract.Data.DATA1)
+            val d3Idx = c.getColumnIndex(ContactsContract.Data.DATA3)
+            val d4Idx = c.getColumnIndex(ContactsContract.Data.DATA4)
+            while (c.moveToNext()) {
+                val mime = if (mimeIdx >= 0) c.getString(mimeIdx).orEmpty() else ""
+                if (mime !in siblingMimes) continue
+                val siblingRawId = if (rawCidIdx >= 0) c.getLong(rawCidIdx) else 0L
+                val siblingCid = if (cidIdx >= 0) c.getLong(cidIdx) else 0L
+                if (siblingRawId !in rawIds && siblingCid !in contactIds) continue
+
+                val d1 = if (d1Idx >= 0) c.getString(d1Idx).orEmpty() else ""
+                val d3 = if (d3Idx >= 0) c.getString(d3Idx).orEmpty() else ""
+                val d4 = if (d4Idx >= 0) c.getString(d4Idx).orEmpty() else ""
+                val matches = matchesTargetPhone(d1, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso) ||
+                    matchesTargetPhone(d3, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso) ||
+                    matchesTargetPhone(d4, normalizedNumber, digitsOnly, tailDigits, defaultCountryIso)
+                if (matches) {
+                    val matchedVideo = videoRows.firstOrNull {
+                        (siblingRawId > 0L && it.rawContactId == siblingRawId) ||
+                            (siblingCid > 0L && it.contactId == siblingCid)
+                    }
+                    if (matchedVideo != null) {
+                        return ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, matchedVideo.dataId) to expectedMime
                     }
                 }
-                null
             }
-        }.getOrNull()
+        }
+        return null
+    }
+
+    internal fun matchesTargetPhone(
+        candidateText: String?,
+        normalizedNumber: String,
+        digitsOnly: String,
+        tailDigits: String,
+        defaultCountryIso: String,
+    ): Boolean {
+        if (candidateText.isNullOrBlank()) return false
+        val trimmed = candidateText.trim()
+        // Never treat opaque WhatsApp @lid identifiers as phone digits
+        if (trimmed.endsWith("@lid", ignoreCase = true)) return false
+
+        val core = trimmed.substringBefore("@").trim()
+        val candDigits = core.filter { it.isDigit() }
+        if (candDigits.length < 7) return false
+        if (digitsOnly.isNotEmpty() && candDigits == digitsOnly) return true
+        if (tailDigits.length >= 10 && candDigits.length >= 10 && candDigits.takeLast(10) == tailDigits) {
+            return true
+        }
+        for (match in PHONE_SUBSTRING_REGEX.findAll(core)) {
+            if (PhoneNumberNormalizer.numbersMatch(match.value, normalizedNumber, defaultCountryIso)) {
+                return true
+            }
+        }
+        return PhoneNumberNormalizer.numbersMatch(core, normalizedNumber, defaultCountryIso)
     }
 
     fun buildMeetVideoIntent(
@@ -331,6 +650,7 @@ object VideoCallIntegrationHelper {
         contactId: Long? = null,
         defaultCountryIso: String = "US",
         packageName: String = WHATSAPP_PACKAGE,
+        contactName: String? = null,
     ): Intent? {
         val dataRow = lookupWhatsAppVideoDataRow(
             context = context,
@@ -338,6 +658,7 @@ object VideoCallIntegrationHelper {
             packageName = packageName,
             rawNumber = rawNumber,
             defaultCountryIso = defaultCountryIso,
+            contactName = contactName,
         )
         if (dataRow != null) {
             return Intent(Intent.ACTION_VIEW).apply {
@@ -378,6 +699,7 @@ object VideoCallIntegrationHelper {
         rawNumber: String,
         contactId: Long? = null,
         defaultCountryIso: String = "US",
+        contactName: String? = null,
     ): List<VideoCallTarget> {
         val normalized = normalizeNumberForVideo(rawNumber, defaultCountryIso)
         if (normalized.isEmpty()) return emptyList()
@@ -404,6 +726,7 @@ object VideoCallIntegrationHelper {
                 defaultCountryIso = defaultCountryIso,
                 packageName = pkg,
                 provider = provider,
+                contactName = contactName,
             )?.let { targets.add(it) }
         }
         return targets
@@ -414,6 +737,7 @@ object VideoCallIntegrationHelper {
         rawNumber: String,
         contactId: Long? = null,
         defaultCountryIso: String = "US",
+        contactName: String? = null,
     ): VideoCallResolution {
         if (normalizeNumberForVideo(rawNumber, defaultCountryIso).isEmpty()) {
             return VideoCallResolution.EmptyNumber
@@ -423,6 +747,7 @@ object VideoCallIntegrationHelper {
             rawNumber = rawNumber,
             contactId = contactId,
             defaultCountryIso = defaultCountryIso,
+            contactName = contactName,
         )
         return when (targets.size) {
             0 -> VideoCallResolution.NoAppsInstalled
@@ -431,11 +756,27 @@ object VideoCallIntegrationHelper {
         }
     }
 
+    fun missingDirectVideoPermissions(context: Context): Array<String> {
+        return listOf(
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.CALL_PHONE,
+        ).filter { perm ->
+            ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
+        }.toTypedArray()
+    }
+
     internal fun unwrapHostActivity(context: Context): Activity? {
         var current: Context? = context
         while (current != null) {
             if (current is Activity) return current
-            current = if (current is ContextThemeWrapper) current.baseContext else null
+            val clsName = current.javaClass.name
+            current = when {
+                current is ContextThemeWrapper -> current.baseContext
+                current is android.content.ContextWrapper &&
+                    (clsName.contains("ContextThemeWrapper") || clsName.contains("TintContextWrapper")) ->
+                    current.baseContext
+                else -> null
+            }
         }
         return null
     }
@@ -451,10 +792,8 @@ object VideoCallIntegrationHelper {
             val activityIntent = Intent(sourceIntent).apply {
                 flags = (flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()) or
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
-                addCategory(Intent.CATEGORY_DEFAULT)
-                putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${context.packageName}"))
             }
-            hostActivity.startActivityForResult(activityIntent, REQUEST_CODE_VIDEO_CALL)
+            hostActivity.startActivity(activityIntent)
         } else if (hostActivity != null) {
             val activityIntent = Intent(sourceIntent).apply {
                 flags = flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
@@ -469,15 +808,60 @@ object VideoCallIntegrationHelper {
         context: Context,
         target: VideoCallTarget,
         onFeedback: ((String) -> Unit)? = null,
+        onNeedPermissions: ((Array<String>) -> Unit)? = null,
     ): Boolean {
         if (target.usesClipboardFallback && target.normalizedNumberForClipboard.isNotBlank()) {
             copyNumberToClipboard(context, target.normalizedNumberForClipboard)
         }
-        val launched = runCatching {
-            startVideoIntent(context, target.launchIntent)
-            true
-        }.getOrDefault(false)
-        if (launched) return true
+
+        var effectiveIntent = target.launchIntent
+        val isWhatsApp = target.provider == VideoCallProvider.WHATSAPP_VIDEO ||
+            target.provider == VideoCallProvider.WHATSAPP_BUSINESS_VIDEO
+        if (isWhatsApp &&
+            effectiveIntent.data?.authority != ContactsContract.AUTHORITY &&
+            target.rawNumber.isNotBlank()
+        ) {
+            lookupWhatsAppVideoDataRow(
+                context = context,
+                contactId = target.contactId,
+                packageName = target.packageName,
+                rawNumber = target.rawNumber,
+                defaultCountryIso = target.defaultCountryIso,
+                contactName = target.contactName,
+            )?.let { (uri, mime) ->
+                val refreshed = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    setPackage(target.packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                if (isResolvable(context, refreshed)) {
+                    effectiveIntent = refreshed
+                }
+            }
+        }
+
+        val launchAttempt = runCatching {
+            startVideoIntent(context, effectiveIntent)
+        }
+        if (launchAttempt.isSuccess) {
+            if (isWhatsApp &&
+                effectiveIntent.data?.authority != ContactsContract.AUTHORITY &&
+                (effectiveIntent.data?.scheme == "whatsapp" || effectiveIntent.data?.host == "wa.me") &&
+                target.requiresInAppCallTap
+            ) {
+                emitFeedback(context, "Contact not synced in WhatsApp Contacts — tap the video icon in chat", onFeedback)
+            }
+            return true
+        }
+
+        val failure = launchAttempt.exceptionOrNull()
+        if (failure is SecurityException) {
+            val missing = missingDirectVideoPermissions(context)
+            if (missing.isNotEmpty() && onNeedPermissions != null) {
+                onNeedPermissions(missing)
+                return false
+            }
+        }
 
         if (target.provider == VideoCallProvider.GOOGLE_MEET || target.launchIntent.action == ACTION_MEET_CALL) {
             val launcherIntent = resolveLauncherIntent(context.packageManager, target.packageName)
@@ -494,12 +878,10 @@ object VideoCallIntegrationHelper {
                 }.getOrDefault(false)
                 if (fallbackLaunched) return true
             }
-        } else if (target.provider == VideoCallProvider.WHATSAPP_VIDEO ||
-            target.provider == VideoCallProvider.WHATSAPP_BUSINESS_VIDEO
-        ) {
+        } else if (isWhatsApp) {
             val norm = target.e164Number.ifBlank { target.normalizedNumberForClipboard }
             val digitsOnly = norm.filter { it.isDigit() }
-            if (digitsOnly.isNotEmpty() && target.launchIntent.data?.scheme != "whatsapp") {
+            if (digitsOnly.isNotEmpty() && effectiveIntent.data?.scheme != "whatsapp") {
                 val whatsappChatIntent = buildWhatsAppSchemeIntent(digitsOnly, target.packageName)
                 if (isResolvable(context, whatsappChatIntent) &&
                     runCatching {
@@ -510,7 +892,7 @@ object VideoCallIntegrationHelper {
                     return true
                 }
             }
-            if (digitsOnly.isNotEmpty() && target.launchIntent.data?.host != "wa.me") {
+            if (digitsOnly.isNotEmpty() && effectiveIntent.data?.host != "wa.me") {
                 val waMeFallback = buildWhatsAppWaMeIntent(digitsOnly, target.packageName)
                 if (isResolvable(context, waMeFallback) &&
                     runCatching {
@@ -545,10 +927,12 @@ object VideoCallIntegrationHelper {
         rawNumber: String,
         contactId: Long? = null,
         defaultCountryIso: String = "US",
+        contactName: String? = null,
         onChooseTargets: (List<VideoCallTarget>) -> Unit,
         onFeedback: ((String) -> Unit)? = null,
+        onNeedPermissions: ((Array<String>) -> Unit)? = null,
     ): Boolean {
-        return when (val resolution = resolveVideoCall(context, rawNumber, contactId, defaultCountryIso)) {
+        return when (val resolution = resolveVideoCall(context, rawNumber, contactId, defaultCountryIso, contactName)) {
             VideoCallResolution.EmptyNumber -> {
                 emitFeedback(context, EMPTY_NUMBER_MESSAGE, onFeedback)
                 false
@@ -558,7 +942,7 @@ object VideoCallIntegrationHelper {
                 false
             }
             is VideoCallResolution.SingleTarget -> {
-                launchVideoCallTarget(context, resolution.target, onFeedback)
+                launchVideoCallTarget(context, resolution.target, onFeedback, onNeedPermissions)
             }
             is VideoCallResolution.MultipleTargets -> {
                 onChooseTargets(resolution.targets)
@@ -664,6 +1048,7 @@ object VideoCallIntegrationHelper {
         defaultCountryIso: String,
         packageName: String,
         provider: VideoCallProvider,
+        contactName: String? = null,
     ): VideoCallTarget? {
         val pm = context.packageManager
         if (isPackageDisabled(pm, packageName)) return null
@@ -674,6 +1059,7 @@ object VideoCallIntegrationHelper {
             packageName = packageName,
             rawNumber = rawNumber,
             defaultCountryIso = defaultCountryIso,
+            contactName = contactName,
         )
         if (dataRow != null) {
             val dataIntent = Intent(Intent.ACTION_VIEW).apply {
@@ -688,6 +1074,11 @@ object VideoCallIntegrationHelper {
                     displayName = provider.label,
                     launchIntent = dataIntent,
                     e164Number = normalized,
+                    rawNumber = rawNumber,
+                    contactId = contactId,
+                    contactName = contactName,
+                    defaultCountryIso = defaultCountryIso,
+                    requiresInAppCallTap = false,
                 )
             }
         }
@@ -702,6 +1093,11 @@ object VideoCallIntegrationHelper {
                     displayName = provider.label,
                     launchIntent = whatsappSchemeIntent,
                     e164Number = normalized,
+                    rawNumber = rawNumber,
+                    contactId = contactId,
+                    contactName = contactName,
+                    defaultCountryIso = defaultCountryIso,
+                    requiresInAppCallTap = true,
                 )
             }
             val waMeIntent = buildWhatsAppWaMeIntent(digitsOnly, packageName)
@@ -712,6 +1108,11 @@ object VideoCallIntegrationHelper {
                     displayName = provider.label,
                     launchIntent = waMeIntent,
                     e164Number = normalized,
+                    rawNumber = rawNumber,
+                    contactId = contactId,
+                    contactName = contactName,
+                    defaultCountryIso = defaultCountryIso,
+                    requiresInAppCallTap = true,
                 )
             }
         }
@@ -725,6 +1126,11 @@ object VideoCallIntegrationHelper {
             usesClipboardFallback = true,
             normalizedNumberForClipboard = normalized,
             e164Number = normalized,
+            rawNumber = rawNumber,
+            contactId = contactId,
+            contactName = contactName,
+            defaultCountryIso = defaultCountryIso,
+            requiresInAppCallTap = true,
         )
     }
 

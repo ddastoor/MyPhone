@@ -61,11 +61,22 @@ class WhatsAppVideoLaunchBugFixTest {
         val mimeType: String,
         val data1: String = "",
         val data3: String = "",
+        val data4: String = "",
+        val rawContactId: Long = contactId,
+        val sync1: String = "",
+        val displayName: String = "",
+    )
+
+    private data class FakePhoneLookupEntry(
+        val rowId: Long,
+        val contactId: Long,
+        val displayName: String = "",
     )
 
     private class RichFakeContactsProvider : ContentProvider() {
         val dataRows = mutableListOf<RichFakeDataRow>()
         val phoneLookupIds = mutableListOf<Long>()
+        val phoneLookupEntries = mutableListOf<FakePhoneLookupEntry>()
 
         override fun onCreate(): Boolean = true
 
@@ -80,10 +91,20 @@ class WhatsAppVideoLaunchBugFixTest {
             if (uriStr.startsWith(ContactsContract.PhoneLookup.CONTENT_FILTER_URI.toString())) {
                 val cols = projection ?: arrayOf(ContactsContract.PhoneLookup._ID)
                 val cursor = MatrixCursor(cols)
-                phoneLookupIds.forEach { id ->
+                val entries = if (phoneLookupEntries.isNotEmpty()) {
+                    phoneLookupEntries
+                } else {
+                    phoneLookupIds.map { FakePhoneLookupEntry(rowId = it, contactId = it) }
+                }
+                entries.forEach { entry ->
                     cursor.addRow(
                         cols.map<String, Any?> { col ->
-                            if (col == ContactsContract.PhoneLookup._ID) id else null
+                            when (col) {
+                                ContactsContract.PhoneLookup._ID -> entry.rowId
+                                ContactsContract.PhoneLookup.CONTACT_ID -> entry.contactId
+                                ContactsContract.PhoneLookup.DISPLAY_NAME -> entry.displayName
+                                else -> null
+                            }
                         }.toTypedArray()
                     )
                 }
@@ -92,38 +113,54 @@ class WhatsAppVideoLaunchBugFixTest {
 
             val cols = projection ?: arrayOf(
                 ContactsContract.Data._ID,
+                ContactsContract.Data.CONTACT_ID,
+                ContactsContract.Data.RAW_CONTACT_ID,
                 ContactsContract.Data.MIMETYPE,
                 ContactsContract.Data.DATA1,
                 ContactsContract.Data.DATA3,
+                ContactsContract.Data.DATA4,
+                ContactsContract.RawContacts.SYNC1,
+                ContactsContract.Data.DISPLAY_NAME_PRIMARY,
             )
             val cursor = MatrixCursor(cols)
             if (uriStr.startsWith(ContactsContract.Data.CONTENT_URI.toString())) {
                 val isContactIdQuery = selection?.contains("${ContactsContract.Data.CONTACT_ID} =") == true
+                val isInMimeQuery = selection?.contains("IN (") == true
                 val firstArg = selectionArgs?.getOrNull(0)
                 val secondArg = selectionArgs?.getOrNull(1)
                 dataRows.filter { row ->
-                    if (isContactIdQuery) {
-                        val expectedCid = firstArg?.toLongOrNull()
-                        val mimeMatch = if (selection?.contains("LIKE ?") == true && secondArg != null) {
-                            row.mimeType.startsWith(secondArg.removeSuffix("%"))
-                        } else if (secondArg != null) {
-                            row.mimeType == secondArg || secondArg in (selectionArgs?.drop(1).orEmpty())
-                        } else {
-                            true
+                    when {
+                        isContactIdQuery -> {
+                            val expectedCid = firstArg?.toLongOrNull()
+                            val mimeMatch = if (selection?.contains("LIKE ?") == true && secondArg != null) {
+                                row.mimeType.startsWith(secondArg.removeSuffix("%"))
+                            } else if (secondArg != null) {
+                                row.mimeType == secondArg || row.mimeType in selectionArgs.drop(1)
+                            } else {
+                                true
+                            }
+                            (expectedCid == null || row.contactId == expectedCid) && mimeMatch
                         }
-                        (expectedCid == null || row.contactId == expectedCid) && mimeMatch
-                    } else {
-                        val expectedMime = firstArg
-                        expectedMime == null || row.mimeType == expectedMime
+                        isInMimeQuery -> {
+                            selectionArgs == null || row.mimeType in selectionArgs
+                        }
+                        else -> {
+                            firstArg == null || row.mimeType == firstArg
+                        }
                     }
                 }.forEach { row ->
                     cursor.addRow(
                         cols.map<String, Any?> { col ->
                             when (col) {
                                 ContactsContract.Data._ID -> row.dataId
+                                ContactsContract.Data.CONTACT_ID -> row.contactId
+                                ContactsContract.Data.RAW_CONTACT_ID -> row.rawContactId
                                 ContactsContract.Data.MIMETYPE -> row.mimeType
                                 ContactsContract.Data.DATA1 -> row.data1
                                 ContactsContract.Data.DATA3 -> row.data3
+                                ContactsContract.Data.DATA4 -> row.data4
+                                ContactsContract.RawContacts.SYNC1 -> row.sync1
+                                ContactsContract.Data.DISPLAY_NAME_PRIMARY -> row.displayName
                                 else -> null
                             }
                         }.toTypedArray()
@@ -228,7 +265,7 @@ class WhatsAppVideoLaunchBugFixTest {
     }
 
     @Test
-    fun `launching ContactsContract Data video target from host Activity uses startActivityForResult without NEW_TASK and with URI read grant`() {
+    fun `launching ContactsContract Data video target from host Activity uses startActivity without NEW_TASK and with URI read grant`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val fakeProvider = RichFakeContactsProvider()
         val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
@@ -264,20 +301,17 @@ class WhatsAppVideoLaunchBugFixTest {
 
             assertTrue(VideoCallIntegrationHelper.launchVideoCallTarget(activity, target))
 
-            val startedForResult = shadowOf(activity).nextStartedActivityForResult
-            assertNotNull("Expected startActivityForResult on host Activity so callingPackage is non-null", startedForResult)
-            assertEquals(VideoCallIntegrationHelper.REQUEST_CODE_VIDEO_CALL, startedForResult!!.requestCode)
-            val launched = startedForResult.intent
-            assertEquals(VideoCallIntegrationHelper.WHATSAPP_PACKAGE, launched.`package`)
+            val launched = shadowOf(activity).nextStartedActivity
+            assertNotNull("Expected hostActivity.startActivity matching QuickContactActivity behavior", launched)
+            assertFalse(
+                "Must use startActivity (-1), not custom startActivityForResult request code",
+                shadowOf(activity).nextStartedActivityForResult?.requestCode == VideoCallIntegrationHelper.REQUEST_CODE_VIDEO_CALL,
+            )
+            assertEquals(VideoCallIntegrationHelper.WHATSAPP_PACKAGE, launched!!.`package`)
             assertEquals("content://com.android.contacts/data/515", launched.data.toString())
             assertEquals(VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL, launched.type)
             assertEquals(0, launched.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
             assertTrue((launched.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
-            assertTrue(launched.hasCategory(Intent.CATEGORY_DEFAULT))
-            assertEquals(
-                Uri.parse("android-app://${activity.packageName}"),
-                @Suppress("DEPRECATION") launched.getParcelableExtra<Uri>(Intent.EXTRA_REFERRER),
-            )
             assertNoCellularCallLaunched(app, listOf(launched))
         } finally {
             ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
@@ -404,5 +438,228 @@ class WhatsAppVideoLaunchBugFixTest {
         assertEquals(0, cellularCalls)
         assertNoCellularCallLaunched(app, listOf(started))
         assertNotNull(hostActivity ?: composeRule.activity)
+    }
+
+    @Test
+    fun `PhoneLookup CONTACT_ID diverging from PhoneLookup _ID still resolves WhatsApp video Data row`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val fakeProvider = RichFakeContactsProvider()
+        val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
+
+        try {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
+            shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS)
+
+            // PhoneLookup._ID is 9999L (phone data row), while PhoneLookup.CONTACT_ID is 77L (aggregate contact)
+            fakeProvider.phoneLookupEntries += FakePhoneLookupEntry(rowId = 9999L, contactId = 77L)
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 601L,
+                contactId = 77L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "anonymous_lid@lid",
+                data3 = "Video call",
+            )
+
+            val found = VideoCallIntegrationHelper.lookupWhatsAppVideoDataRow(
+                context = app,
+                contactId = null,
+                packageName = VideoCallIntegrationHelper.WHATSAPP_PACKAGE,
+                rawNumber = "+918928389079",
+                defaultCountryIso = "IN",
+            )
+            assertNotNull(found)
+            assertEquals("content://com.android.contacts/data/601", found!!.first.toString())
+        } finally {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
+            shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS)
+        }
+    }
+
+    @Test
+    fun `WhatsApp lid DATA1 with spaced Indian number in DATA3 resolves video Data row without falling back to chat`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val fakeProvider = RichFakeContactsProvider()
+        val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
+
+        try {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
+            shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS)
+
+            // Unmerged WhatsApp raw contact with opaque @lid JID and formatted spaced number in DATA3
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 702L,
+                contactId = 300L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "18492038491029@lid",
+                data3 = "Video call +91\u00A089283 89079",
+            )
+
+            val dataIntent = VideoCallIntegrationHelper.buildWhatsAppVideoIntent(
+                context = app,
+                rawNumber = "+918928389079",
+                contactId = 10L,
+                defaultCountryIso = "IN",
+            )
+            assertNotNull(dataIntent)
+            assertEquals("content://com.android.contacts/data/702", dataIntent!!.data.toString())
+            assertEquals(VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL, dataIntent.type)
+        } finally {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
+            shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS)
+        }
+    }
+
+    @Test
+    fun `pure lid video Data row with digitless DATA3 bridges via sibling RAW_CONTACT_ID profile row and contactName`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val fakeProvider = RichFakeContactsProvider()
+        val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
+
+        try {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
+            shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS)
+
+            // Case 1: Sibling RAW_CONTACT_ID profile row holds phone while video.call has opaque @lid + "Video call"
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 801L,
+                contactId = 500L,
+                rawContactId = 5001L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "998877665544@lid",
+                data3 = "Video call",
+                displayName = "Alpha Contact",
+            )
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 802L,
+                contactId = 500L,
+                rawContactId = 5001L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_PROFILE,
+                data1 = "918928389079@s.whatsapp.net",
+                data3 = "Message +91 89283 89079",
+            )
+
+            val viaSibling = VideoCallIntegrationHelper.lookupWhatsAppVideoDataRow(
+                context = app,
+                contactId = null,
+                packageName = VideoCallIntegrationHelper.WHATSAPP_PACKAGE,
+                rawNumber = "+918928389079",
+                defaultCountryIso = "IN",
+            )
+            assertNotNull(viaSibling)
+            assertEquals("content://com.android.contacts/data/801", viaSibling!!.first.toString())
+
+            // Case 2: No digits in ANY WhatsApp row, matched by unique contactName DISPLAY_NAME_PRIMARY
+            fakeProvider.dataRows.clear()
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 803L,
+                contactId = 600L,
+                rawContactId = 6001L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "opaque_user_lid@lid",
+                data3 = "Video call",
+                displayName = "Rohan Kapadia",
+            )
+
+            val viaName = VideoCallIntegrationHelper.lookupWhatsAppVideoDataRow(
+                context = app,
+                contactId = null,
+                packageName = VideoCallIntegrationHelper.WHATSAPP_PACKAGE,
+                rawNumber = "+918928389079",
+                defaultCountryIso = "IN",
+                contactName = "Rohan Kapadia",
+            )
+            assertNotNull(viaName)
+            assertEquals("content://com.android.contacts/data/803", viaName!!.first.toString())
+        } finally {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
+            shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS)
+        }
+    }
+
+    @Test
+    fun `multi-number contact prefers the WhatsApp video Data row matching the tapped phone number`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val fakeProvider = RichFakeContactsProvider()
+        val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
+
+        try {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
+            shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS)
+
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 901L,
+                contactId = 77L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "919820011111@s.whatsapp.net",
+                data3 = "Video call +91 98200 11111",
+            )
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 902L,
+                contactId = 77L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "918928389079@s.whatsapp.net",
+                data3 = "Video call +91 89283 89079",
+            )
+
+            val found = VideoCallIntegrationHelper.lookupWhatsAppVideoDataRow(
+                context = app,
+                contactId = 77L,
+                packageName = VideoCallIntegrationHelper.WHATSAPP_PACKAGE,
+                rawNumber = "+918928389079",
+                defaultCountryIso = "IN",
+            )
+            assertNotNull(found)
+            assertEquals("content://com.android.contacts/data/902", found!!.first.toString())
+        } finally {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
+            shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS)
+        }
+    }
+
+    @Test
+    fun `missing CALL_PHONE SecurityException requests permission instead of silently falling back to text chat`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS)
+        shadowOf(app).denyPermissions(Manifest.permission.CALL_PHONE)
+
+        val waSchemeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?phone=918928389079"))
+            .setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+        registerResolvableActivity(app, waSchemeIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+
+        val launched = mutableListOf<Intent>()
+        val requestedPerms = mutableListOf<List<String>>()
+        val throwingDataCtx = object : ContextWrapper(app) {
+            override fun startActivity(intent: Intent) {
+                if (intent.data?.scheme == "content") {
+                    throw SecurityException("Permission Denial: requires CALL_PHONE")
+                }
+                launched += intent
+            }
+        }
+
+        val dataTarget = com.myphone.dialer.domain.telecom.VideoCallTarget(
+            provider = VideoCallProvider.WHATSAPP_VIDEO,
+            packageName = VideoCallIntegrationHelper.WHATSAPP_PACKAGE,
+            displayName = VideoCallProvider.WHATSAPP_VIDEO.label,
+            launchIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(
+                    Uri.parse("content://com.android.contacts/data/999"),
+                    VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                )
+                setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+            },
+            e164Number = "+918928389079",
+            rawNumber = "+918928389079",
+            defaultCountryIso = "IN",
+        )
+
+        val result = VideoCallIntegrationHelper.launchVideoCallTarget(
+            context = throwingDataCtx,
+            target = dataTarget,
+            onNeedPermissions = { perms -> requestedPerms += perms.toList() },
+        )
+        assertFalse(result)
+        assertEquals(listOf(listOf(Manifest.permission.CALL_PHONE)), requestedPerms)
+        assertTrue("Must NOT silently fall back to whatsapp://send chat before CALL_PHONE prompt", launched.isEmpty())
     }
 }
