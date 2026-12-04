@@ -115,6 +115,16 @@ fun PreCallContextDialog(
                     )
                 }
                 Text(
+                    text = if (channel == PreCallContextChannel.SMS) {
+                        "Sends SMS automatically in the background, then dials immediately."
+                    } else {
+                        "Opens WhatsApp pre-filled (tap Send in WhatsApp) + posts a 1-tap Call Now banner."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("pre_call_channel_helper_text"),
+                )
+                Text(
                     text = "Preview: $formattedPreview",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -129,7 +139,7 @@ fun PreCallContextDialog(
                 enabled = rawNumber.isNotBlank() && contextText.isNotBlank(),
                 modifier = Modifier.testTag("pre_call_send_and_dial_button"),
             ) {
-                Text("Send & Call")
+                Text(if (channel == PreCallContextChannel.SMS) "Send SMS & Call" else "Open WhatsApp & Call")
             }
         },
         dismissButton = {

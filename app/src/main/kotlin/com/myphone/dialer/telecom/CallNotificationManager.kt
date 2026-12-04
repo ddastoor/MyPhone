@@ -29,10 +29,15 @@ object CallNotificationManager {
     const val CHANNEL_REMINDERS = "myphone_callback_reminders_channel"
     const val CALL_NOTIFICATION_ID = 1001
     const val REMINDER_NOTIFICATION_BASE_ID = 2000
+    const val QUEUED_CONTEXT_CALL_BASE_ID = 4200
 
     const val ACTION_ANSWER = "com.myphone.dialer.action.ANSWER_CALL"
     const val ACTION_DECLINE = "com.myphone.dialer.action.DECLINE_CALL"
     const val ACTION_HANGUP = "com.myphone.dialer.action.HANGUP_CALL"
+    const val ACTION_QUEUED_CONTEXT_CALL_NOW = "com.myphone.dialer.action.QUEUED_CONTEXT_CALL_NOW"
+    const val ACTION_QUEUED_CONTEXT_CANCEL = "com.myphone.dialer.action.QUEUED_CONTEXT_CANCEL"
+    const val EXTRA_QUEUED_CALL_NUMBER = "extra_queued_call_number"
+    const val EXTRA_QUEUED_NOTIF_ID = "extra_queued_notif_id"
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -322,6 +327,70 @@ object CallNotificationManager {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .addAction(0, "Send SMS Reply", replyPendingIntent)
+            .build()
+
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun showQueuedContextCallNotification(
+        context: Context,
+        rawNumber: String,
+        displayName: String? = null,
+        contextMessage: String,
+    ): Boolean {
+        val cleanNumber = rawNumber.trim()
+        if (cleanNumber.isEmpty()) return false
+        ensureChannels(context)
+        val notifId = QUEUED_CONTEXT_CALL_BASE_ID + (cleanNumber.hashCode() and 0x1FFF)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_OPEN_TAB, PhoneTab.RECENTS.name)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val callNowPendingIntent = PendingIntent.getBroadcast(
+            context,
+            notifId + 10_000,
+            Intent(context, CallNotificationActionReceiver::class.java).apply {
+                action = ACTION_QUEUED_CONTEXT_CALL_NOW
+                putExtra(EXTRA_QUEUED_CALL_NUMBER, cleanNumber)
+                putExtra(EXTRA_QUEUED_NOTIF_ID, notifId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val cancelPendingIntent = PendingIntent.getBroadcast(
+            context,
+            notifId + 20_000,
+            Intent(context, CallNotificationActionReceiver::class.java).apply {
+                action = ACTION_QUEUED_CONTEXT_CANCEL
+                putExtra(EXTRA_QUEUED_NOTIF_ID, notifId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val who = displayName?.takeIf { it.isNotBlank() }
+            ?: PhoneDisplayFormatter.formatNumberForDisplay(cleanNumber)
+        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_phone_notification)
+            .setContentTitle("Ready to call $who")
+            .setContentText("After sending on WhatsApp, tap Call Now • $contextMessage")
+            .setContentIntent(contentPendingIntent)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .addAction(0, "Call Now", callNowPendingIntent)
+            .addAction(0, "Cancel", cancelPendingIntent)
             .build()
 
         return runCatching {

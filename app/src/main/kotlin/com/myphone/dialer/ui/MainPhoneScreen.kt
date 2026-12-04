@@ -117,6 +117,7 @@ import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.GoogleLensHelper
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
+import com.myphone.dialer.domain.telecom.PreCallContextChannel
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
@@ -221,6 +222,7 @@ fun MainPhoneScreen(
     var showReceiveUpiQrDialog by remember { mutableStateOf(false) }
     var showHelplinesDialog by remember { mutableStateOf(false) }
     var pendingVoiceNoteNumber by remember { mutableStateOf<String?>(null) }
+    var pendingPreCallSms by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
     var dueReminderAlert by remember { mutableStateOf<CallbackReminder?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -281,6 +283,63 @@ fun MainPhoneScreen(
             rawNumber = number,
             onShowDeviceInfoDialog = { msg -> deviceInfoDialogMessage = msg },
         )
+    }
+
+    val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        val pending = pendingPreCallSms
+        pendingPreCallSms = null
+        if (pending != null) {
+            PreCallContextHelper.dispatchAndCall(
+                context = context,
+                rawNumber = pending.first,
+                contextText = pending.third,
+                channel = PreCallContextChannel.SMS,
+                defaultCountryIso = defaultCountryIso,
+                onPlaceCall = ::placeCall,
+                displayName = pending.second,
+            )
+        }
+    }
+
+    val focusSmsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {}
+
+    fun handleCallWithContext(
+        number: String,
+        displayName: String?,
+        channel: PreCallContextChannel,
+        message: String,
+    ) {
+        if (channel == PreCallContextChannel.SMS && !PreCallContextHelper.hasSendSmsPermission(context)) {
+            pendingPreCallSms = Triple(number, displayName, message)
+            runCatching {
+                sendSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+            }.onFailure {
+                pendingPreCallSms = null
+                PreCallContextHelper.dispatchAndCall(
+                    context = context,
+                    rawNumber = number,
+                    contextText = message,
+                    channel = PreCallContextChannel.SMS,
+                    defaultCountryIso = defaultCountryIso,
+                    onPlaceCall = ::placeCall,
+                    displayName = displayName,
+                )
+            }
+        } else {
+            PreCallContextHelper.dispatchAndCall(
+                context = context,
+                rawNumber = number,
+                contextText = message,
+                channel = channel,
+                defaultCountryIso = defaultCountryIso,
+                onPlaceCall = ::placeCall,
+                displayName = displayName,
+            )
+        }
     }
 
     BackHandler(enabled = subDestination != SubDestination.NONE || dialpadOpen || searchQuery.isNotEmpty()) {
@@ -390,7 +449,14 @@ fun MainPhoneScreen(
                     availableSims = viewModel.getAvailableSimOptions(),
                     availableTags = availableTags,
                     onSetSimRoutingRules = viewModel::setSimRoutingRules,
-                    onSetFocusShieldAutoReplyEnabled = viewModel::setFocusShieldAutoReplyEnabled,
+                    onSetFocusShieldAutoReplyEnabled = { enabled ->
+                        viewModel.setFocusShieldAutoReplyEnabled(enabled)
+                        if (enabled && !PreCallContextHelper.hasSendSmsPermission(context)) {
+                            runCatching {
+                                focusSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                            }
+                        }
+                    },
                     onSetFocusShieldAutoReplyMessage = viewModel::setFocusShieldAutoReplyMessage,
                     contactHygieneReport = contactHygieneReport,
                     defaultCountryIso = defaultCountryIso,
@@ -480,13 +546,14 @@ fun MainPhoneScreen(
                             GeminiPromptHelper.launchGeminiPrompt(context, prompt)
                         },
                         onCallWithContext = { number, channel, message ->
-                            PreCallContextHelper.dispatchAndCall(
-                                context = context,
-                                rawNumber = number,
-                                contextText = message,
+                            val matchedName = contacts.firstOrNull { c ->
+                                c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, number, defaultCountryIso) }
+                            }?.displayName
+                            handleCallWithContext(
+                                number = number,
+                                displayName = matchedName,
                                 channel = channel,
-                                defaultCountryIso = defaultCountryIso,
-                                onPlaceCall = ::placeCall,
+                                message = message,
                             )
                         },
                     )
@@ -1000,13 +1067,14 @@ fun MainPhoneScreen(
                                                 GeminiPromptHelper.launchGeminiPrompt(context, prompt)
                                             },
                                             onCallWithContext = { number, channel, message ->
-                                                PreCallContextHelper.dispatchAndCall(
-                                                    context = context,
-                                                    rawNumber = number,
-                                                    contextText = message,
+                                                val matchedName = contacts.firstOrNull { c ->
+                                                    c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, number, defaultCountryIso) }
+                                                }?.displayName
+                                                handleCallWithContext(
+                                                    number = number,
+                                                    displayName = matchedName,
                                                     channel = channel,
-                                                    defaultCountryIso = defaultCountryIso,
-                                                    onPlaceCall = ::placeCall,
+                                                    message = message,
                                                 )
                                             },
                                         )
@@ -1348,13 +1416,11 @@ fun MainPhoneScreen(
             },
             onCallWithContext = { c, channel, message ->
                 selectedContactForDetail = null
-                PreCallContextHelper.dispatchAndCall(
-                    context = context,
-                    rawNumber = c.primaryNumber,
-                    contextText = message,
+                handleCallWithContext(
+                    number = c.primaryNumber,
+                    displayName = c.displayName,
                     channel = channel,
-                    defaultCountryIso = defaultCountryIso,
-                    onPlaceCall = ::placeCall,
+                    message = message,
                 )
             },
             contactTags = resolvedContactTags,

@@ -1,8 +1,14 @@
 package com.myphone.dialer.domain.telecom
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.telephony.SmsManager
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.telecom.CallNotificationManager
 
 enum class PreCallContextChannel(val label: String) {
     SMS("SMS"),
@@ -10,7 +16,8 @@ enum class PreCallContextChannel(val label: String) {
 }
 
 /**
- * Pure offline helper for sending a short heads-up SMS or WhatsApp note immediately before dialing.
+ * Pure offline helper for sending a short heads-up SMS (directly via SmsManager when SEND_SMS
+ * is granted) or opening pre-filled WhatsApp alongside a 1-tap Call Now banner before dialing.
  */
 object PreCallContextHelper {
 
@@ -20,6 +27,15 @@ object PreCallContextHelper {
         "At the gate / outside",
     )
 
+    const val MSG_SMS_SENT_CALLING = "Context SMS sent - calling..."
+    const val MSG_WHATSAPP_CALL_NOW_HINT = "Tap Send in WhatsApp, then tap 'Call Now' in the top banner"
+
+    fun hasSendSmsPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.SEND_SMS,
+        ) == PackageManager.PERMISSION_GRANTED
+
     fun formatHeadsUpMessage(contextLabel: String): String {
         val trimmed = contextLabel.trim()
         if (trimmed.isEmpty()) return "Calling now"
@@ -28,6 +44,38 @@ object PreCallContextHelper {
         } else {
             "Calling now: $trimmed"
         }
+    }
+
+    fun sendDirectSms(
+        context: Context,
+        rawNumber: String,
+        message: String,
+        defaultCountryIso: String = "US",
+    ): Boolean {
+        val cleanNumber = rawNumber.trim()
+        val cleanMessage = message.trim()
+        if (cleanNumber.isEmpty() || cleanMessage.isEmpty() || !hasSendSmsPermission(context)) {
+            return false
+        }
+        val destination = PhoneNumberNormalizer.normalizeLookupKey(cleanNumber, defaultCountryIso)
+            .ifEmpty { cleanNumber }
+        return runCatching {
+            val smsManager = context.getSystemService(SmsManager::class.java)
+                ?: @Suppress("DEPRECATION") SmsManager.getDefault()
+            val divided = runCatching { smsManager.divideMessage(cleanMessage) }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+            val parts = divided ?: if (cleanMessage.length > 160) {
+                ArrayList(cleanMessage.chunked(153))
+            } else {
+                arrayListOf(cleanMessage)
+            }
+            if (parts.size > 1) {
+                smsManager.sendMultipartTextMessage(destination, null, parts, null, null)
+            } else {
+                smsManager.sendTextMessage(destination, null, parts.firstOrNull() ?: cleanMessage, null, null)
+            }
+            true
+        }.getOrDefault(false)
     }
 
     fun buildSmsIntent(
@@ -73,38 +121,71 @@ object PreCallContextHelper {
         defaultCountryIso: String = "US",
         onPlaceCall: (String) -> Unit,
         onFeedback: ((String) -> Unit)? = null,
+        displayName: String? = null,
     ): Boolean {
         val cleanNumber = rawNumber.trim()
         if (cleanNumber.isEmpty()) {
-            val msg = "Enter a valid phone number"
-            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            emitFeedback(context, "Enter a valid phone number", onFeedback)
             return false
         }
         val formatted = formatHeadsUpMessage(contextText)
-        val launched = when (channel) {
+        return when (channel) {
+            PreCallContextChannel.SMS -> {
+                val sentDirectly = sendDirectSms(
+                    context = context,
+                    rawNumber = cleanNumber,
+                    message = formatted,
+                    defaultCountryIso = defaultCountryIso,
+                )
+                val dispatched = if (sentDirectly) {
+                    emitFeedback(context, MSG_SMS_SENT_CALLING, onFeedback)
+                    true
+                } else {
+                    val smsIntent = buildSmsIntent(cleanNumber, formatted, defaultCountryIso)
+                    if (smsIntent == null) {
+                        false
+                    } else {
+                        runCatching {
+                            context.startActivity(smsIntent)
+                            true
+                        }.getOrDefault(false)
+                    }
+                }
+                onPlaceCall(cleanNumber)
+                dispatched
+            }
+
             PreCallContextChannel.WHATSAPP -> {
-                DirectChatHelper.launchWhatsAppWithMessage(
+                val launched = DirectChatHelper.launchWhatsAppWithMessage(
                     context = context,
                     rawNumber = cleanNumber,
                     message = formatted,
                     defaultCountryIso = defaultCountryIso,
                     onFeedback = onFeedback,
                 )
-            }
-            PreCallContextChannel.SMS -> {
-                val smsIntent = buildSmsIntent(cleanNumber, formatted, defaultCountryIso)
-                if (smsIntent == null) {
-                    false
+                if (launched) {
+                    CallNotificationManager.showQueuedContextCallNotification(
+                        context = context,
+                        rawNumber = cleanNumber,
+                        displayName = displayName,
+                        contextMessage = formatted,
+                    )
+                    emitFeedback(context, MSG_WHATSAPP_CALL_NOW_HINT, onFeedback)
+                    true
                 } else {
-                    runCatching {
-                        context.startActivity(smsIntent)
-                        true
-                    }.getOrDefault(false)
+                    onPlaceCall(cleanNumber)
+                    false
                 }
             }
         }
-        onPlaceCall(cleanNumber)
-        return launched
+    }
+
+    private fun emitFeedback(
+        context: Context,
+        message: String,
+        onFeedback: ((String) -> Unit)?,
+    ) {
+        onFeedback?.invoke(message) ?: Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean =
