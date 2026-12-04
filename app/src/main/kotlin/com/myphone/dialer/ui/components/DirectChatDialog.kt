@@ -5,24 +5,33 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +44,7 @@ import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DirectChatChooserDialog(
     rawNumber: String,
@@ -42,10 +52,14 @@ fun DirectChatChooserDialog(
     onDismiss: () -> Unit,
     onSelectPlatform: (DirectChatPlatform, String) -> Unit,
     onPayNumber: ((String) -> Unit)? = null,
+    latestNote: String = "",
+    contactAddress: String = "",
+    onSelectPlatformWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val normalized = DirectChatHelper.normalizeE164ForChat(rawNumber, defaultCountryIso)
         .ifEmpty { rawNumber.trim() }
+    var draftMessage by remember(rawNumber) { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -59,6 +73,7 @@ fun DirectChatChooserDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .testTag("direct_chat_dialog"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -66,6 +81,47 @@ fun DirectChatChooserDialog(
                     text = PhoneDisplayFormatter.formatNumberForDisplay(normalized),
                     style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val callBackText = "Tried calling you just now — please call back when free."
+                    FilterChip(
+                        selected = draftMessage == callBackText,
+                        onClick = { draftMessage = callBackText },
+                        label = { Text("Call back") },
+                        modifier = Modifier.testTag("direct_chat_template_call_back"),
+                    )
+                    if (latestNote.isNotBlank()) {
+                        val trimmedNote = latestNote.trim()
+                        FilterChip(
+                            selected = draftMessage == trimmedNote,
+                            onClick = { draftMessage = trimmedNote },
+                            label = { Text("Latest note") },
+                            modifier = Modifier.testTag("direct_chat_template_note"),
+                        )
+                    }
+                    if (contactAddress.isNotBlank()) {
+                        val addrText = "Address: ${contactAddress.trim()}"
+                        FilterChip(
+                            selected = draftMessage == addrText,
+                            onClick = { draftMessage = addrText },
+                            label = { Text("Address") },
+                            modifier = Modifier.testTag("direct_chat_template_address"),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = draftMessage,
+                    onValueChange = { draftMessage = it },
+                    label = { Text("Message draft (optional)") },
+                    minLines = 1,
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("direct_chat_message_input"),
                 )
                 DirectChatPlatform.entries.forEach { platform ->
                     val optionInteraction = remember { MutableInteractionSource() }
@@ -81,7 +137,20 @@ fun DirectChatChooserDialog(
                                 interactionSource = optionInteraction,
                                 indication = LocalIndication.current,
                             ) {
-                                onSelectPlatform(platform, rawNumber)
+                                val cleanMsg = draftMessage.trim()
+                                if (cleanMsg.isNotEmpty() && onSelectPlatformWithMessage != null) {
+                                    onSelectPlatformWithMessage(platform, rawNumber, cleanMsg)
+                                } else if (cleanMsg.isNotEmpty()) {
+                                    DirectChatHelper.launchDirectChat(
+                                        context = context,
+                                        rawNumber = rawNumber,
+                                        platform = platform,
+                                        defaultCountryIso = defaultCountryIso,
+                                        initialMessage = cleanMsg,
+                                    )
+                                } else {
+                                    onSelectPlatform(platform, rawNumber)
+                                }
                                 onDismiss()
                             },
                     ) {

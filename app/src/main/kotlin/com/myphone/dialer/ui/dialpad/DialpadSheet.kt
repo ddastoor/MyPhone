@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.AlertDialog
@@ -75,9 +77,11 @@ import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.domain.search.T9MatchResult
+import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.domain.telecom.SmartDialClipParser
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
@@ -91,6 +95,7 @@ import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import java.time.ZoneId
 
 private data class DialKey(
     val digit: Char,
@@ -129,6 +134,10 @@ fun DialpadSheet(
     onLaunchDirectChat: ((DirectChatPlatform, String) -> Unit)? = null,
     upcomingMeetingDialIn: UpcomingMeetingDialIn? = null,
     onJoinMeetingDialIn: ((UpcomingMeetingDialIn) -> Unit)? = null,
+    nowMillisProvider: () -> Long = { System.currentTimeMillis() },
+    userZoneId: ZoneId = ZoneId.systemDefault(),
+    onSetMorningAlarm: ((hour: Int, minute: Int, label: String) -> Unit)? = null,
+    onLaunchDirectChatWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -144,6 +153,14 @@ fun DialpadSheet(
     var showDirectChatDialog by remember { mutableStateOf(false) }
     val clipText = clipboard.getText()?.text.orEmpty()
     val parsedClip = remember(clipText) { SmartDialClipParser.parse(clipText) }
+    val tzGuard = remember(input, defaultCountryIso, userZoneId, nowMillisProvider()) {
+        CountryTimeZoneResolver.evaluateForNumber(
+            rawNumber = input,
+            defaultCountryIso = defaultCountryIso,
+            nowMillis = nowMillisProvider(),
+            userZoneId = userZoneId,
+        )
+    }
     val toneGenerator = remember {
         runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 65) }.getOrNull()
     }
@@ -341,6 +358,67 @@ fun DialpadSheet(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
+            }
+
+            if (tzGuard != null && tzGuard.isForeignZone && tzGuard.isOffHours) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+                    border = myPhoneSubtleBorder(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 36.dp)
+                        .testTag("dialpad_timezone_guard_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "${tzGuard.countryLabel} ${tzGuard.destinationLocalTimeLabel} (off-hours)",
+                            style = TabularLabelStyle,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                val alarmLabel = "Call ${tzGuard.countryLabel} (${PhoneDisplayFormatter.formatNumberForDisplay(input)})"
+                                if (onSetMorningAlarm != null) {
+                                    onSetMorningAlarm(tzGuard.nextNineAmLocalHour, tzGuard.nextNineAmLocalMinute, alarmLabel)
+                                } else {
+                                    WorkspaceActionsHelper.launchClockAlarm(
+                                        context = context,
+                                        hour = tzGuard.nextNineAmLocalHour,
+                                        minute = tzGuard.nextNineAmLocalMinute,
+                                        message = alarmLabel,
+                                    )
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .heightIn(max = 30.dp)
+                                .testTag("timezone_set_morning_alarm_button"),
+                        ) {
+                            Text(
+                                text = "Set 9 AM Alarm",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
             }
 
             // Number display row
@@ -584,6 +662,7 @@ fun DialpadSheet(
                     DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
                 }
             },
+            onSelectPlatformWithMessage = onLaunchDirectChatWithMessage,
         )
     }
 

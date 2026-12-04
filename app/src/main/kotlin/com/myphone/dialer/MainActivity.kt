@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.ui.MainPhoneScreen
 import com.myphone.dialer.ui.MainViewModel
@@ -134,7 +135,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isDirectUtilityLaunch(intent: Intent?): Boolean =
-        intent?.action == ACTION_PROCESS_TEXT_DIAL || intent?.action == ACTION_TOGGLE_SPAM_SHIELD
+        intent?.action == ACTION_PROCESS_TEXT_DIAL ||
+            intent?.action == ACTION_TOGGLE_SPAM_SHIELD ||
+            intent?.action == ACTION_IMPORT_SHARED_CONTACT
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
@@ -151,6 +154,18 @@ class MainActivity : ComponentActivity() {
                 val number = intent.getStringExtra(EXTRA_DIAL_NUMBER).orEmpty()
                 if (number.isNotBlank()) {
                     mainViewModel.openDialpad(number)
+                }
+            }
+            ACTION_IMPORT_SHARED_CONTACT -> {
+                val card = ParsedBusinessCard(
+                    displayName = intent.getStringExtra(EXTRA_SHARED_NAME).orEmpty(),
+                    primaryPhone = intent.getStringExtra(EXTRA_SHARED_PHONE).orEmpty(),
+                    email = intent.getStringExtra(EXTRA_SHARED_EMAIL).orEmpty(),
+                    postalAddress = intent.getStringExtra(EXTRA_SHARED_ADDRESS).orEmpty(),
+                    notes = intent.getStringExtra(EXTRA_SHARED_NOTES).orEmpty(),
+                )
+                if (card.hasUsefulData) {
+                    mainViewModel.presentSharedContactImport(card)
                 }
             }
             ACTION_TOGGLE_SPAM_SHIELD -> {
@@ -177,7 +192,13 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_DIALPAD = "com.myphone.dialer.action.OPEN_DIALPAD"
         const val ACTION_PROCESS_TEXT_DIAL = "com.myphone.dialer.action.PROCESS_TEXT_DIAL"
         const val ACTION_TOGGLE_SPAM_SHIELD = "com.myphone.dialer.action.TOGGLE_SPAM_SHIELD"
+        const val ACTION_IMPORT_SHARED_CONTACT = "com.myphone.dialer.action.IMPORT_SHARED_CONTACT"
         const val EXTRA_DIAL_NUMBER = "extra_dial_number"
         const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val EXTRA_SHARED_NAME = "extra_shared_name"
+        const val EXTRA_SHARED_PHONE = "extra_shared_phone"
+        const val EXTRA_SHARED_EMAIL = "extra_shared_email"
+        const val EXTRA_SHARED_ADDRESS = "extra_shared_address"
+        const val EXTRA_SHARED_NOTES = "extra_shared_notes"
     }
 }

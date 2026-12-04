@@ -29,11 +29,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -45,6 +48,8 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -101,8 +106,12 @@ import com.myphone.dialer.domain.qr.QrCodeGenerator
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
+import com.myphone.dialer.domain.telecom.GeminiPromptHelper
+import com.myphone.dialer.domain.telecom.GoogleLensHelper
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.SimAccountOption
 import kotlinx.coroutines.launch
@@ -120,6 +129,7 @@ import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.spamBadgeColors
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import java.time.ZoneId
 import java.util.Locale
 
 @Composable
@@ -325,6 +335,15 @@ fun ContactDetailSheet(
     onNavigateAddress: ((String) -> Unit)? = null,
     onFollowUpEmail: ((PhoneContact, String) -> Unit)? = null,
     onPayNumber: ((String) -> Unit)? = null,
+    defaultCountryIso: String = "US",
+    nowMillisProvider: () -> Long = { System.currentTimeMillis() },
+    userZoneId: ZoneId = ZoneId.systemDefault(),
+    upcomingMeetingTitle: String? = null,
+    onWhatsAppCall: ((PhoneContact) -> Unit)? = null,
+    onShareVCard: ((PhoneContact) -> Unit)? = null,
+    onGeminiDraftFollowUp: ((PhoneContact) -> Unit)? = null,
+    onGeminiPrepCall: ((PhoneContact) -> Unit)? = null,
+    onSetMorningAlarm: ((hour: Int, minute: Int, label: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -341,6 +360,15 @@ fun ContactDetailSheet(
         recentCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
             ?: contactCallNotes.firstOrNull { it.noteText.isNotBlank() }?.noteText
             ?: ""
+    }
+
+    val tzGuard = remember(contact.primaryNumber, defaultCountryIso, userZoneId, nowMillisProvider()) {
+        CountryTimeZoneResolver.evaluateForNumber(
+            rawNumber = contact.primaryNumber,
+            defaultCountryIso = defaultCountryIso,
+            nowMillis = nowMillisProvider(),
+            userZoneId = userZoneId,
+        )
     }
 
     val dossierMarkdown = remember(contact, recentCalls, contactCallNotes) {
@@ -541,6 +569,60 @@ fun ContactDetailSheet(
                 }
             }
 
+            if (tzGuard != null && tzGuard.isForeignZone && tzGuard.isOffHours) {
+                Spacer(Modifier.height(10.dp))
+                TonalSurfaceCard(
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_timezone_guard_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${tzGuard.countryLabel} local time: ${tzGuard.destinationLocalTimeLabel} (off-hours)",
+                                style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Text(
+                                text = "9:00 AM there = ${tzGuard.nextNineAmLocalTimeLabel} here",
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                val alarmLabel = "Call ${contact.displayName} (${tzGuard.countryLabel})"
+                                if (onSetMorningAlarm != null) {
+                                    onSetMorningAlarm(tzGuard.nextNineAmLocalHour, tzGuard.nextNineAmLocalMinute, alarmLabel)
+                                } else {
+                                    WorkspaceActionsHelper.launchClockAlarm(
+                                        context = context,
+                                        hour = tzGuard.nextNineAmLocalHour,
+                                        minute = tzGuard.nextNineAmLocalMinute,
+                                        message = alarmLabel,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("timezone_set_morning_alarm_button"),
+                        ) {
+                            Text("Set 9 AM Alarm")
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(10.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -548,6 +630,25 @@ fun ContactDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (contact.primaryNumber.isNotBlank()) {
+                    AssistChip(
+                        onClick = {
+                            if (onWhatsAppCall != null) {
+                                onWhatsAppCall(contact)
+                            } else {
+                                WhatsAppIntegrationHelper.launchWhatsAppCall(
+                                    context = context,
+                                    rawNumber = contact.primaryNumber,
+                                    contactId = if (contact.isLocalOnly) null else contact.id,
+                                    defaultCountryIso = defaultCountryIso,
+                                )
+                            }
+                        },
+                        label = { Text("WhatsApp Call") },
+                        leadingIcon = {
+                            Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_whatsapp_call"),
+                    )
                     AssistChip(
                         onClick = {
                             if (onMeetVideoCall != null) {
@@ -645,6 +746,73 @@ fun ContactDetailSheet(
                         Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     modifier = Modifier.testTag("contact_action_export_docs"),
+                )
+                AssistChip(
+                    onClick = {
+                        if (onShareVCard != null) {
+                            onShareVCard(contact)
+                        } else {
+                            DocumentShareHelper.launchShareVCard(context, contact)
+                        }
+                    },
+                    label = { Text("Share Contact (.vcf)") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    modifier = Modifier.testTag("contact_action_share_vcard"),
+                )
+                AssistChip(
+                    onClick = {
+                        if (onGeminiDraftFollowUp != null) {
+                            onGeminiDraftFollowUp(contact)
+                        } else {
+                            val notesList = buildList {
+                                if (contact.notes.isNotBlank()) add(contact.notes)
+                                contactCallNotes.map { it.noteText.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                                recentCalls.mapNotNull { it.note?.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                            }.distinct()
+                            val prompt = GeminiPromptHelper.buildFollowUpDraftPrompt(
+                                contactName = contact.displayName,
+                                phoneNumber = contact.primaryNumber,
+                                callNotes = notesList,
+                                dossierSummary = dossierMarkdown.take(800),
+                            )
+                            GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                        }
+                    },
+                    label = { Text("Draft with Gemini") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    modifier = Modifier.testTag("contact_action_gemini_summary"),
+                )
+                AssistChip(
+                    onClick = {
+                        if (onGeminiPrepCall != null) {
+                            onGeminiPrepCall(contact)
+                        } else {
+                            val pinned = buildList {
+                                if (contact.notes.isNotBlank()) add(contact.notes)
+                                contactCallNotes.map { it.noteText.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                            }.distinct()
+                            val lastCall = recentCalls.firstOrNull()?.let {
+                                "${it.type.name.lowercase().replaceFirstChar { ch -> ch.uppercase() }} (${PhoneDisplayFormatter.formatDuration(it.durationSeconds)})"
+                            }
+                            val prompt = GeminiPromptHelper.buildPreCallPrepPrompt(
+                                contactName = contact.displayName,
+                                phoneNumber = contact.primaryNumber,
+                                pinnedNotes = pinned,
+                                lastCallSummary = lastCall,
+                                upcomingMeetingTitle = upcomingMeetingTitle,
+                            )
+                            GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                        }
+                    },
+                    label = { Text("Prep in Gemini") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    modifier = Modifier.testTag("contact_action_gemini_prep"),
                 )
             }
 
@@ -1258,7 +1426,9 @@ fun CreateEditContactDialog(
     onDismiss: () -> Unit,
     onSave: (name: String, phone: String, label: String, isFavorite: Boolean, email: String) -> Unit,
     onSaveWithExpiry: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, expiresAtMillis: Long?) -> Unit)? = null,
+    onScanWithLens: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf(existingContact?.displayName ?: "") }
     var phone by remember { mutableStateOf(existingContact?.primaryNumber ?: initialNumber) }
     var label by remember { mutableStateOf(existingContact?.phones?.firstOrNull()?.label ?: "Mobile") }
@@ -1349,6 +1519,23 @@ fun CreateEditContactDialog(
                 ) {
                     Checkbox(checked = isFavorite, onCheckedChange = { isFavorite = it })
                     Text("Add to Favorites")
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (onScanWithLens != null) {
+                            onScanWithLens()
+                        } else {
+                            GoogleLensHelper.launchGoogleLens(context)
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_dialog_scan_lens_button"),
+                ) {
+                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Scan with Google Lens")
                 }
             }
         },

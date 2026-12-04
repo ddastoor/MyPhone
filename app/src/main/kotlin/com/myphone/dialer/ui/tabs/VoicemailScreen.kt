@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Pause
@@ -55,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.data.VoicemailItem
+import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.telecom.VoicemailAudioPlayer
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
@@ -77,6 +79,7 @@ fun VoicemailScreen(
     onDeleteVoicemail: (VoicemailItem) -> Unit,
     modifier: Modifier = Modifier,
     audioPlayer: VoicemailAudioPlayer? = null,
+    onGeminiSummarizeVoicemail: ((VoicemailItem) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val player = audioPlayer ?: remember(context) { VoicemailAudioPlayer(context) }
@@ -292,6 +295,34 @@ fun VoicemailScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 )
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (onGeminiSummarizeVoicemail != null) {
+                                        onGeminiSummarizeVoicemail(vm)
+                                    } else {
+                                        val prompt = GeminiPromptHelper.buildFollowUpDraftPrompt(
+                                            contactName = vm.senderName,
+                                            phoneNumber = vm.number,
+                                            voicemailTranscript = vm.transcription,
+                                        )
+                                        GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("voicemail_action_gemini_summary"),
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Draft with Gemini")
                             }
                         }
                     }

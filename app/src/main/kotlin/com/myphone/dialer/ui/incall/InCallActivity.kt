@@ -21,6 +21,7 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
+import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.CallManager
@@ -166,6 +167,18 @@ class InCallActivity : ComponentActivity() {
                             context = this@InCallActivity,
                             address = address,
                         )
+                    },
+                    onDeclineViaWhatsApp = { message ->
+                        val number = primaryCall?.number.orEmpty()
+                        CallManager.rejectPrimaryCall(null)
+                        if (number.isNotBlank()) {
+                            DirectChatHelper.launchWhatsAppWithMessage(
+                                context = this@InCallActivity,
+                                rawNumber = number,
+                                message = message,
+                                defaultCountryIso = defaultIso,
+                            )
+                        }
                     },
                 )
             }

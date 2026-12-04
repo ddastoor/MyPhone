@@ -22,6 +22,10 @@ enum class DirectChatPlatform(
  */
 object DirectChatHelper {
 
+    const val WHATSAPP_PACKAGE = "com.whatsapp"
+    const val WHATSAPP_BUSINESS_PACKAGE = "com.whatsapp.w4b"
+    val WHATSAPP_PACKAGES = listOf(WHATSAPP_PACKAGE, WHATSAPP_BUSINESS_PACKAGE)
+
     fun normalizeE164ForChat(
         rawNumber: String,
         defaultCountryIso: String = "US",
@@ -63,14 +67,151 @@ object DirectChatHelper {
         }
     }
 
+    fun buildWhatsAppMessageUri(
+        rawNumber: String,
+        message: String,
+        defaultCountryIso: String = "US",
+    ): String {
+        val normalized = normalizeE164ForChat(rawNumber, defaultCountryIso)
+        if (normalized.isEmpty()) return ""
+        val digitsOnly = normalized.removePrefix("+")
+        if (digitsOnly.isEmpty()) return ""
+        val cleanMessage = message.trim()
+        return if (cleanMessage.isEmpty()) {
+            "whatsapp://send?phone=$digitsOnly"
+        } else {
+            "whatsapp://send?phone=$digitsOnly&text=${Uri.encode(cleanMessage)}"
+        }
+    }
+
+    fun buildWhatsAppMessageIntent(
+        rawNumber: String,
+        message: String = "",
+        defaultCountryIso: String = "US",
+        packageName: String? = null,
+    ): Intent? {
+        val uriString = buildWhatsAppMessageUri(rawNumber, message, defaultCountryIso)
+        if (uriString.isEmpty()) return null
+        return Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
+            if (!packageName.isNullOrBlank()) {
+                setPackage(packageName)
+            }
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+    }
+
+    fun buildSmsWithBodyIntent(
+        rawNumber: String,
+        message: String = "",
+        defaultCountryIso: String = "US",
+    ): Intent? {
+        val normalized = normalizeE164ForChat(rawNumber, defaultCountryIso)
+        if (normalized.isEmpty()) return null
+        return Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$normalized")).apply {
+            val cleanMessage = message.trim()
+            if (cleanMessage.isNotEmpty()) {
+                putExtra("sms_body", cleanMessage)
+            }
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+    }
+
+    fun launchWhatsAppWithMessage(
+        context: Context,
+        rawNumber: String,
+        message: String = "",
+        defaultCountryIso: String = "US",
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val genericIntent = buildWhatsAppMessageIntent(
+            rawNumber = rawNumber,
+            message = message,
+            defaultCountryIso = defaultCountryIso,
+            packageName = null,
+        )
+        if (genericIntent == null) {
+            val msg = "Enter a valid phone number for WhatsApp"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        for (pkg in WHATSAPP_PACKAGES) {
+            val targeted = buildWhatsAppMessageIntent(
+                rawNumber = rawNumber,
+                message = message,
+                defaultCountryIso = defaultCountryIso,
+                packageName = pkg,
+            ) ?: continue
+            if (isResolvable(context, targeted)) {
+                val started = runCatching {
+                    context.startActivity(targeted)
+                    true
+                }.getOrDefault(false)
+                if (started) return true
+            }
+        }
+
+        val launchedGeneric = runCatching {
+            context.startActivity(genericIntent)
+            true
+        }.getOrDefault(false)
+        if (launchedGeneric) return true
+
+        val smsIntent = buildSmsWithBodyIntent(rawNumber, message, defaultCountryIso)
+        val fallbackLaunched = smsIntent != null && runCatching {
+            context.startActivity(smsIntent)
+            true
+        }.getOrDefault(false)
+        val msg = if (fallbackLaunched) {
+            "WhatsApp is not installed; opened SMS instead"
+        } else {
+            "WhatsApp is not installed on this device"
+        }
+        onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        return fallbackLaunched
+    }
+
     fun launchDirectChat(
         context: Context,
         rawNumber: String,
         platform: DirectChatPlatform,
         defaultCountryIso: String = "US",
         onFeedback: ((String) -> Unit)? = null,
+        initialMessage: String = "",
     ): Boolean {
-        val intent = buildPlatformIntent(rawNumber, platform, defaultCountryIso)
+        val cleanMessage = initialMessage.trim()
+        if (platform == DirectChatPlatform.WHATSAPP) {
+            if (cleanMessage.isNotEmpty()) {
+                return launchWhatsAppWithMessage(
+                    context = context,
+                    rawNumber = rawNumber,
+                    message = cleanMessage,
+                    defaultCountryIso = defaultCountryIso,
+                    onFeedback = onFeedback,
+                )
+            }
+            for (pkg in WHATSAPP_PACKAGES) {
+                val targeted = buildWhatsAppMessageIntent(
+                    rawNumber = rawNumber,
+                    message = "",
+                    defaultCountryIso = defaultCountryIso,
+                    packageName = pkg,
+                ) ?: break
+                if (isResolvable(context, targeted)) {
+                    val started = runCatching {
+                        context.startActivity(targeted)
+                        true
+                    }.getOrDefault(false)
+                    if (started) return true
+                }
+            }
+        }
+
+        val intent = if (platform == DirectChatPlatform.SMS && cleanMessage.isNotEmpty()) {
+            buildSmsWithBodyIntent(rawNumber, cleanMessage, defaultCountryIso)
+        } else {
+            buildPlatformIntent(rawNumber, platform, defaultCountryIso)
+        }
         if (intent == null) {
             val msg = "Enter a valid phone number for ${platform.label}"
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -84,7 +225,11 @@ object DirectChatHelper {
         if (launched) return true
 
         if (platform != DirectChatPlatform.SMS) {
-            val smsIntent = buildPlatformIntent(rawNumber, DirectChatPlatform.SMS, defaultCountryIso)
+            val smsIntent = if (cleanMessage.isNotEmpty()) {
+                buildSmsWithBodyIntent(rawNumber, cleanMessage, defaultCountryIso)
+            } else {
+                buildPlatformIntent(rawNumber, DirectChatPlatform.SMS, defaultCountryIso)
+            }
             val fallbackLaunched = smsIntent != null && runCatching {
                 context.startActivity(smsIntent)
                 true
@@ -101,5 +246,11 @@ object DirectChatHelper {
         val msg = "No messaging app available"
         onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         return false
+    }
+
+    private fun isResolvable(context: Context, intent: Intent): Boolean {
+        return runCatching {
+            context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+        }.getOrDefault(false)
     }
 }

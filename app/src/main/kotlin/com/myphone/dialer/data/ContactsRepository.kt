@@ -258,7 +258,14 @@ class ContactsRepository(
         }
 
         if (!forceLocalForTtl && existingContact == null && hasWriteContactsPermission()) {
-            val inserted = insertSystemContact(cleanName, cleanPhone, email.trim(), isFavorite)
+            val inserted = insertSystemContact(
+                name = cleanName,
+                phone = cleanPhone,
+                email = email.trim(),
+                isFavorite = isFavorite,
+                postalAddress = postalAddress.trim(),
+                notes = notes.trim(),
+            )
             if (inserted) {
                 refresh()
                 return true
@@ -495,6 +502,8 @@ class ContactsRepository(
         phone: String,
         email: String,
         isFavorite: Boolean,
+        postalAddress: String = "",
+        notes: String = "",
     ): Boolean {
         return runCatching {
             val ops = ArrayList<ContentProviderOperation>()
@@ -542,6 +551,34 @@ class ContactsRepository(
                             ContactsContract.CommonDataKinds.Email.TYPE,
                             ContactsContract.CommonDataKinds.Email.TYPE_HOME,
                         )
+                        .build()
+                )
+            }
+            if (postalAddress.isNotEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE,
+                        )
+                        .withValue(ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS, postalAddress)
+                        .withValue(
+                            ContactsContract.CommonDataKinds.StructuredPostal.TYPE,
+                            ContactsContract.CommonDataKinds.StructuredPostal.TYPE_HOME,
+                        )
+                        .build()
+                )
+            }
+            if (notes.isNotEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE,
+                        )
+                        .withValue(ContactsContract.CommonDataKinds.Note.NOTE, notes)
                         .build()
                 )
             }

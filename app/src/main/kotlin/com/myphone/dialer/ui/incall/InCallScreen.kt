@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMerge
 import androidx.compose.material.icons.automirrored.rounded.Message
@@ -67,6 +68,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -106,6 +109,7 @@ import kotlin.math.roundToInt
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.domain.calllog.CallContextSummary
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
@@ -180,6 +184,7 @@ fun InCallScreen(
     onEscalateToMeet: (() -> Unit)? = null,
     onStartTimer: ((Int) -> Unit)? = null,
     onNavigateToAddress: ((String) -> Unit)? = null,
+    onDeclineViaWhatsApp: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val primary = state.primaryCall
@@ -921,24 +926,71 @@ fun InCallScreen(
     }
 
     if (showQuickReplies) {
+        var sendViaWhatsApp by remember { mutableStateOf(false) }
+        fun dispatchQuickDecline(reply: String) {
+            showQuickReplies = false
+            if (sendViaWhatsApp) {
+                if (onDeclineViaWhatsApp != null) {
+                    onDeclineViaWhatsApp(reply)
+                } else {
+                    onDecline(null)
+                    val callerNumber = primary?.number.orEmpty()
+                    if (callerNumber.isNotBlank()) {
+                        DirectChatHelper.launchWhatsAppWithMessage(context, callerNumber, reply)
+                    }
+                }
+            } else {
+                onDecline(reply)
+            }
+        }
         AlertDialog(
             onDismissRequest = { showQuickReplies = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
             containerColor = Color.White,
             titleContentColor = InCallOnBackground,
             textContentColor = InCallOnBackground,
             title = { Text("Decline with message", color = InCallOnBackground) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { sendViaWhatsApp = !sendViaWhatsApp },
+                    ) {
+                        Text(
+                            text = "Send via WhatsApp",
+                            color = InCallOnBackground,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = sendViaWhatsApp,
+                            onCheckedChange = { sendViaWhatsApp = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = InCallStatusAccent,
+                                uncheckedThumbColor = InCallOnBackgroundSecondary,
+                                uncheckedTrackColor = GoogleSurfaceContainerLowLight,
+                                uncheckedBorderColor = InCallOnBackgroundSecondary,
+                            ),
+                            modifier = Modifier.testTag("incall_decline_via_whatsapp_switch"),
+                        )
+                    }
                     state.busyDeclineMessage?.takeIf { it.isNotBlank() }?.let { busyReply ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = GoogleBluePrimaryContainerLight,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    showQuickReplies = false
-                                    onDecline(busyReply)
-                                }
+                                .clickable { dispatchQuickDecline(busyReply) }
                                 .testTag("incall_busy_decline_option"),
                         ) {
                             Text(
@@ -956,10 +1008,7 @@ fun InCallScreen(
                             color = GoogleSurfaceContainerLowLight,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    showQuickReplies = false
-                                    onDecline(reply)
-                                },
+                                .clickable { dispatchQuickDecline(reply) },
                         ) {
                             Text(
                                 text = reply,

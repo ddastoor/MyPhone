@@ -40,9 +40,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Dialpad
@@ -94,6 +97,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.BuildConfig
+import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
@@ -101,8 +105,11 @@ import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.export.CallDossierFormatter
 import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.domain.telecom.GeminiPromptHelper
+import com.myphone.dialer.domain.telecom.GoogleLensHelper
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
@@ -110,6 +117,7 @@ import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.SharedContactImportDialog
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallActivity
@@ -148,7 +156,9 @@ fun MainPhoneScreen(
     val inCallState by viewModel.inCallState.collectAsState()
     val hasCalendarPermission by viewModel.hasCalendarPermission.collectAsState()
     val upcomingMeetingDialIn by viewModel.upcomingMeetingDialIn.collectAsState()
+    val todayCalendarEvents by viewModel.todayCalendarEvents.collectAsState()
     val recentCompletedCallFollowUp by viewModel.recentCompletedCallFollowUp.collectAsState()
+    val pendingSharedContact by viewModel.pendingSharedContact.collectAsState()
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -356,6 +366,24 @@ fun MainPhoneScreen(
                         onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
                         onCompleteReminder = viewModel::completeCallbackReminder,
                         onAddBlockRuleWithExpiry = viewModel::addBlockRule,
+                        onLaunchDirectChatWithMessage = { platform, number, message ->
+                            DirectChatHelper.launchDirectChat(
+                                context = context,
+                                rawNumber = number,
+                                platform = platform,
+                                defaultCountryIso = defaultCountryIso,
+                                initialMessage = message,
+                            )
+                        },
+                        onGeminiScamCheck = { entry ->
+                            val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
+                                rawNumber = entry.number,
+                                defaultCountryIso = defaultCountryIso,
+                                spamCategory = entry.spamCategory,
+                                spamReasons = listOfNotNull(entry.blockReasonLabel),
+                            )
+                            GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                        },
                     )
                 }
                 if (confirmClearAll) {
@@ -393,6 +421,7 @@ fun MainPhoneScreen(
                                     onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
                                     onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
                                     onOpenSettings = { viewModel.openSubDestination(SubDestination.SETTINGS) },
+                                    onScanWithLens = { GoogleLensHelper.launchGoogleLens(context) },
                                 )
 
                                 if (inCallState.hasActiveOrRingingCall) {
@@ -506,6 +535,19 @@ fun MainPhoneScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    val prompt = GeminiPromptHelper.buildPreCallPrepPrompt(
+                                                        contactName = null,
+                                                        phoneNumber = meeting.bridge.dialableString,
+                                                        upcomingMeetingTitle = meeting.title,
+                                                    )
+                                                    GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                                },
+                                                modifier = Modifier.testTag("meeting_dialin_gemini_prep"),
+                                            ) {
+                                                Text("Prep")
                                             }
                                             TextButton(
                                                 onClick = { placeCall(meeting.bridge.dialableString) },
@@ -636,6 +678,38 @@ fun MainPhoneScreen(
                                                     },
                                                     modifier = Modifier.testTag("action_pay_number"),
                                                 )
+                                                AssistChip(
+                                                    onClick = {
+                                                        val msg = followUp.latestNote?.takeIf { it.isNotBlank() }
+                                                            ?: "Hi $who, tried reaching you by phone — let's connect on WhatsApp when free."
+                                                        DirectChatHelper.launchWhatsAppWithMessage(
+                                                            context = context,
+                                                            rawNumber = followUp.number,
+                                                            message = msg,
+                                                            defaultCountryIso = defaultCountryIso,
+                                                        )
+                                                    },
+                                                    label = { Text("Try on WhatsApp") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    },
+                                                    modifier = Modifier.testTag("followup_action_try_whatsapp"),
+                                                )
+                                                AssistChip(
+                                                    onClick = {
+                                                        val prompt = GeminiPromptHelper.buildFollowUpDraftPrompt(
+                                                            contactName = followUp.displayName,
+                                                            phoneNumber = followUp.number,
+                                                            callNotes = listOfNotNull(followUp.latestNote?.takeIf { it.isNotBlank() }),
+                                                        )
+                                                        GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                                    },
+                                                    label = { Text("Draft with Gemini") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    },
+                                                    modifier = Modifier.testTag("followup_action_gemini"),
+                                                )
                                             }
                                         }
                                     }
@@ -753,6 +827,24 @@ fun MainPhoneScreen(
                                             onSnoozeReminder = { id -> viewModel.snoozeCallbackReminder(id) },
                                             onCompleteReminder = viewModel::completeCallbackReminder,
                                             onAddBlockRuleWithExpiry = viewModel::addBlockRule,
+                                            onLaunchDirectChatWithMessage = { platform, number, message ->
+                                                DirectChatHelper.launchDirectChat(
+                                                    context = context,
+                                                    rawNumber = number,
+                                                    platform = platform,
+                                                    defaultCountryIso = defaultCountryIso,
+                                                    initialMessage = message,
+                                                )
+                                            },
+                                            onGeminiScamCheck = { entry ->
+                                                val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
+                                                    rawNumber = entry.number,
+                                                    defaultCountryIso = defaultCountryIso,
+                                                    spamCategory = entry.spamCategory,
+                                                    spamReasons = listOfNotNull(entry.blockReasonLabel),
+                                                )
+                                                GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                            },
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -774,6 +866,14 @@ fun MainPhoneScreen(
                                             onCallNumber = ::placeCall,
                                             onMarkRead = viewModel::markVoicemailRead,
                                             onDeleteVoicemail = viewModel::deleteVoicemail,
+                                            onGeminiSummarizeVoicemail = { vm ->
+                                                val prompt = GeminiPromptHelper.buildFollowUpDraftPrompt(
+                                                    contactName = vm.senderName,
+                                                    phoneNumber = vm.number,
+                                                    voicemailTranscript = vm.transcription,
+                                                )
+                                                GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                            },
                                         )
                                     }
                                 }
@@ -825,6 +925,23 @@ fun MainPhoneScreen(
                                 placeCall(meeting.bridge.dialableString)
                                 viewModel.closeDialpad()
                             },
+                            onSetMorningAlarm = { hour, minute, label ->
+                                WorkspaceActionsHelper.launchClockAlarm(
+                                    context = context,
+                                    hour = hour,
+                                    minute = minute,
+                                    message = label,
+                                )
+                            },
+                            onLaunchDirectChatWithMessage = { platform, number, message ->
+                                DirectChatHelper.launchDirectChat(
+                                    context = context,
+                                    rawNumber = number,
+                                    platform = platform,
+                                    defaultCountryIso = defaultCountryIso,
+                                    initialMessage = message,
+                                )
+                            },
                         )
                     }
                 }
@@ -872,6 +989,14 @@ fun MainPhoneScreen(
                     PhoneNumberNormalizer.numbersMatch(phone.number, note.phoneNumber, defaultCountryIso)
                 }
             }
+        }
+        val matchedMeetingTitle = remember(todayCalendarEvents, freshContact) {
+            CalendarRepository.findMatchingCallerEvent(
+                events = todayCalendarEvents,
+                callerName = freshContact.displayName,
+                callerNumber = freshContact.primaryNumber,
+                callerEmail = freshContact.email,
+            )?.title
         }
 
         ContactDetailSheet(
@@ -974,6 +1099,59 @@ fun MainPhoneScreen(
             onPayNumber = { number ->
                 PaymentLaunchHelper.launchPayNumber(context, number, defaultCountryIso)
             },
+            defaultCountryIso = defaultCountryIso,
+            upcomingMeetingTitle = matchedMeetingTitle,
+            onWhatsAppCall = { c ->
+                WhatsAppIntegrationHelper.launchWhatsAppCall(
+                    context = context,
+                    rawNumber = c.primaryNumber,
+                    contactId = if (c.isLocalOnly) null else c.id,
+                    defaultCountryIso = defaultCountryIso,
+                )
+            },
+            onShareVCard = { c ->
+                DocumentShareHelper.launchShareVCard(context, c)
+            },
+            onGeminiDraftFollowUp = { c ->
+                val notesList = buildList {
+                    if (c.notes.isNotBlank()) add(c.notes)
+                    contactNotes.map { it.noteText.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                    contactCalls.mapNotNull { it.note?.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                }.distinct()
+                val dossier = CallDossierFormatter.formatMarkdown(c, contactCalls, contactNotes)
+                val prompt = GeminiPromptHelper.buildFollowUpDraftPrompt(
+                    contactName = c.displayName,
+                    phoneNumber = c.primaryNumber,
+                    callNotes = notesList,
+                    dossierSummary = dossier.take(800),
+                )
+                GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+            },
+            onGeminiPrepCall = { c ->
+                val pinned = buildList {
+                    if (c.notes.isNotBlank()) add(c.notes)
+                    contactNotes.map { it.noteText.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                }.distinct()
+                val lastCall = contactCalls.firstOrNull()?.let {
+                    "${it.type.name.lowercase().replaceFirstChar { ch -> ch.uppercase() }} (${PhoneDisplayFormatter.formatDuration(it.durationSeconds)})"
+                }
+                val prompt = GeminiPromptHelper.buildPreCallPrepPrompt(
+                    contactName = c.displayName,
+                    phoneNumber = c.primaryNumber,
+                    pinnedNotes = pinned,
+                    lastCallSummary = lastCall,
+                    upcomingMeetingTitle = matchedMeetingTitle,
+                )
+                GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+            },
+            onSetMorningAlarm = { hour, minute, label ->
+                WorkspaceActionsHelper.launchClockAlarm(
+                    context = context,
+                    hour = hour,
+                    minute = minute,
+                    message = label,
+                )
+            },
         )
     }
 
@@ -1010,6 +1188,39 @@ fun MainPhoneScreen(
                 showCreateContactDialog = false
                 editingContact = null
             },
+            onScanWithLens = { GoogleLensHelper.launchGoogleLens(context) },
+        )
+    }
+
+    pendingSharedContact?.let { sharedCard ->
+        SharedContactImportDialog(
+            initialCard = sharedCard,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = viewModel::dismissSharedContactImport,
+            onSave = { name, phone, email, address, notes, expiresAtMillis ->
+                viewModel.saveContact(
+                    displayName = name,
+                    phoneNumber = phone,
+                    email = email,
+                    notes = notes,
+                    expiresAtMillis = expiresAtMillis,
+                    postalAddress = address,
+                )
+                viewModel.dismissSharedContactImport()
+            },
+            onDial = { number ->
+                viewModel.dismissSharedContactImport()
+                placeCall(number)
+            },
+            onWhatsApp = { number ->
+                viewModel.dismissSharedContactImport()
+                DirectChatHelper.launchWhatsAppWithMessage(
+                    context = context,
+                    rawNumber = number,
+                    message = "",
+                    defaultCountryIso = defaultCountryIso,
+                )
+            },
         )
     }
 
@@ -1033,7 +1244,9 @@ private fun GooglePhoneSearchBar(
     onOpenCallInsights: () -> Unit,
     onOpenBlockedNumbers: () -> Unit,
     onOpenSettings: () -> Unit,
+    onScanWithLens: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -1052,7 +1265,7 @@ private fun GooglePhoneSearchBar(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -1060,7 +1273,7 @@ private fun GooglePhoneSearchBar(
                 contentDescription = "Search",
                 tint = MaterialTheme.colorScheme.primary,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
@@ -1104,7 +1317,26 @@ private fun GooglePhoneSearchBar(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
+                IconButton(
+                    onClick = {
+                        if (onScanWithLens != null) {
+                            onScanWithLens()
+                        } else {
+                            GoogleLensHelper.launchGoogleLens(context)
+                        }
+                    },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("search_bar_lens_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CameraAlt,
+                        contentDescription = "Scan with Google Lens",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {

@@ -12,6 +12,7 @@ import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedCallLog
 import com.myphone.dialer.data.BlockedNumbersRepository
 import com.myphone.dialer.data.CallNote
+import com.myphone.dialer.data.CalendarEventSnapshot
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.CallbackReminderStatus
 import com.myphone.dialer.data.CallerIdAnnouncerMode
@@ -49,6 +50,7 @@ import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamReputationRecord
+import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.system.SpamShieldTileService
 import com.myphone.dialer.telecom.CallManager
@@ -126,6 +128,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _upcomingMeetingDialIn = MutableStateFlow<UpcomingMeetingDialIn?>(null)
     val upcomingMeetingDialIn: StateFlow<UpcomingMeetingDialIn?> = _upcomingMeetingDialIn.asStateFlow()
+
+    private val _todayCalendarEvents = MutableStateFlow<List<CalendarEventSnapshot>>(emptyList())
+    val todayCalendarEvents: StateFlow<List<CalendarEventSnapshot>> = _todayCalendarEvents.asStateFlow()
+
+    private val _pendingSharedContact = MutableStateFlow<ParsedBusinessCard?>(null)
+    val pendingSharedContact: StateFlow<ParsedBusinessCard?> = _pendingSharedContact.asStateFlow()
 
     private var dismissedMeetingEventId: Long? = null
 
@@ -294,12 +302,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _hasCalendarPermission.value = granted
         if (!granted) {
             _upcomingMeetingDialIn.value = null
+            _todayCalendarEvents.value = emptyList()
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
             val events = runCatching {
                 container.calendarRepository.queryTodayAndUpcomingEvents()
             }.getOrDefault(emptyList())
+            _todayCalendarEvents.value = events
             val next = com.myphone.dialer.data.CalendarRepository.findNextMeetingDialIn(events)
             _upcomingMeetingDialIn.value = if (next != null && next.eventId == dismissedMeetingEventId) {
                 null
@@ -307,6 +317,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 next
             }
         }
+    }
+
+    fun presentSharedContactImport(card: ParsedBusinessCard) {
+        _pendingSharedContact.value = card
+    }
+
+    fun dismissSharedContactImport() {
+        _pendingSharedContact.value = null
     }
 
     fun dismissNextMeetingCard() {
@@ -415,6 +433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notes: String = "",
         existing: PhoneContact? = null,
         expiresAtMillis: Long? = null,
+        postalAddress: String = "",
     ): Boolean {
         val ok = container.contactsRepository.saveContact(
             displayName = displayName,
@@ -425,6 +444,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             notes = notes,
             existingContact = existing,
             expiresAtMillis = expiresAtMillis,
+            postalAddress = postalAddress,
         )
         container.callLogRepository.refresh()
         return ok

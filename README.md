@@ -3,11 +3,11 @@
 A clean, Material 3 Google Phone clone for private personal use (`com.myphone.dialer`), built with Jetpack Compose, Android Telecom (`InCallService` + `CallScreeningService`), and wildcard (`*` / `?`) call-blocking support.
 
 ## Download & Installable APK
-- **GitHub Releases:** [Latest Release (`MyPhone-v1.10.0.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
+- **GitHub Releases:** [Latest Release (`MyPhone-v1.11.0.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
 - **Local Release Build:** `dist/MyPhone-v<version>.apk` (and `MyPhone-installable.apk`), R8-shrunk, signed with APK Signature Schemes v1, v2, and v3, and 16 KB page-aligned.
 - **Version Sync (Single Source of Truth):**
   - [`version.properties`](./version.properties) defines `VERSION_NAME` and `VERSION_CODE`.
-  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.10.0`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.10.0.apk`) and GitHub Release tag (`v1.10.0`).
+  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.11.0`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.11.0.apk`) and GitHub Release tag (`v1.11.0`).
 - **Compatibility:**
   - Works on **all Android 10+ phones** (Pixel, Samsung One UI, OnePlus/Oppo/Realme OxygenOS/ColorOS, Xiaomi/Redmi/Poco HyperOS/MIUI, Vivo/iQOO FuntouchOS, Motorola, Sony, Nothing, etc.) as well as **future Android releases** (`minSdk = 29`, `targetSdk = 36`, universal `arm64-v8a`/`armeabi-v7a`/`x86`/`x86_64`).
   - Dual-SIM support (`STATE_SELECT_PHONE_ACCOUNT` SIM chooser dialog with "Set as default for calls", active SIM badges, and per-contact preferred SIM selection).
@@ -17,9 +17,9 @@ A clean, Material 3 Google Phone clone for private personal use (`com.myphone.di
 ### Installing on Any Android Phone (Pixel or Non-Pixel)
 Via ADB:
 ```bash
-adb install -r dist/MyPhone-v1.10.0.apk
+adb install -r dist/MyPhone-v1.11.0.apk
 ```
-Or download `MyPhone-v1.10.0.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
+Or download `MyPhone-v1.11.0.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
 
 On first launch (or whenever it is not the default phone app), the app automatically checks `RoleManager.ROLE_DIALER` (with `ACTION_CHANGE_DEFAULT_DIALER` fallback for older/OEM skins) and pops up the Android **Default Phone App chooser**.
 
@@ -58,11 +58,12 @@ On first launch (or whenever it is not the default phone app), the app automatic
     - **Google Meet, Tasks & Keep:** One-tap **Video Call (Meet)** (`com.google.android.apps.tachyon`) from Contacts, Recents, and `InCallScreen`, plus a dismissible **Post-Call Follow-Up** card routing call notes and follow-ups directly to **Google Tasks**, **Google Keep**, or the system chooser.
     - **Google Docs & Google Sheets Exports:** Compile Markdown/HTML **Contact Call Dossiers** (`CallDossierFormatter`) for **Google Docs** or SAF `.md` Drive saving, and export filtered call logs (including billable minutes & SIM slots) as RFC-4180 `.csv` via `CallLogCsvExporter` for **Google Sheets**.
     - **System Apps & Android Surfaces:** Floating text selection `"Dial / Chat"` (`ACTION_PROCESS_TEXT`), Contact/In-Call **Maps `geo:`** navigation chip, 1-tap **Follow-Up Email (`mailto:`)**, In-Call **Clock Timer (`AlarmClock.ACTION_SET_TIMER`)** presets, clipboard-assisted **UPI / Pay Number**, Quick Settings **Spam Shield Tile (`TileService`)** with 60-minute Strict Focus Shield mode, **Speed Dial** & **Follow-Up** Home Screen widgets (`AppWidgetProvider`), and dynamic launcher shortcuts (`ShortcutManagerCompat`).
+    - **WhatsApp, Gemini, Clock Time-Zone Guard & Google Lens Integrations:** Decline incoming calls directly via **WhatsApp / WhatsApp Business** (`com.whatsapp` / `com.whatsapp.w4b`) with quick templates, 1-tap VoIP/video escalation, and `FileProvider` `.vcf` vCard sharing (`VCardCodec`); hand off call notes, voicemail transcripts, meeting prep, and anonymized scam checks to **Google Gemini** (`GeminiPromptHelper`); schedule audible **Clock Alarms** (`AlarmClock.ACTION_SET_ALARM`) alongside callbacks or off-hours international numbers (`CountryTimeZoneResolver` "Set 9 AM Alarm" guard); and launch **Google Lens** or share scanned cards/files into `ShareImportActivity` (`BusinessCardOcrParser` + `VCardCodec`) with pre-filled save, dial, and WhatsApp actions.
   - **Settings:** Blocked numbers & wildcard rules, Spam protection mode, Repeat-caller & schedule mode controls, Hide blocked/spam from All Recents toggle, Call Insights shortcut, Full MyPhone Vault export/import, Vibrate on call connect & Desk Auto-Speakerphone toggles, Flip-to-Silence & offline Caller ID announcer, Speed-Dial (`2`–`9`) contact-picker manager, Caller ID & spam, Theme (System / Light / Dark + Material You dynamic color with clean fallback on non-Pixel skins), Contact sort order, Dialpad tones & haptics, Quick responses, Voicemail number, Calling accounts (with OEM fallback intents), Device & background reliability, and About (synced version & build number).
 
 ## Building, Testing, & Releasing
 ```bash
-# Run all 223 unit, integration, and Robolectric Compose UI gesture, pixel-render & file-picker tests
+# Run all 242 unit, integration, and Robolectric Compose UI gesture, pixel-render & file-picker tests
 ./gradlew testDebugUnitTest
 
 # Build and verify aligned/signed APK matching version.properties

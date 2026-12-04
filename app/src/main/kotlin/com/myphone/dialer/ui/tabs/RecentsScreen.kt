@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -76,6 +77,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
@@ -83,8 +85,10 @@ import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
+import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.CallbackReminderDialog
@@ -134,6 +138,8 @@ fun RecentsScreen(
     onCompleteReminder: ((Long) -> Unit)? = null,
     onAddBlockRuleWithExpiry: ((pattern: String, label: String, expiresAtMillis: Long?) -> AddRuleResult)? = null,
     onMeetVideoCall: ((String) -> Unit)? = null,
+    onLaunchDirectChatWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
+    onGeminiScamCheck: ((CallLogEntry) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
@@ -253,6 +259,20 @@ fun RecentsScreen(
                                     VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
                                 }
                             },
+                            defaultCountryIso = defaultCountryIso,
+                            onGeminiScamCheck = {
+                                if (onGeminiScamCheck != null) {
+                                    onGeminiScamCheck(item.primaryEntry)
+                                } else {
+                                    val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
+                                        rawNumber = item.primaryEntry.number,
+                                        defaultCountryIso = defaultCountryIso,
+                                        spamCategory = item.primaryEntry.spamCategory,
+                                        spamReasons = listOfNotNull(item.primaryEntry.blockReasonLabel),
+                                    )
+                                    GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                }
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -311,6 +331,20 @@ fun RecentsScreen(
                                     VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
                                 }
                             },
+                            defaultCountryIso = defaultCountryIso,
+                            onGeminiScamCheck = {
+                                if (onGeminiScamCheck != null) {
+                                    onGeminiScamCheck(item.primaryEntry)
+                                } else {
+                                    val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
+                                        rawNumber = item.primaryEntry.number,
+                                        defaultCountryIso = defaultCountryIso,
+                                        spamCategory = item.primaryEntry.spamCategory,
+                                        spamReasons = listOfNotNull(item.primaryEntry.blockReasonLabel),
+                                    )
+                                    GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                }
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -367,6 +401,20 @@ fun RecentsScreen(
                                     onMeetVideoCall(item.primaryEntry.number)
                                 } else {
                                     VideoCallIntegrationHelper.launchMeetVideoCall(context, item.primaryEntry.number)
+                                }
+                            },
+                            defaultCountryIso = defaultCountryIso,
+                            onGeminiScamCheck = {
+                                if (onGeminiScamCheck != null) {
+                                    onGeminiScamCheck(item.primaryEntry)
+                                } else {
+                                    val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
+                                        rawNumber = item.primaryEntry.number,
+                                        defaultCountryIso = defaultCountryIso,
+                                        spamCategory = item.primaryEntry.spamCategory,
+                                        spamReasons = listOfNotNull(item.primaryEntry.blockReasonLabel),
+                                    )
+                                    GeminiPromptHelper.launchGeminiPrompt(context, prompt)
                                 }
                             },
                             onDelete = {
@@ -459,6 +507,15 @@ fun RecentsScreen(
     }
 
     directChatNumber?.let { targetNumber ->
+        val matchedContact = contacts.firstOrNull { contact ->
+            contact.phones.any { phone ->
+                PhoneNumberNormalizer.numbersMatch(phone.number, targetNumber, defaultCountryIso)
+            }
+        }
+        val latestNoteForNumber = allCallLogs.firstOrNull { log ->
+            !log.note.isNullOrBlank() &&
+                PhoneNumberNormalizer.numbersMatch(log.number, targetNumber, defaultCountryIso)
+        }?.note.orEmpty()
         DirectChatChooserDialog(
             rawNumber = targetNumber,
             defaultCountryIso = defaultCountryIso,
@@ -470,6 +527,9 @@ fun RecentsScreen(
                     DirectChatHelper.launchDirectChat(context, number, platform, defaultCountryIso)
                 }
             },
+            latestNote = latestNoteForNumber,
+            contactAddress = matchedContact?.postalAddress.orEmpty(),
+            onSelectPlatformWithMessage = onLaunchDirectChatWithMessage,
         )
     }
 
@@ -797,8 +857,11 @@ private fun RecentCallRow(
     onDirectChat: (() -> Unit)? = null,
     onRemind: (() -> Unit)? = null,
     onMeetVideo: (() -> Unit)? = null,
+    defaultCountryIso: String = "US",
+    onGeminiScamCheck: (() -> Unit)? = null,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
     val entry = item.primaryEntry
     val isMissed = entry.type == CallDirectionType.MISSED
     val isBlocked = entry.type == CallDirectionType.BLOCKED
@@ -1024,6 +1087,29 @@ private fun RecentCallRow(
                                     label = "Note",
                                     onClick = onEditNote,
                                     modifier = Modifier.testTag("recent_action_note_${entry.id}"),
+                                )
+                            }
+                            val showScamCheck = entry.isSpamEntry ||
+                                entry.cachedName.isNullOrBlank() ||
+                                CountryTimeZoneResolver.isForeignNumber(entry.number, defaultCountryIso)
+                            if (showScamCheck) {
+                                ActionChip(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    label = "Check Scam in Gemini",
+                                    onClick = {
+                                        if (onGeminiScamCheck != null) {
+                                            onGeminiScamCheck()
+                                        } else {
+                                            val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
+                                                rawNumber = entry.number,
+                                                defaultCountryIso = defaultCountryIso,
+                                                spamCategory = entry.spamCategory,
+                                                spamReasons = listOfNotNull(entry.blockReasonLabel),
+                                            )
+                                            GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("recent_action_gemini_scam_check"),
                                 )
                             }
                             ActionChip(Icons.Rounded.Info, "Details", onShowDetails)

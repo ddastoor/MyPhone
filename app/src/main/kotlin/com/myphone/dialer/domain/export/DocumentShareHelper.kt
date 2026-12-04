@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.myphone.dialer.data.PhoneContact
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -186,6 +187,58 @@ object DocumentShareHelper {
         }.getOrDefault(false)
         if (!startedChooser) {
             val msg = "No spreadsheet app available"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+        return startedChooser
+    }
+
+    fun launchShareVCard(
+        context: Context,
+        contact: PhoneContact,
+        targetPackage: String? = null,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val vcard = VCardCodec.exportVCard(contact)
+        val fileName = VCardCodec.suggestedVcfFileName(contact)
+        val uri = writeExportFileAndGetUri(context, fileName, vcard)
+        if (uri == null) {
+            val msg = "Unable to prepare contact card (.vcf)"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        if (!targetPackage.isNullOrBlank()) {
+            val targeted = Intent(Intent.ACTION_SEND).apply {
+                type = "text/x-vcard"
+                putExtra(Intent.EXTRA_SUBJECT, contact.displayName)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                setPackage(targetPackage)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (isResolvable(context, targeted)) {
+                val started = runCatching {
+                    context.startActivity(targeted)
+                    true
+                }.getOrDefault(false)
+                if (started) return true
+            }
+        }
+
+        val genericSend = Intent(Intent.ACTION_SEND).apply {
+            type = "text/x-vcard"
+            putExtra(Intent.EXTRA_SUBJECT, contact.displayName)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val startedChooser = runCatching {
+            val chooser = Intent.createChooser(genericSend, "Share contact (.vcf)").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+        if (!startedChooser) {
+            val msg = "No app available to share contact card"
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
         return startedChooser

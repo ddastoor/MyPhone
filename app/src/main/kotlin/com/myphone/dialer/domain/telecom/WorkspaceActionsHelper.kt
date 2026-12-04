@@ -220,6 +220,54 @@ object WorkspaceActionsHelper {
         return false
     }
 
+    fun buildClockAlarmIntent(
+        hour: Int,
+        minute: Int,
+        message: String,
+        vibrate: Boolean = true,
+        skipUi: Boolean = false,
+    ): Intent {
+        return Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
+            putExtra(AlarmClock.EXTRA_MINUTES, minute.coerceIn(0, 59))
+            putExtra(AlarmClock.EXTRA_MESSAGE, message.trim())
+            putExtra(AlarmClock.EXTRA_VIBRATE, vibrate)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun launchClockAlarm(
+        context: Context,
+        hour: Int,
+        minute: Int,
+        message: String,
+        vibrate: Boolean = true,
+        skipUi: Boolean = false,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val intent = buildClockAlarmIntent(
+            hour = hour,
+            minute = minute,
+            message = message,
+            vibrate = vibrate,
+            skipUi = skipUi,
+        )
+        val started = runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (started) {
+            val formatted = String.format(java.util.Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+            val msg = "Alarm prepared for $formatted"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return true
+        }
+        val msg = "No Clock app available to set alarm"
+        onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        return false
+    }
+
     private fun launchChooserFallback(
         context: Context,
         intent: Intent,
