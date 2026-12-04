@@ -1496,6 +1496,7 @@ fun MainPhoneScreen(
                     rawNumber = c.primaryNumber,
                     contactId = if (c.isLocalOnly) null else c.id,
                     defaultCountryIso = defaultCountryIso,
+                    contactName = c.displayName,
                 )
             },
             onShareVCard = { c ->

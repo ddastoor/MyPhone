@@ -11,4 +11,6 @@
     <string name="tile_spam_shield_label">Spam Shield</string>
     <string name="widget_speed_dial_label">MyPhone Speed Dial</string>
     <string name="widget_followup_label">MyPhone Follow-Ups</string>
+    <string name="whatsapp_accessibility_service_label">Phone WhatsApp Video Call Helper</string>
+    <string name="whatsapp_accessibility_service_description">Automatically taps the Video Call or Voice Call button in WhatsApp right after you initiate a WhatsApp call from MyPhone. Stays completely inactive otherwise and never reads messages.</string>
 </resources>

@@ -9,6 +9,8 @@ import android.net.Uri
 import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.myphone.dialer.telecom.WhatsAppAutoCallEngine
+import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 
 /**
  * Inspects ContactsContract for WhatsApp / WhatsApp Business VoIP & Video MIME rows
@@ -175,6 +177,33 @@ object WhatsAppIntegrationHelper {
         onFeedback: ((String) -> Unit)? = null,
         contactName: String? = null,
     ): Boolean {
+        val autoCallEnabled = WhatsAppCallAccessibilityService.isServiceEnabled(context)
+        val digitsOnly = DirectChatHelper.normalizeE164ForChat(rawNumber, defaultCountryIso)
+            .removePrefix("+")
+
+        if (autoCallEnabled && digitsOnly.isNotEmpty() && VideoCallIntegrationHelper.isNonSystemDialerApp(context)) {
+            for (pkg in WHATSAPP_PACKAGES) {
+                val chatIntent = Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?phone=$digitsOnly")).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (isResolvable(context, chatIntent)) {
+                    WhatsAppAutoCallEngine.arm(
+                        packageName = pkg,
+                        isVideo = preferVideo,
+                        rawNumber = rawNumber,
+                        contactName = contactName,
+                    )
+                    val launched = runCatching {
+                        VideoCallIntegrationHelper.startVideoIntent(context, chatIntent)
+                        true
+                    }.getOrDefault(false)
+                    if (launched) return true
+                    WhatsAppAutoCallEngine.disarm()
+                }
+            }
+        }
+
         val dataRow = lookupWhatsAppDataRow(
             context = context,
             contactId = contactId,
@@ -184,8 +213,6 @@ object WhatsAppIntegrationHelper {
             contactName = contactName,
         )
         if (dataRow != null) {
-            val digitsOnly = DirectChatHelper.normalizeE164ForChat(rawNumber, defaultCountryIso)
-                .removePrefix("+")
             for (pkg in WHATSAPP_PACKAGES) {
                 val targeted = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(dataRow.first, dataRow.second)
@@ -193,6 +220,14 @@ object WhatsAppIntegrationHelper {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 if (isResolvable(context, targeted)) {
+                    if (autoCallEnabled) {
+                        WhatsAppAutoCallEngine.arm(
+                            packageName = pkg,
+                            isVideo = preferVideo,
+                            rawNumber = rawNumber,
+                            contactName = contactName,
+                        )
+                    }
                     val launched = runCatching {
                         VideoCallIntegrationHelper.startWhatsAppContactsDataIntentWithWatchdog(
                             context = context,
@@ -205,6 +240,7 @@ object WhatsAppIntegrationHelper {
                         true
                     }.getOrDefault(false)
                     if (launched) return true
+                    if (autoCallEnabled) WhatsAppAutoCallEngine.disarm()
                 }
             }
         }
@@ -219,11 +255,20 @@ object WhatsAppIntegrationHelper {
                 packageName = pkg,
             ) ?: continue
             if (isResolvable(context, chatIntent)) {
+                if (autoCallEnabled) {
+                    WhatsAppAutoCallEngine.arm(
+                        packageName = pkg,
+                        isVideo = preferVideo,
+                        rawNumber = rawNumber,
+                        contactName = contactName,
+                    )
+                }
                 val launched = runCatching {
                     VideoCallIntegrationHelper.startVideoIntent(context, chatIntent)
                     true
                 }.getOrDefault(false)
                 if (launched) return true
+                if (autoCallEnabled) WhatsAppAutoCallEngine.disarm()
             }
         }
 
@@ -236,11 +281,20 @@ object WhatsAppIntegrationHelper {
             packageName = null,
         )
         if (genericChat != null) {
+            if (autoCallEnabled) {
+                WhatsAppAutoCallEngine.arm(
+                    packageName = WHATSAPP_PACKAGE,
+                    isVideo = preferVideo,
+                    rawNumber = rawNumber,
+                    contactName = contactName,
+                )
+            }
             val launched = runCatching {
                 VideoCallIntegrationHelper.startVideoIntent(context, genericChat)
                 true
             }.getOrDefault(false)
             if (launched) return true
+            if (autoCallEnabled) WhatsAppAutoCallEngine.disarm()
         }
 
         val msg = "WhatsApp is not installed on this device"

@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.CalendarEventSnapshot
@@ -84,6 +88,7 @@ import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.SimAccountOption
+import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactCleanupDialog
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
@@ -174,6 +179,19 @@ fun SettingsScreen(
     var showCalendarContextDialog by remember { mutableStateOf(false) }
     val resolvedHygieneReport = remember(contactHygieneReport, contacts, defaultCountryIso) {
         contactHygieneReport ?: ContactHygieneAnalyzer.analyze(contacts, defaultCountryIso)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isWhatsAppAutoCallEnabled by remember(context) {
+        mutableStateOf(WhatsAppCallAccessibilityService.isServiceEnabled(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isWhatsAppAutoCallEnabled = WhatsAppCallAccessibilityService.isServiceEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val exportVaultLauncher = rememberLauncherForActivityResult(
@@ -757,6 +775,21 @@ fun SettingsScreen(
                         },
                         onClick = { showContactCleanupDialog = true },
                         modifier = Modifier.testTag("settings_contact_cleanup_button"),
+                    )
+                }
+            }
+
+            item {
+                SettingsGroupCard(title = "Video & VoIP calling") {
+                    SettingsNavRow(
+                        title = "WhatsApp auto-call helper",
+                        subtitle = if (isWhatsAppAutoCallEnabled) {
+                            "Enabled — automatically starts WhatsApp video and voice calls"
+                        } else {
+                            "Off — tap to enable in Accessibility so WhatsApp calls start automatically"
+                        },
+                        onClick = { WhatsAppCallAccessibilityService.openAccessibilitySettings(context) },
+                        modifier = Modifier.testTag("settings_whatsapp_auto_call_row"),
                     )
                 }
             }
