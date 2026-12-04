@@ -281,7 +281,7 @@ class UpiGooglePayLaunchFixTest {
     }
 
     @Test
-    fun `Google Pay India installed alongside upi pay filter prefers clean launcher launch without failing on bare upi scheme`() {
+    fun `Google Pay India installed alongside upi pay filter launches ACTION_VIEW recipient deep-link instead of ACTION_MAIN`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -308,8 +308,13 @@ class UpiGooglePayLaunchFixTest {
         assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
         val intent = launched.single()
-        assertEquals(Intent.ACTION_MAIN, intent.action)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(intent))
+        assertTrue((intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertEquals("upi", intent.data?.scheme)
+        assertEquals("pay", intent.data?.host)
+        assertEquals("9876543210@mapper.npci", intent.data?.getQueryParameter("pa"))
+        assertEquals("INR", intent.data?.getQueryParameter("cu"))
         assertTrue(feedback.single().contains("Opening Google Pay"))
         assertFalse(feedback.single().contains("no UPI app installed", ignoreCase = true))
     }

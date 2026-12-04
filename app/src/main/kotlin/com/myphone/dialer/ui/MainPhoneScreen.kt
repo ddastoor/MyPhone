@@ -666,10 +666,25 @@ fun MainPhoneScreen(
                                                 }
                                                 AssistChip(
                                                     onClick = {
+                                                        val matchedContact = contacts.firstOrNull { contact ->
+                                                            contact.phones.any { phone ->
+                                                                PhoneNumberNormalizer.numbersMatch(
+                                                                    phone.number,
+                                                                    followUp.number,
+                                                                    defaultCountryIso,
+                                                                )
+                                                            }
+                                                        }
                                                         PaymentLaunchHelper.launchPayNumber(
                                                             context = context,
                                                             rawNumber = followUp.number,
                                                             defaultCountryIso = defaultCountryIso,
+                                                            payeeName = followUp.displayName?.takeIf { it.isNotBlank() }
+                                                                ?: matchedContact?.displayName?.takeIf { it.isNotBlank() },
+                                                            noteOrVpaHint = listOfNotNull(
+                                                                followUp.latestNote?.takeIf { it.isNotBlank() },
+                                                                matchedContact?.notes?.takeIf { it.isNotBlank() },
+                                                            ).joinToString("\n").takeIf { it.isNotBlank() },
                                                         )
                                                     },
                                                     label = { Text("Pay Number") },
@@ -1097,7 +1112,18 @@ fun MainPhoneScreen(
                 )
             },
             onPayNumber = { number ->
-                PaymentLaunchHelper.launchPayNumber(context, number, defaultCountryIso)
+                val vpaHint = listOfNotNull(
+                    contactCalls.firstOrNull { !it.note.isNullOrBlank() }?.note,
+                    contactNotes.firstOrNull { it.noteText.isNotBlank() }?.noteText,
+                    freshContact.notes.takeIf { it.isNotBlank() },
+                ).joinToString("\n").takeIf { it.isNotBlank() }
+                PaymentLaunchHelper.launchPayNumber(
+                    context = context,
+                    rawNumber = number,
+                    defaultCountryIso = defaultCountryIso,
+                    payeeName = freshContact.displayName.takeIf { it.isNotBlank() },
+                    noteOrVpaHint = vpaHint,
+                )
             },
             defaultCountryIso = defaultCountryIso,
             upcomingMeetingTitle = matchedMeetingTitle,

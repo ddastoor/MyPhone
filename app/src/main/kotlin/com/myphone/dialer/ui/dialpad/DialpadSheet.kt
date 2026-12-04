@@ -76,6 +76,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.UpcomingMeetingDialIn
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.DirectChatHelper
@@ -651,6 +652,11 @@ fun DialpadSheet(
     }
 
     if (showDirectChatDialog && input.isNotBlank()) {
+        val matchedContact = contacts.firstOrNull { contact ->
+            contact.phones.any { phone ->
+                PhoneNumberNormalizer.numbersMatch(phone.number, input, defaultCountryIso)
+            }
+        }
         DirectChatChooserDialog(
             rawNumber = input,
             defaultCountryIso = defaultCountryIso,
@@ -663,6 +669,8 @@ fun DialpadSheet(
                 }
             },
             onSelectPlatformWithMessage = onLaunchDirectChatWithMessage,
+            payeeName = matchedContact?.displayName?.takeIf { it.isNotBlank() },
+            noteOrVpaHint = matchedContact?.notes?.takeIf { it.isNotBlank() },
         )
     }
 

@@ -516,6 +516,15 @@ fun RecentsScreen(
             !log.note.isNullOrBlank() &&
                 PhoneNumberNormalizer.numbersMatch(log.number, targetNumber, defaultCountryIso)
         }?.note.orEmpty()
+        val resolvedPayeeName = matchedContact?.displayName?.takeIf { it.isNotBlank() }
+            ?: allCallLogs.firstOrNull { log ->
+                !log.cachedName.isNullOrBlank() &&
+                    PhoneNumberNormalizer.numbersMatch(log.number, targetNumber, defaultCountryIso)
+            }?.cachedName
+        val combinedVpaHint = listOfNotNull(
+            latestNoteForNumber.takeIf { it.isNotBlank() },
+            matchedContact?.notes?.takeIf { it.isNotBlank() },
+        ).joinToString("\n").takeIf { it.isNotBlank() }
         DirectChatChooserDialog(
             rawNumber = targetNumber,
             defaultCountryIso = defaultCountryIso,
@@ -530,6 +539,8 @@ fun RecentsScreen(
             latestNote = latestNoteForNumber,
             contactAddress = matchedContact?.postalAddress.orEmpty(),
             onSelectPlatformWithMessage = onLaunchDirectChatWithMessage,
+            payeeName = resolvedPayeeName,
+            noteOrVpaHint = combinedVpaHint,
         )
     }
 

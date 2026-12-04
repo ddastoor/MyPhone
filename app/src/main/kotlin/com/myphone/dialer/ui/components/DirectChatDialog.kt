@@ -55,6 +55,8 @@ fun DirectChatChooserDialog(
     latestNote: String = "",
     contactAddress: String = "",
     onSelectPlatformWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
+    payeeName: String? = null,
+    noteOrVpaHint: String? = null,
 ) {
     val context = LocalContext.current
     val normalized = DirectChatHelper.normalizeE164ForChat(rawNumber, defaultCountryIso)
@@ -203,7 +205,16 @@ fun DirectChatChooserDialog(
                             if (onPayNumber != null) {
                                 onPayNumber(rawNumber)
                             } else {
-                                PaymentLaunchHelper.launchPayNumber(context, rawNumber, defaultCountryIso)
+                                PaymentLaunchHelper.launchPayNumber(
+                                    context = context,
+                                    rawNumber = rawNumber,
+                                    defaultCountryIso = defaultCountryIso,
+                                    payeeName = payeeName?.takeIf { it.isNotBlank() },
+                                    noteOrVpaHint = listOfNotNull(
+                                        noteOrVpaHint?.takeIf { it.isNotBlank() },
+                                        latestNote.takeIf { it.isNotBlank() },
+                                    ).joinToString("\n").takeIf { it.isNotBlank() },
+                                )
                             }
                             onDismiss()
                         },

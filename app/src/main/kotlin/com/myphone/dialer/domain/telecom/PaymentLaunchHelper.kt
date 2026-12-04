@@ -34,6 +34,11 @@ object PaymentLaunchHelper {
 
     private const val ANDROID_SYSTEM_PACKAGE = "android"
     private const val RESOLVER_ACTIVITY_PACKAGE = "com.android.internal.app.ResolverActivity"
+    private const val NPCI_MAPPER_DOMAIN = "mapper.npci"
+
+    private val UPI_VPA_REGEX = Regex(
+        """(?:^|(?<=[\s,;:(\["'<>]))([A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?)@([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)(?=$|[\s,;:\)\]"'<>.!?])"""
+    )
 
     data class KnownPaymentApp(
         val packageName: String,
@@ -80,34 +85,146 @@ object PaymentLaunchHelper {
         return if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
     }
 
-    fun buildUpiIntent(): Intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Extracts the first valid UPI VPA (`handle@psp` or `<digits>@mapper.npci`)
+     * from freeform call or contact notes while rejecting standard email domains.
+     */
+    fun extractUpiVpa(text: String?): String? {
+        if (text.isNullOrBlank()) return null
+        for (match in UPI_VPA_REGEX.findAll(text)) {
+            val local = match.groupValues[1].trim().lowercase()
+            val psp = match.groupValues[2].trim().lowercase()
+            val validPsp = psp == NPCI_MAPPER_DOMAIN || (
+                '.' !in psp &&
+                    psp.length in 2..32 &&
+                    psp[0] in 'a'..'z' &&
+                    psp.all { it in 'a'..'z' || it in '0'..'9' }
+                )
+            if (validPsp) {
+                return "$local@$psp"
+            }
         }
+        return null
+    }
 
-    fun buildTezIntent(): Intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse("tez://upi/pay")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Resolves a recipient UPI payee address (`pa`):
+     * Tier 1 extracts an explicit VPA from [noteOrVpaHint];
+     * Tier 2 falls back to the NPCI Centralized UPI Number Mapper (`<digits>@mapper.npci`)
+     * for 8-to-10-digit subscriber numbers.
+     */
+    fun resolvePayeeAddress(
+        rawNumber: String,
+        defaultCountryIso: String = "US",
+        noteOrVpaHint: String? = null,
+    ): String? {
+        extractUpiVpa(noteOrVpaHint)?.let { return it }
+        val payable = extractPayableNumber(rawNumber, defaultCountryIso)
+        return if (payable.length in 8..10 && payable.all { it in '0'..'9' }) {
+            "$payable@$NPCI_MAPPER_DOMAIN"
+        } else {
+            null
         }
+    }
+
+    fun buildUpiPayUri(
+        payeeAddress: String?,
+        payeeName: String? = null,
+        currencyCode: String = "INR",
+    ): Uri = buildPaymentUri(
+        builder = Uri.Builder().scheme("upi").authority("pay"),
+        payeeAddress = payeeAddress,
+        payeeName = payeeName,
+        currencyCode = currencyCode,
+    )
+
+    fun buildTezPayUri(
+        payeeAddress: String?,
+        payeeName: String? = null,
+        currencyCode: String = "INR",
+    ): Uri = buildPaymentUri(
+        builder = Uri.Builder().scheme("tez").authority("upi").appendPath("pay"),
+        payeeAddress = payeeAddress,
+        payeeName = payeeName,
+        currencyCode = currencyCode,
+    )
+
+    private fun buildPaymentUri(
+        builder: Uri.Builder,
+        payeeAddress: String?,
+        payeeName: String?,
+        currencyCode: String,
+    ): Uri {
+        val cleanPa = payeeAddress?.trim().orEmpty()
+        if (cleanPa.isNotEmpty()) {
+            builder.appendQueryParameter("pa", cleanPa)
+            val cleanPn = payeeName?.trim().orEmpty()
+            if (cleanPn.isNotEmpty()) {
+                builder.appendQueryParameter("pn", cleanPn)
+            }
+            val cleanCu = currencyCode.trim().ifEmpty { "INR" }
+            builder.appendQueryParameter("cu", cleanCu)
+        }
+        return builder.build()
+    }
+
+    fun buildUpiIntent(
+        payeeAddress: String? = null,
+        payeeName: String? = null,
+        currencyCode: String = "INR",
+    ): Intent = Intent(Intent.ACTION_VIEW, buildUpiPayUri(payeeAddress, payeeName, currencyCode)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun buildTezIntent(
+        payeeAddress: String? = null,
+        payeeName: String? = null,
+        currencyCode: String = "INR",
+    ): Intent = Intent(Intent.ACTION_VIEW, buildTezPayUri(payeeAddress, payeeName, currencyCode)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 
     /**
      * Discovers installed payment targets in priority order: known payment apps
-     * via launcher, deep-link scheme, or installed package metadata first, then
-     * any additional handlers discovered via `tez://upi/pay` and `upi://pay`.
+     * first, then additional handlers discovered via `upi://pay` and `tez://upi/pay`.
+     * Strictly prioritizes `ACTION_VIEW` deep-links with recipient parameters over
+     * `ACTION_MAIN` launcher fallbacks so payment apps open the recipient's pay screen.
      */
-    fun resolvePaymentTargets(context: Context): List<ResolvedPaymentTarget> {
+    fun resolvePaymentTargets(
+        context: Context,
+        payeeAddress: String? = null,
+        payeeName: String? = null,
+        currencyCode: String = "INR",
+    ): List<ResolvedPaymentTarget> {
         val pm = context.packageManager
         val selfPackage = context.packageName
         val targetsByPackage = LinkedHashMap<String, ResolvedPaymentTarget>()
 
+        val upiIntent = buildUpiIntent(payeeAddress, payeeName, currencyCode)
+        val tezIntent = buildTezIntent(payeeAddress, payeeName, currencyCode)
+        val bareUpiIntent = buildUpiIntent()
+        val bareTezIntent = buildTezIntent()
+
+        val globalUpiMatches = querySchemeActivities(pm, upiIntent, bareUpiIntent)
+        val globalTezMatches = querySchemeActivities(pm, tezIntent, bareTezIntent)
+
         for (known in KNOWN_PAYMENT_APPS) {
             val pkg = known.packageName
             if (pkg == selfPackage || targetsByPackage.containsKey(pkg)) continue
-            resolveKnownPaymentTarget(pm, known)?.let { targetsByPackage[pkg] = it }
+            resolveKnownPaymentTarget(
+                pm = pm,
+                known = known,
+                upiIntent = upiIntent,
+                tezIntent = tezIntent,
+                bareUpiIntent = bareUpiIntent,
+                bareTezIntent = bareTezIntent,
+                globalUpiMatches = globalUpiMatches,
+                globalTezMatches = globalTezMatches,
+            )?.let { targetsByPackage[pkg] = it }
         }
 
-        for (schemeIntent in listOf(buildTezIntent(), buildUpiIntent())) {
-            for (resolveInfo in queryIntentActivitiesSafe(pm, schemeIntent)) {
+        for ((schemeIntent, matches) in listOf(upiIntent to globalUpiMatches, tezIntent to globalTezMatches)) {
+            for (resolveInfo in matches) {
                 val pkg = resolveInfo.activityInfo?.packageName?.trim().orEmpty()
                 if (
                     pkg.isEmpty() ||
@@ -118,10 +235,9 @@ object PaymentLaunchHelper {
                 ) {
                     continue
                 }
-                val launcherIntent = resolveLauncherIntent(pm, pkg)
                 val known = knownAppsByPackage[pkg]
                 val displayName = known?.displayName ?: resolveDisplayName(pm, pkg, resolveInfo)
-                val launchIntent = launcherIntent ?: buildTargetedIntent(
+                val launchIntent = buildTargetedIntent(
                     baseIntent = schemeIntent,
                     packageName = pkg,
                     className = resolveInfo.activityInfo?.name,
@@ -130,7 +246,7 @@ object PaymentLaunchHelper {
                     packageName = pkg,
                     displayName = displayName,
                     launchIntent = launchIntent,
-                    isLauncherIntent = launcherIntent != null,
+                    isLauncherIntent = false,
                     isKnownPaymentApp = known != null,
                 )
             }
@@ -143,6 +259,8 @@ object PaymentLaunchHelper {
         context: Context,
         rawNumber: String,
         defaultCountryIso: String = "US",
+        payeeName: String? = null,
+        noteOrVpaHint: String? = null,
         onFeedback: ((String) -> Unit)? = null,
     ): Boolean {
         val payable = extractPayableNumber(rawNumber, defaultCountryIso)
@@ -156,7 +274,13 @@ object PaymentLaunchHelper {
             clipboard?.setPrimaryClip(ClipData.newPlainText("Phone number", payable))
         }
 
-        val targets = resolvePaymentTargets(context)
+        val payeeAddress = resolvePayeeAddress(rawNumber, defaultCountryIso, noteOrVpaHint)
+        val cleanPayeeName = payeeName?.trim()?.takeIf { it.isNotEmpty() }
+        val targets = resolvePaymentTargets(
+            context = context,
+            payeeAddress = payeeAddress,
+            payeeName = cleanPayeeName,
+        )
         if (targets.isEmpty()) {
             emitFeedback(context, "Copied $payable to clipboard (no UPI app installed)", onFeedback)
             return false
@@ -165,7 +289,7 @@ object PaymentLaunchHelper {
         if (targets.size == 1) {
             val only = targets.single()
             if (!only.isLauncherIntent && !only.isKnownPaymentApp) {
-                if (launchUpiChooser(context, payable)) {
+                if (launchUpiChooser(context, payable, payeeAddress, cleanPayeeName)) {
                     emitFeedback(context, "Copied $payable \u2014 choose a payment app", onFeedback)
                     return true
                 }
@@ -179,9 +303,12 @@ object PaymentLaunchHelper {
                     emitFeedback(context, "Copied $payable \u2022 Opening $label", onFeedback)
                     return true
                 }
-                if (queryIntentActivitiesSafe(context.packageManager, buildUpiIntent()).isNotEmpty() &&
-                    launchUpiChooser(context, payable)
-                ) {
+                val hasUpiHandlers = querySchemeActivities(
+                    context.packageManager,
+                    buildUpiIntent(payeeAddress, cleanPayeeName),
+                    buildUpiIntent(),
+                ).isNotEmpty()
+                if (hasUpiHandlers && launchUpiChooser(context, payable, payeeAddress, cleanPayeeName)) {
                     emitFeedback(context, "Copied $payable \u2014 choose a payment app", onFeedback)
                     return true
                 }
@@ -215,8 +342,46 @@ object PaymentLaunchHelper {
     private fun resolveKnownPaymentTarget(
         pm: PackageManager,
         known: KnownPaymentApp,
+        upiIntent: Intent,
+        tezIntent: Intent,
+        bareUpiIntent: Intent,
+        bareTezIntent: Intent,
+        globalUpiMatches: List<ResolveInfo>,
+        globalTezMatches: List<ResolveInfo>,
     ): ResolvedPaymentTarget? {
         val pkg = known.packageName
+
+        resolveSchemeTargetForPackage(
+            pm = pm,
+            pkg = pkg,
+            schemeIntent = upiIntent,
+            bareSchemeIntent = bareUpiIntent,
+            globalMatches = globalUpiMatches,
+        )?.let { targetedUpi ->
+            return ResolvedPaymentTarget(
+                packageName = pkg,
+                displayName = known.displayName,
+                launchIntent = targetedUpi,
+                isLauncherIntent = false,
+                isKnownPaymentApp = true,
+            )
+        }
+
+        resolveSchemeTargetForPackage(
+            pm = pm,
+            pkg = pkg,
+            schemeIntent = tezIntent,
+            bareSchemeIntent = bareTezIntent,
+            globalMatches = globalTezMatches,
+        )?.let { targetedTez ->
+            return ResolvedPaymentTarget(
+                packageName = pkg,
+                displayName = known.displayName,
+                launchIntent = targetedTez,
+                isLauncherIntent = false,
+                isKnownPaymentApp = true,
+            )
+        }
 
         resolveLauncherIntent(pm, pkg)?.let { launcher ->
             return ResolvedPaymentTarget(
@@ -226,24 +391,6 @@ object PaymentLaunchHelper {
                 isLauncherIntent = true,
                 isKnownPaymentApp = true,
             )
-        }
-
-        for (schemeIntent in listOf(buildTezIntent(), buildUpiIntent())) {
-            val targeted = Intent(schemeIntent).apply { setPackage(pkg) }
-            val resolved = queryIntentActivitiesSafe(pm, targeted).firstOrNull()
-            if (resolved != null) {
-                return ResolvedPaymentTarget(
-                    packageName = pkg,
-                    displayName = known.displayName,
-                    launchIntent = buildTargetedIntent(
-                        baseIntent = schemeIntent,
-                        packageName = pkg,
-                        className = resolved.activityInfo?.name,
-                    ),
-                    isLauncherIntent = false,
-                    isKnownPaymentApp = true,
-                )
-            }
         }
 
         if (!isPackageInstalledAndEnabled(pm, pkg)) return null
@@ -262,7 +409,7 @@ object PaymentLaunchHelper {
                 } to true
             }
             pkg == GOOGLE_PAY_INDIA_PACKAGE -> {
-                buildTezIntent().apply { setPackage(pkg) } to false
+                Intent(tezIntent).apply { setPackage(pkg) } to false
             }
             else -> {
                 Intent(Intent.ACTION_MAIN).apply {
@@ -279,6 +426,41 @@ object PaymentLaunchHelper {
             launchIntent = fallbackIntent,
             isLauncherIntent = isLauncher,
             isKnownPaymentApp = true,
+        )
+    }
+
+    private fun querySchemeActivities(
+        pm: PackageManager,
+        schemeIntent: Intent,
+        bareSchemeIntent: Intent,
+    ): List<ResolveInfo> {
+        val parameterized = queryIntentActivitiesSafe(pm, schemeIntent)
+        if (schemeIntent.data == bareSchemeIntent.data) {
+            return parameterized
+        }
+        return parameterized + queryIntentActivitiesSafe(pm, bareSchemeIntent)
+    }
+
+    private fun resolveSchemeTargetForPackage(
+        pm: PackageManager,
+        pkg: String,
+        schemeIntent: Intent,
+        bareSchemeIntent: Intent,
+        globalMatches: List<ResolveInfo>,
+    ): Intent? {
+        val directMatch = queryIntentActivitiesSafe(pm, Intent(schemeIntent).setPackage(pkg)).firstOrNull()
+            ?: if (schemeIntent.data != bareSchemeIntent.data) {
+                queryIntentActivitiesSafe(pm, Intent(bareSchemeIntent).setPackage(pkg)).firstOrNull()
+            } else {
+                null
+            }
+            ?: globalMatches.firstOrNull { it.activityInfo?.packageName == pkg }
+            ?: return null
+
+        return buildTargetedIntent(
+            baseIntent = schemeIntent,
+            packageName = pkg,
+            className = directMatch.activityInfo?.name,
         )
     }
 
@@ -352,9 +534,18 @@ object PaymentLaunchHelper {
         return ""
     }
 
-    private fun launchUpiChooser(context: Context, payable: String): Boolean {
+    private fun launchUpiChooser(
+        context: Context,
+        payable: String,
+        payeeAddress: String? = null,
+        payeeName: String? = null,
+        currencyCode: String = "INR",
+    ): Boolean {
         return runCatching {
-            val chooser = Intent.createChooser(buildUpiIntent(), "Pay $payable via UPI").apply {
+            val chooser = Intent.createChooser(
+                buildUpiIntent(payeeAddress, payeeName, currencyCode),
+                "Pay $payable via UPI",
+            ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

@@ -708,7 +708,16 @@ fun ContactDetailSheet(
                             if (onPayNumber != null) {
                                 onPayNumber(contact.primaryNumber)
                             } else {
-                                PaymentLaunchHelper.launchPayNumber(context, contact.primaryNumber, defaultCountryIso)
+                                PaymentLaunchHelper.launchPayNumber(
+                                    context = context,
+                                    rawNumber = contact.primaryNumber,
+                                    defaultCountryIso = defaultCountryIso,
+                                    payeeName = contact.displayName.takeIf { it.isNotBlank() },
+                                    noteOrVpaHint = listOfNotNull(
+                                        latestNoteText.takeIf { it.isNotBlank() },
+                                        contact.notes.takeIf { it.isNotBlank() },
+                                    ).joinToString("\n").takeIf { it.isNotBlank() },
+                                )
                             }
                         },
                         label = { Text("Pay Number") },
