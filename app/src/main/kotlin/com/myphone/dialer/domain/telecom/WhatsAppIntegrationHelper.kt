@@ -184,6 +184,8 @@ object WhatsAppIntegrationHelper {
             contactName = contactName,
         )
         if (dataRow != null) {
+            val digitsOnly = DirectChatHelper.normalizeE164ForChat(rawNumber, defaultCountryIso)
+                .removePrefix("+")
             for (pkg in WHATSAPP_PACKAGES) {
                 val targeted = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(dataRow.first, dataRow.second)
@@ -192,7 +194,14 @@ object WhatsAppIntegrationHelper {
                 }
                 if (isResolvable(context, targeted)) {
                     val launched = runCatching {
-                        VideoCallIntegrationHelper.startVideoIntent(context, targeted)
+                        VideoCallIntegrationHelper.startWhatsAppContactsDataIntentWithWatchdog(
+                            context = context,
+                            dataIntent = targeted,
+                            digitsOnly = digitsOnly,
+                            packageName = pkg,
+                            isVideo = preferVideo,
+                            onFeedback = onFeedback,
+                        )
                         true
                     }.getOrDefault(false)
                     if (launched) return true

@@ -13,6 +13,7 @@ import android.content.pm.ResolveInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Looper
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import androidx.activity.ComponentActivity
@@ -38,6 +39,7 @@ import com.myphone.dialer.ui.theme.MyPhoneTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -661,5 +663,125 @@ class WhatsAppVideoLaunchBugFixTest {
         assertFalse(result)
         assertEquals(listOf(listOf(Manifest.permission.CALL_PHONE)), requestedPerms)
         assertTrue("Must NOT silently fall back to whatsapp://send chat before CALL_PHONE prompt", launched.isEmpty())
+    }
+
+    @Test
+    fun `translucent CallContactLandingActivity silent finish ON_PAUSE to ON_RESUME without ON_STOP opens whatsapp send fallback`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val fakeProvider = RichFakeContactsProvider()
+        val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+
+        try {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
+            shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 515L,
+                contactId = 77L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "918928389079@s.whatsapp.net",
+            )
+
+            val dataIntent = VideoCallIntegrationHelper.buildWhatsAppVideoIntent(
+                context = app,
+                rawNumber = "+918928389079",
+                contactId = 77L,
+                defaultCountryIso = "IN",
+            )!!
+            registerResolvableActivity(app, dataIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+            val waChatIntent = Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?phone=918928389079"))
+                .setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+            registerResolvableActivity(app, waChatIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+
+            val resolution = VideoCallIntegrationHelper.resolveVideoCall(
+                context = activity,
+                rawNumber = "+918928389079",
+                contactId = 77L,
+                defaultCountryIso = "IN",
+            )
+            assertTrue(resolution is VideoCallResolution.SingleTarget)
+            val target = (resolution as VideoCallResolution.SingleTarget).target
+            val feedbacks = mutableListOf<String>()
+
+            assertTrue(VideoCallIntegrationHelper.launchVideoCallTarget(activity, target, onFeedback = { feedbacks += it }))
+
+            val firstIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(firstIntent)
+            assertEquals("content://com.android.contacts/data/515", firstIntent!!.data.toString())
+
+            // Simulate translucent CallContactLandingActivity aborting & calling finish() before ON_STOP
+            controller.pause().resume()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val fallbackIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull("Expected automatic whatsapp://send recovery after silent finish", fallbackIntent)
+            assertEquals(Intent.ACTION_VIEW, fallbackIntent!!.action)
+            assertEquals("whatsapp://send?phone=918928389079", fallbackIntent.data.toString())
+            assertEquals(VideoCallIntegrationHelper.WHATSAPP_PACKAGE, fallbackIntent.`package`)
+            assertTrue((fallbackIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+            assertTrue(feedbacks.contains("Tap the video icon at top right in WhatsApp to start video call"))
+            assertNoCellularCallLaunched(app, listOf(firstIntent, fallbackIntent))
+        } finally {
+            controller.pause().stop().destroy()
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
+            shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+        }
+    }
+
+    @Test
+    fun `full screen WhatsApp call that triggers ON_STOP cancels watchdog and does not launch duplicate chat intent`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val fakeProvider = RichFakeContactsProvider()
+        val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+
+        try {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
+            shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 516L,
+                contactId = 78L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "918928389079@s.whatsapp.net",
+            )
+
+            val dataIntent = VideoCallIntegrationHelper.buildWhatsAppVideoIntent(
+                context = app,
+                rawNumber = "+918928389079",
+                contactId = 78L,
+                defaultCountryIso = "IN",
+            )!!
+            registerResolvableActivity(app, dataIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+            val waChatIntent = Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?phone=918928389079"))
+                .setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+            registerResolvableActivity(app, waChatIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+
+            val resolution = VideoCallIntegrationHelper.resolveVideoCall(
+                context = activity,
+                rawNumber = "+918928389079",
+                contactId = 78L,
+                defaultCountryIso = "IN",
+            )
+            val target = (resolution as VideoCallResolution.SingleTarget).target
+            val feedbacks = mutableListOf<String>()
+
+            assertTrue(VideoCallIntegrationHelper.launchVideoCallTarget(activity, target, onFeedback = { feedbacks += it }))
+            val firstIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(firstIntent)
+            assertEquals("content://com.android.contacts/data/516", firstIntent!!.data.toString())
+
+            // Full-screen WhatsApp call pushes MyPhone through ON_STOP -> later user ends call and returns
+            controller.pause().stop().start().resume()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertNull("Must NOT launch duplicate fallback after real full-screen call (ON_STOP)", shadowOf(activity).nextStartedActivity)
+            assertTrue(feedbacks.isEmpty())
+        } finally {
+            controller.pause().stop().destroy()
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
+            shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+        }
     }
 }

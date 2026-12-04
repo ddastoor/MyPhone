@@ -9,10 +9,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.ContactsContract
 import android.view.ContextThemeWrapper
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 
 enum class VideoCallProvider(
@@ -804,6 +810,146 @@ object VideoCallIntegrationHelper {
         }
     }
 
+    internal fun launchWhatsAppDirectChatForCall(
+        context: Context,
+        digitsOnly: String,
+        packageName: String,
+        isVideo: Boolean = true,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val hintMessage = if (isVideo) {
+            "Tap the video icon at top right in WhatsApp to start video call"
+        } else {
+            "Tap the call icon at top right in WhatsApp to start voice call"
+        }
+
+        if (digitsOnly.isNotEmpty()) {
+            val candidates = buildList {
+                if (packageName.isNotBlank()) {
+                    add(buildWhatsAppSchemeIntent(digitsOnly, packageName))
+                    add(buildWhatsAppWaMeIntent(digitsOnly, packageName))
+                }
+                add(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?phone=$digitsOnly")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+            for (candidate in candidates) {
+                if (!isResolvable(context, candidate)) continue
+                val started = runCatching {
+                    context.startActivity(candidate)
+                    true
+                }.getOrDefault(false)
+                if (started) {
+                    emitFeedback(context, hintMessage, onFeedback)
+                    return true
+                }
+            }
+        }
+
+        val launcherIntent = if (packageName.isNotBlank()) {
+            resolveLauncherIntent(context.packageManager, packageName)
+        } else {
+            null
+        }
+        if (launcherIntent != null) {
+            val started = runCatching {
+                context.startActivity(launcherIntent)
+                true
+            }.getOrDefault(false)
+            if (started) {
+                emitFeedback(context, hintMessage, onFeedback)
+                return true
+            }
+        }
+        return false
+    }
+
+    internal fun startWhatsAppContactsDataIntentWithWatchdog(
+        context: Context,
+        dataIntent: Intent,
+        digitsOnly: String,
+        packageName: String,
+        isVideo: Boolean = true,
+        onFeedback: ((String) -> Unit)? = null,
+    ) {
+        val hostActivity = unwrapHostActivity(context)
+        val lifecycleOwner = hostActivity as? LifecycleOwner
+        if (hostActivity == null || lifecycleOwner == null || digitsOnly.isEmpty()) {
+            startVideoIntent(context, dataIntent)
+            return
+        }
+
+        val mainHandler = Handler(Looper.getMainLooper())
+        val launchRealtimeMs = SystemClock.elapsedRealtime()
+        var sawPause = false
+        var sawStop = false
+        var cleanedUp = false
+
+        lateinit var observer: LifecycleEventObserver
+        lateinit var sameFrameAbortCheck: Runnable
+        lateinit var cleanupTimeout: Runnable
+
+        fun cleanup() {
+            if (cleanedUp) return
+            cleanedUp = true
+            mainHandler.removeCallbacks(sameFrameAbortCheck)
+            mainHandler.removeCallbacks(cleanupTimeout)
+            runCatching { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        fun triggerFallbackOnce() {
+            if (cleanedUp) return
+            cleanup()
+            launchWhatsAppDirectChatForCall(
+                context = hostActivity,
+                digitsOnly = digitsOnly,
+                packageName = packageName,
+                isVideo = isVideo,
+                onFeedback = onFeedback,
+            )
+        }
+
+        sameFrameAbortCheck = Runnable {
+            val isResumed = lifecycleOwner.lifecycle.currentState == Lifecycle.State.RESUMED
+            val hasFocus = runCatching { hostActivity.window?.decorView?.hasWindowFocus() == true }.getOrDefault(false)
+            if (!cleanedUp && !sawPause && !sawStop && !hostActivity.isFinishing && !hostActivity.isDestroyed && isResumed && hasFocus) {
+                triggerFallbackOnce()
+            }
+        }
+        cleanupTimeout = Runnable { cleanup() }
+
+        observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> sawPause = true
+                Lifecycle.Event.ON_STOP -> {
+                    sawStop = true
+                    cleanup()
+                }
+                Lifecycle.Event.ON_DESTROY -> cleanup()
+                Lifecycle.Event.ON_RESUME -> {
+                    val elapsed = SystemClock.elapsedRealtime() - launchRealtimeMs
+                    if (sawPause && !sawStop && elapsed < 1_800L) {
+                        triggerFallbackOnce()
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(observer)
+        mainHandler.postDelayed(sameFrameAbortCheck, 450L)
+        mainHandler.postDelayed(cleanupTimeout, 1_800L)
+
+        try {
+            startVideoIntent(context, dataIntent)
+        } catch (t: Throwable) {
+            cleanup()
+            throw t
+        }
+    }
+
     fun launchVideoCallTarget(
         context: Context,
         target: VideoCallTarget,
@@ -840,12 +986,29 @@ object VideoCallIntegrationHelper {
             }
         }
 
+        val norm = target.e164Number
+            .ifBlank { target.normalizedNumberForClipboard }
+            .ifBlank { normalizeNumberForVideo(target.rawNumber, target.defaultCountryIso) }
+        val digitsOnly = norm.filter { it.isDigit() }
+        val isWhatsAppContactsRow = isWhatsApp && effectiveIntent.data?.authority == ContactsContract.AUTHORITY
+
         val launchAttempt = runCatching {
-            startVideoIntent(context, effectiveIntent)
+            if (isWhatsAppContactsRow) {
+                startWhatsAppContactsDataIntentWithWatchdog(
+                    context = context,
+                    dataIntent = effectiveIntent,
+                    digitsOnly = digitsOnly,
+                    packageName = target.packageName,
+                    isVideo = true,
+                    onFeedback = onFeedback,
+                )
+            } else {
+                startVideoIntent(context, effectiveIntent)
+            }
         }
         if (launchAttempt.isSuccess) {
             if (isWhatsApp &&
-                effectiveIntent.data?.authority != ContactsContract.AUTHORITY &&
+                !isWhatsAppContactsRow &&
                 (effectiveIntent.data?.scheme == "whatsapp" || effectiveIntent.data?.host == "wa.me") &&
                 target.requiresInAppCallTap
             ) {
@@ -879,8 +1042,6 @@ object VideoCallIntegrationHelper {
                 if (fallbackLaunched) return true
             }
         } else if (isWhatsApp) {
-            val norm = target.e164Number.ifBlank { target.normalizedNumberForClipboard }
-            val digitsOnly = norm.filter { it.isDigit() }
             if (digitsOnly.isNotEmpty() && effectiveIntent.data?.scheme != "whatsapp") {
                 val whatsappChatIntent = buildWhatsAppSchemeIntent(digitsOnly, target.packageName)
                 if (isResolvable(context, whatsappChatIntent) &&
