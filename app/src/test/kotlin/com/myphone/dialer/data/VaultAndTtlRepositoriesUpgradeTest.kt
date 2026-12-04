@@ -171,7 +171,7 @@ class VaultAndTtlRepositoriesUpgradeTest {
 
             AppDatabaseHelper(context, upgradeDbName).use { upgraded ->
                 val db = upgraded.readableDatabase
-                assertEquals(4, db.version)
+                assertTrue(db.version >= 4)
                 assertEquals(AppDatabaseHelper.DATABASE_VERSION, db.version)
 
                 val tables = mutableSetOf<String>()

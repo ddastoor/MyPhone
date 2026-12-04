@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.blocking.BlockingSettings
 import com.myphone.dialer.domain.spam.SpamProtectionMode
+import com.myphone.dialer.domain.telecom.SimRoutingRule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +52,16 @@ enum class CallerIdAnnouncerMode {
     ALWAYS,
 }
 
+enum class HeadsetAutoAnswerMode(
+    val displayName: String,
+    val description: String,
+) {
+    OFF("Off", "Never auto-answer incoming calls"),
+    FAVORITES_AND_VIP("Favorites & VIP", "Auto-answer starred or VIP contacts on headset"),
+    CONTACTS_ONLY("Saved contacts", "Auto-answer any saved contact on headset"),
+    ALL_NON_SPAM("All non-spam calls", "Auto-answer incoming non-spam calls on headset"),
+}
+
 data class AppSettings(
     val blockUnknownPrivate: Boolean = false,
     val allowContactsBypassPatterns: Boolean = true,
@@ -78,6 +89,14 @@ data class AppSettings(
     val autoSpeakerWhenFlatEnabled: Boolean = false,
     val strictFocusShieldEnabled: Boolean = false,
     val strictFocusShieldUntilMillis: Long = 0L,
+    val personalUpiId: String = "",
+    val personalUpiName: String = "",
+    val headsetAutoAnswerMode: HeadsetAutoAnswerMode = HeadsetAutoAnswerMode.OFF,
+    val headsetAutoAnswerDelaySeconds: Int = 5,
+    val raiseToEarSwitchEnabled: Boolean = false,
+    val simRoutingRules: List<SimRoutingRule> = emptyList(),
+    val focusShieldAutoReplyEnabled: Boolean = false,
+    val focusShieldAutoReplyMessage: String = DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE,
 ) {
     fun isStrictFocusShieldActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         strictFocusShieldEnabled && (strictFocusShieldUntilMillis == 0L || nowMillis < strictFocusShieldUntilMillis)
@@ -96,6 +115,9 @@ data class AppSettings(
     )
 
     companion object {
+        const val DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE =
+            "In Focus Mode right now - please message me if urgent."
+
         val DEFAULT_QUICK_RESPONSES = listOf(
             "Can't talk now. What's up?",
             "I'll call you right back.",
@@ -262,6 +284,38 @@ class SettingsRepository(
         }
     }
 
+    suspend fun setPersonalUpi(upiId: String, name: String) {
+        updatePreference { prefs ->
+            prefs[KEY_PERSONAL_UPI_ID] = upiId.trim()
+            prefs[KEY_PERSONAL_UPI_NAME] = name.trim()
+        }
+    }
+
+    suspend fun setHeadsetAutoAnswerMode(mode: HeadsetAutoAnswerMode) {
+        updatePreference { it[KEY_HEADSET_AUTO_ANSWER_MODE] = mode.name }
+    }
+
+    suspend fun setHeadsetAutoAnswerDelaySeconds(seconds: Int) {
+        updatePreference { it[KEY_HEADSET_AUTO_ANSWER_DELAY_SECONDS] = seconds.coerceIn(1, 30) }
+    }
+
+    suspend fun setRaiseToEarSwitchEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_RAISE_TO_EAR_SWITCH] = enabled }
+    }
+
+    suspend fun setSimRoutingRules(rules: List<SimRoutingRule>) {
+        updatePreference { it[KEY_SIM_ROUTING_RULES] = json.encodeToString(rules) }
+    }
+
+    suspend fun setFocusShieldAutoReplyEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_FOCUS_SHIELD_AUTO_REPLY_ENABLED] = enabled }
+    }
+
+    suspend fun setFocusShieldAutoReplyMessage(message: String) {
+        val clean = message.trim().ifEmpty { AppSettings.DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE }
+        updatePreference { it[KEY_FOCUS_SHIELD_AUTO_REPLY_MESSAGE] = clean }
+    }
+
     suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
         val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
         val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
@@ -278,6 +332,10 @@ class SettingsRepository(
             ?: CallerIdAnnouncerMode.NEVER
         val spamMode = SpamProtectionMode.entries.firstOrNull { it.name == dto.spamProtectionMode }
             ?: SpamProtectionMode.WARN_ONLY
+        val headsetMode = HeadsetAutoAnswerMode.entries.firstOrNull { it.name == dto.headsetAutoAnswerMode }
+            ?: HeadsetAutoAnswerMode.OFF
+        val cleanAutoReply = dto.focusShieldAutoReplyMessage.trim()
+            .ifEmpty { AppSettings.DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE }
 
         updatePreference { prefs ->
             prefs[KEY_BLOCK_UNKNOWN_PRIVATE] = dto.blockUnknownPrivate
@@ -306,6 +364,14 @@ class SettingsRepository(
             prefs[KEY_AUTO_SPEAKER_WHEN_FLAT] = dto.autoSpeakerWhenFlatEnabled
             prefs[KEY_STRICT_FOCUS_SHIELD_ENABLED] = dto.strictFocusShieldEnabled
             prefs[KEY_STRICT_FOCUS_SHIELD_UNTIL] = dto.strictFocusShieldUntilMillis
+            prefs[KEY_PERSONAL_UPI_ID] = dto.personalUpiId.trim()
+            prefs[KEY_PERSONAL_UPI_NAME] = dto.personalUpiName.trim()
+            prefs[KEY_HEADSET_AUTO_ANSWER_MODE] = headsetMode.name
+            prefs[KEY_HEADSET_AUTO_ANSWER_DELAY_SECONDS] = dto.headsetAutoAnswerDelaySeconds.coerceIn(1, 30)
+            prefs[KEY_RAISE_TO_EAR_SWITCH] = dto.raiseToEarSwitchEnabled
+            prefs[KEY_SIM_ROUTING_RULES] = json.encodeToString(dto.simRoutingRules)
+            prefs[KEY_FOCUS_SHIELD_AUTO_REPLY_ENABLED] = dto.focusShieldAutoReplyEnabled
+            prefs[KEY_FOCUS_SHIELD_AUTO_REPLY_MESSAGE] = cleanAutoReply
         }
     }
 
@@ -343,6 +409,14 @@ class SettingsRepository(
             SpamProtectionMode.entries.firstOrNull { it.name == name }
         } ?: SpamProtectionMode.WARN_ONLY
 
+        val headsetMode = prefs[KEY_HEADSET_AUTO_ANSWER_MODE]?.let { name ->
+            HeadsetAutoAnswerMode.entries.firstOrNull { it.name == name }
+        } ?: HeadsetAutoAnswerMode.OFF
+
+        val simRules = prefs[KEY_SIM_ROUTING_RULES]?.let { raw ->
+            runCatching { json.decodeFromString<List<SimRoutingRule>>(raw) }.getOrNull()
+        } ?: emptyList()
+
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
             allowContactsBypassPatterns = prefs[KEY_ALLOW_CONTACTS_BYPASS] ?: true,
@@ -370,6 +444,16 @@ class SettingsRepository(
             autoSpeakerWhenFlatEnabled = prefs[KEY_AUTO_SPEAKER_WHEN_FLAT] ?: false,
             strictFocusShieldEnabled = prefs[KEY_STRICT_FOCUS_SHIELD_ENABLED] ?: false,
             strictFocusShieldUntilMillis = prefs[KEY_STRICT_FOCUS_SHIELD_UNTIL] ?: 0L,
+            personalUpiId = prefs[KEY_PERSONAL_UPI_ID] ?: "",
+            personalUpiName = prefs[KEY_PERSONAL_UPI_NAME] ?: "",
+            headsetAutoAnswerMode = headsetMode,
+            headsetAutoAnswerDelaySeconds = (prefs[KEY_HEADSET_AUTO_ANSWER_DELAY_SECONDS] ?: 5).coerceIn(1, 30),
+            raiseToEarSwitchEnabled = prefs[KEY_RAISE_TO_EAR_SWITCH] ?: false,
+            simRoutingRules = simRules,
+            focusShieldAutoReplyEnabled = prefs[KEY_FOCUS_SHIELD_AUTO_REPLY_ENABLED] ?: false,
+            focusShieldAutoReplyMessage = prefs[KEY_FOCUS_SHIELD_AUTO_REPLY_MESSAGE]
+                ?.takeIf { it.isNotBlank() }
+                ?: AppSettings.DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE,
         )
     }
 
@@ -400,5 +484,13 @@ class SettingsRepository(
         private val KEY_AUTO_SPEAKER_WHEN_FLAT = booleanPreferencesKey("auto_speaker_when_flat_enabled")
         private val KEY_STRICT_FOCUS_SHIELD_ENABLED = booleanPreferencesKey("strict_focus_shield_enabled")
         private val KEY_STRICT_FOCUS_SHIELD_UNTIL = longPreferencesKey("strict_focus_shield_until_millis")
+        private val KEY_PERSONAL_UPI_ID = stringPreferencesKey("personal_upi_id")
+        private val KEY_PERSONAL_UPI_NAME = stringPreferencesKey("personal_upi_name")
+        private val KEY_HEADSET_AUTO_ANSWER_MODE = stringPreferencesKey("headset_auto_answer_mode")
+        private val KEY_HEADSET_AUTO_ANSWER_DELAY_SECONDS = intPreferencesKey("headset_auto_answer_delay_seconds")
+        private val KEY_RAISE_TO_EAR_SWITCH = booleanPreferencesKey("raise_to_ear_switch_enabled")
+        private val KEY_SIM_ROUTING_RULES = stringPreferencesKey("sim_routing_rules_json")
+        private val KEY_FOCUS_SHIELD_AUTO_REPLY_ENABLED = booleanPreferencesKey("focus_shield_auto_reply_enabled")
+        private val KEY_FOCUS_SHIELD_AUTO_REPLY_MESSAGE = stringPreferencesKey("focus_shield_auto_reply_message")
     }
 }

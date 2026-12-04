@@ -14,6 +14,8 @@ import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import com.myphone.dialer.data.db.AppDatabaseHelper
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.contacts.DuplicateContactGroup
+import com.myphone.dialer.domain.contacts.UnformattedNumberItem
 import com.myphone.dialer.domain.search.SearchableContact
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +41,8 @@ data class PhoneContact(
     val preferredSimLabel: String? = null,
     val expiresAtMillis: Long? = null,
     val postalAddress: String? = null,
+    val birthday: String? = null,
+    val anniversary: String? = null,
 ) {
     val primaryNumber: String
         get() = phones.firstOrNull()?.number.orEmpty()
@@ -242,6 +246,7 @@ class ContactsRepository(
         existingContact: PhoneContact? = null,
         expiresAtMillis: Long? = null,
         postalAddress: String = "",
+        birthday: String? = existingContact?.birthday,
     ): Boolean {
         val cleanName = displayName.trim()
         val cleanPhone = phoneNumber.trim()
@@ -282,6 +287,12 @@ class ContactsRepository(
             put("email", email.trim())
             put("notes", notes.trim())
             put("postal_address", postalAddress.trim())
+            val cleanBirthday = birthday?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanBirthday != null) {
+                put("birthday", cleanBirthday)
+            } else {
+                putNull("birthday")
+            }
             put("created_at_millis", nowProvider())
             if (expiresAtMillis != null) {
                 put("expires_at_millis", expiresAtMillis)
@@ -351,6 +362,12 @@ class ContactsRepository(
                     put("email", c.email.trim())
                     put("notes", c.notes.trim())
                     put("postal_address", c.postalAddress?.trim().orEmpty())
+                    val cleanBirthday = c.birthday?.trim()?.takeIf { it.isNotEmpty() }
+                    if (cleanBirthday != null) {
+                        put("birthday", cleanBirthday)
+                    } else {
+                        putNull("birthday")
+                    }
                     put("created_at_millis", nowMillis)
                     if (c.expiresAtMillis != null) {
                         put("expires_at_millis", c.expiresAtMillis)
@@ -414,6 +431,120 @@ class ContactsRepository(
             }
         }
         refresh()
+    }
+
+    suspend fun mergeDuplicateGroup(
+        group: DuplicateContactGroup,
+        contactTagsRepository: ContactTagsRepository? = null,
+        contactUpiRepository: ContactUpiRepository? = null,
+    ): Boolean {
+        val primary = group.primaryContact
+        val duplicates = group.duplicateContacts
+        if (duplicates.isEmpty()) return false
+        val targetNumber = primary.primaryNumber.trim()
+
+        val mergedEmail = primary.email.ifBlank {
+            duplicates.firstOrNull { it.email.isNotBlank() }?.email.orEmpty()
+        }
+        val mergedNotes = listOf(primary.notes, *duplicates.map { it.notes }.toTypedArray())
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("\n")
+        val mergedFavorite = primary.isFavorite || duplicates.any { it.isFavorite }
+        val mergedAddress = primary.postalAddress?.takeIf { it.isNotBlank() }
+            ?: duplicates.firstNotNullOfOrNull { it.postalAddress?.takeIf { a -> a.isNotBlank() } }
+            ?: ""
+        val mergedBirthday = primary.birthday?.takeIf { it.isNotBlank() }
+            ?: duplicates.firstNotNullOfOrNull { it.birthday?.takeIf { b -> b.isNotBlank() } }
+
+        if (targetNumber.isNotEmpty()) {
+            duplicates.forEach { dup ->
+                dup.phones.forEach { phone ->
+                    contactTagsRepository?.getTagsForNumber(phone.number)?.forEach { tag ->
+                        contactTagsRepository.addTag(targetNumber, tag)
+                    }
+                    val dupUpi = contactUpiRepository?.getUpiIdForNumber(phone.number)
+                    if (!dupUpi.isNullOrBlank() && contactUpiRepository.getUpiIdForNumber(targetNumber).isNullOrBlank()) {
+                        contactUpiRepository.setUpiId(targetNumber, dupUpi)
+                    }
+                }
+            }
+        }
+
+        if (primary.isLocalOnly) {
+            val localId = -primary.id
+            val values = ContentValues().apply {
+                put("is_favorite", if (mergedFavorite) 1 else 0)
+                put("email", mergedEmail)
+                put("notes", mergedNotes)
+                put("postal_address", mergedAddress)
+                if (!mergedBirthday.isNullOrBlank()) {
+                    put("birthday", mergedBirthday)
+                }
+            }
+            dbHelper.writableDatabase.update(
+                AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
+                values,
+                "id = ?",
+                arrayOf(localId.toString()),
+            )
+        } else if (hasWriteContactsPermission() && targetNumber.isNotEmpty()) {
+            updateSystemContact(primary.id, primary.displayName, targetNumber, mergedFavorite)
+        }
+
+        duplicates.forEach { dup ->
+            if (dup.isLocalOnly) {
+                dbHelper.writableDatabase.delete(
+                    AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
+                    "id = ?",
+                    arrayOf((-dup.id).toString()),
+                )
+            } else if (hasWriteContactsPermission()) {
+                runCatching {
+                    val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, dup.id)
+                    context.contentResolver.delete(uri, null, null)
+                }
+            }
+        }
+        refresh()
+        return true
+    }
+
+    suspend fun normalizeNumbersToE164(items: List<UnformattedNumberItem>): Int {
+        if (items.isEmpty()) return 0
+        var updatedCount = 0
+        val db = dbHelper.writableDatabase
+        for (item in items) {
+            val c = item.contact
+            if (c.isLocalOnly) {
+                val rows = db.update(
+                    AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
+                    ContentValues().apply { put("phone_number", item.e164Number) },
+                    "id = ? AND phone_number = ?",
+                    arrayOf((-c.id).toString(), item.originalNumber),
+                )
+                if (rows > 0) updatedCount++
+            } else if (hasWriteContactsPermission()) {
+                val rows = runCatching {
+                    context.contentResolver.update(
+                        ContactsContract.Data.CONTENT_URI,
+                        ContentValues().apply { put(ContactsContract.CommonDataKinds.Phone.NUMBER, item.e164Number) },
+                        "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ? AND ${ContactsContract.CommonDataKinds.Phone.NUMBER} = ?",
+                        arrayOf(
+                            c.id.toString(),
+                            ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
+                            item.originalNumber,
+                        ),
+                    )
+                }.getOrDefault(0)
+                if (rows > 0) updatedCount++
+            }
+        }
+        if (updatedCount > 0) {
+            refresh()
+        }
+        return updatedCount
     }
 
     private fun querySystemContacts(): List<PhoneContact> {
@@ -488,6 +619,33 @@ class ContactsRepository(
                             val builder = map[contactId]
                             if (builder != null && builder.postalAddress.isNullOrBlank()) {
                                 builder.postalAddress = formatted
+                            }
+                        }
+                    }
+                }
+                runCatching {
+                    val eventProjection = arrayOf(
+                        ContactsContract.CommonDataKinds.Event.CONTACT_ID,
+                        ContactsContract.CommonDataKinds.Event.START_DATE,
+                        ContactsContract.CommonDataKinds.Event.TYPE,
+                    )
+                    context.contentResolver.query(
+                        ContactsContract.Data.CONTENT_URI,
+                        eventProjection,
+                        "${ContactsContract.Data.MIMETYPE} = ?",
+                        arrayOf(ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE),
+                        null,
+                    )?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val contactId = cursor.getLong(0)
+                            val startDate = cursor.getString(1)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                            val eventType = cursor.getInt(2)
+                            val builder = map[contactId] ?: continue
+                            when (eventType) {
+                                ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY ->
+                                    if (builder.birthday.isNullOrBlank()) builder.birthday = startDate
+                                ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY ->
+                                    if (builder.anniversary.isNullOrBlank()) builder.anniversary = startDate
                             }
                         }
                     }
@@ -637,7 +795,7 @@ class ContactsRepository(
         val list = mutableListOf<PhoneContact>()
         db.rawQuery(
             """
-            SELECT id, display_name, phone_number, number_type, is_favorite, email, notes, expires_at_millis, postal_address
+            SELECT id, display_name, phone_number, number_type, is_favorite, email, notes, expires_at_millis, postal_address, birthday
             FROM ${AppDatabaseHelper.TABLE_LOCAL_CONTACTS}
             ORDER BY display_name COLLATE NOCASE ASC
             """.trimIndent(),
@@ -650,6 +808,7 @@ class ContactsRepository(
                     continue
                 }
                 val address = if (cursor.isNull(8)) null else cursor.getString(8)?.trim()?.takeIf { it.isNotEmpty() }
+                val birthday = if (cursor.isNull(9)) null else cursor.getString(9)?.trim()?.takeIf { it.isNotEmpty() }
                 list.add(
                     PhoneContact(
                         id = -id, // Negative ID space prevents collisions with ContactsContract IDs
@@ -666,6 +825,7 @@ class ContactsRepository(
                         isLocalOnly = true,
                         expiresAtMillis = expiresAt,
                         postalAddress = address,
+                        birthday = birthday,
                     )
                 )
             }
@@ -681,6 +841,8 @@ class ContactsRepository(
         val lookupKey: String?,
         val phones: MutableList<ContactPhone> = mutableListOf(),
         var postalAddress: String? = null,
+        var birthday: String? = null,
+        var anniversary: String? = null,
     ) {
         fun build() = PhoneContact(
             id = id,
@@ -691,6 +853,8 @@ class ContactsRepository(
             lookupKey = lookupKey,
             isLocalOnly = false,
             postalAddress = postalAddress,
+            birthday = birthday,
+            anniversary = anniversary,
         )
     }
 }

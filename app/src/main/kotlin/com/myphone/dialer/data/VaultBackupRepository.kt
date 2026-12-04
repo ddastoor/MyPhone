@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.SimRoutingRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
@@ -46,6 +47,14 @@ data class VaultAppSettingsDto(
     val autoSpeakerWhenFlatEnabled: Boolean = false,
     val strictFocusShieldEnabled: Boolean = false,
     val strictFocusShieldUntilMillis: Long = 0L,
+    val personalUpiId: String = "",
+    val personalUpiName: String = "",
+    val headsetAutoAnswerMode: String = HeadsetAutoAnswerMode.OFF.name,
+    val headsetAutoAnswerDelaySeconds: Int = 5,
+    val raiseToEarSwitchEnabled: Boolean = false,
+    val simRoutingRules: List<SimRoutingRule> = emptyList(),
+    val focusShieldAutoReplyEnabled: Boolean = false,
+    val focusShieldAutoReplyMessage: String = AppSettings.DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE,
 )
 
 @Serializable
@@ -135,6 +144,23 @@ data class VaultLocalContactDto(
     val notes: String = "",
     val expiresAtMillis: Long? = null,
     val postalAddress: String? = null,
+    val birthday: String? = null,
+)
+
+@Serializable
+data class VaultContactUpiDto(
+    val phoneKey: String = "",
+    val rawNumber: String,
+    val upiId: String,
+    val updatedAtMillis: Long = 0L,
+)
+
+@Serializable
+data class VaultContactTagDto(
+    val phoneKey: String = "",
+    val rawNumber: String,
+    val tag: String,
+    val createdAtMillis: Long = 0L,
 )
 
 @Serializable
@@ -151,6 +177,8 @@ data class MyPhoneVaultPayload(
     val stayInTouchCadences: List<VaultStayInTouchDto> = emptyList(),
     val callbackReminders: List<VaultCallbackReminderDto> = emptyList(),
     val localContacts: List<VaultLocalContactDto> = emptyList(),
+    val contactUpiIds: List<VaultContactUpiDto> = emptyList(),
+    val contactTags: List<VaultContactTagDto> = emptyList(),
 )
 
 data class VaultExportSummary(
@@ -163,11 +191,13 @@ data class VaultExportSummary(
     val stayInTouchCount: Int,
     val callbackRemindersCount: Int,
     val localContactsCount: Int,
+    val contactUpiIdsCount: Int = 0,
+    val contactTagsCount: Int = 0,
 ) {
     val totalRecords: Int
         get() = blockRulesCount + ivrShortcutsCount + callNotesCount + speedDialsCount +
             preferredSimsCount + spamReputationsCount + stayInTouchCount +
-            callbackRemindersCount + localContactsCount
+            callbackRemindersCount + localContactsCount + contactUpiIdsCount + contactTagsCount
 }
 
 data class VaultImportSummary(
@@ -180,11 +210,13 @@ data class VaultImportSummary(
     val stayInTouchRestored: Int,
     val callbackRemindersRestored: Int,
     val localContactsRestored: Int,
+    val contactUpiIdsRestored: Int = 0,
+    val contactTagsRestored: Int = 0,
 ) {
     val totalRestored: Int
         get() = blockRulesRestored + ivrShortcutsRestored + callNotesRestored + speedDialsRestored +
             preferredSimsRestored + spamReputationsRestored + stayInTouchRestored +
-            callbackRemindersRestored + localContactsRestored
+            callbackRemindersRestored + localContactsRestored + contactUpiIdsRestored + contactTagsRestored
 }
 
 class VaultBackupRepository(
@@ -198,6 +230,8 @@ class VaultBackupRepository(
     private val stayInTouchRepository: StayInTouchRepository,
     private val callbackRemindersRepository: CallbackRemindersRepository,
     private val contactsRepository: ContactsRepository,
+    private val contactUpiRepository: ContactUpiRepository? = null,
+    private val contactTagsRepository: ContactTagsRepository? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -301,6 +335,23 @@ class VaultBackupRepository(
                     notes = c.notes,
                     expiresAtMillis = c.expiresAtMillis,
                     postalAddress = c.postalAddress,
+                    birthday = c.birthday,
+                )
+            },
+            contactUpiIds = contactUpiRepository?.snapshot().orEmpty().map { rec ->
+                VaultContactUpiDto(
+                    phoneKey = rec.phoneKey,
+                    rawNumber = rec.rawNumber,
+                    upiId = rec.upiId,
+                    updatedAtMillis = rec.updatedAtMillis,
+                )
+            },
+            contactTags = contactTagsRepository?.snapshot().orEmpty().map { rec ->
+                VaultContactTagDto(
+                    phoneKey = rec.phoneKey,
+                    rawNumber = rec.rawNumber,
+                    tag = rec.tag,
+                    createdAtMillis = rec.createdAtMillis,
                 )
             },
         )
@@ -325,6 +376,8 @@ class VaultBackupRepository(
                 includeExpired = false,
                 nowMillis = nowMillis,
             ).size,
+            contactUpiIdsCount = contactUpiRepository?.snapshot()?.size ?: 0,
+            contactTagsCount = contactTagsRepository?.snapshot()?.size ?: 0,
         )
     }
 
@@ -473,10 +526,31 @@ class VaultBackupRepository(
                         isLocalOnly = true,
                         expiresAtMillis = dto.expiresAtMillis,
                         postalAddress = dto.postalAddress,
+                        birthday = dto.birthday,
                     )
                 },
                 nowMillis = nowMillis,
             )
+            val contactUpiIdsRestored = contactUpiRepository?.restoreRecords(
+                payload.contactUpiIds.map { dto ->
+                    ContactUpiRecord(
+                        phoneKey = dto.phoneKey,
+                        rawNumber = dto.rawNumber,
+                        upiId = dto.upiId,
+                        updatedAtMillis = dto.updatedAtMillis,
+                    )
+                }
+            ) ?: 0
+            val contactTagsRestored = contactTagsRepository?.restoreRecords(
+                payload.contactTags.map { dto ->
+                    ContactTagRecord(
+                        phoneKey = dto.phoneKey,
+                        rawNumber = dto.rawNumber,
+                        tag = dto.tag,
+                        createdAtMillis = dto.createdAtMillis,
+                    )
+                }
+            ) ?: 0
 
             VaultImportSummary(
                 blockRulesRestored = rulesRes.imported,
@@ -488,6 +562,8 @@ class VaultBackupRepository(
                 stayInTouchRestored = sitRecords.count { it.contactKey.isNotBlank() && it.cadenceDays > 0 },
                 callbackRemindersRestored = remModels.count { it.phoneNumber.isNotBlank() },
                 localContactsRestored = localContactsCount,
+                contactUpiIdsRestored = contactUpiIdsRestored,
+                contactTagsRestored = contactTagsRestored,
             )
         }
     }
@@ -572,6 +648,14 @@ class VaultBackupRepository(
         autoSpeakerWhenFlatEnabled = autoSpeakerWhenFlatEnabled,
         strictFocusShieldEnabled = strictFocusShieldEnabled,
         strictFocusShieldUntilMillis = strictFocusShieldUntilMillis,
+        personalUpiId = personalUpiId,
+        personalUpiName = personalUpiName,
+        headsetAutoAnswerMode = headsetAutoAnswerMode.name,
+        headsetAutoAnswerDelaySeconds = headsetAutoAnswerDelaySeconds,
+        raiseToEarSwitchEnabled = raiseToEarSwitchEnabled,
+        simRoutingRules = simRoutingRules,
+        focusShieldAutoReplyEnabled = focusShieldAutoReplyEnabled,
+        focusShieldAutoReplyMessage = focusShieldAutoReplyMessage,
     )
 
     companion object {

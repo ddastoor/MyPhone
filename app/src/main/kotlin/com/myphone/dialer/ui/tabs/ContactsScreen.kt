@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,9 +44,11 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -96,9 +100,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.ContactSortOrder
+import com.myphone.dialer.data.ContactTagsRepository
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
+import com.myphone.dialer.data.VoiceCallNote
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.export.CallDossierFormatter
 import com.myphone.dialer.domain.export.DocumentShareHelper
@@ -110,6 +117,8 @@ import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.GoogleLensHelper
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
+import com.myphone.dialer.domain.telecom.PreCallContextChannel
+import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
@@ -119,6 +128,7 @@ import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.PreCallContextDialog
 import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
@@ -140,9 +150,28 @@ fun ContactsScreen(
     onOpenContactDetail: (PhoneContact) -> Unit,
     onCallNumber: (String) -> Unit,
     modifier: Modifier = Modifier,
+    contactTagsByPhoneKey: Map<String, Set<String>> = emptyMap(),
+    availableTags: List<String> = ContactTagsRepository.PREDEFINED_TAGS,
+    selectedTagFilter: String? = null,
+    onSelectTagFilter: ((String?) -> Unit)? = null,
+    defaultCountryIso: String = "US",
 ) {
-    val sorted = remember(contacts, sortOrder) {
-        contacts.sortedBy { contact ->
+    val filteredContacts = remember(contacts, selectedTagFilter, contactTagsByPhoneKey, defaultCountryIso) {
+        val activeTag = selectedTagFilter?.trim()?.takeIf { it.isNotEmpty() }
+        if (activeTag == null) {
+            contacts
+        } else {
+            contacts.filter { contact ->
+                contact.phones.any { phone ->
+                    val key = PhoneNumberNormalizer.normalizeLookupKey(phone.number, defaultCountryIso)
+                    contactTagsByPhoneKey[key]?.any { it.equals(activeTag, ignoreCase = true) } == true
+                }
+            }
+        }
+    }
+
+    val sorted = remember(filteredContacts, sortOrder) {
+        filteredContacts.sortedBy { contact ->
             val name = contact.displayName.trim()
             if (sortOrder == ContactSortOrder.LAST_NAME) {
                 name.substringAfterLast(' ', name).lowercase(Locale.ROOT)
@@ -194,6 +223,38 @@ fun ContactsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                }
+            }
+        }
+
+        if (onSelectTagFilter != null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("contacts_tag_filter_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RefinedFilterChip(
+                        selected = selectedTagFilter == null,
+                        onClick = { onSelectTagFilter(null) },
+                        label = "All",
+                        modifier = Modifier.testTag("contacts_tag_filter_All"),
+                    )
+                    availableTags.forEach { tag ->
+                        RefinedFilterChip(
+                            selected = selectedTagFilter?.equals(tag, ignoreCase = true) == true,
+                            onClick = {
+                                onSelectTagFilter(
+                                    if (selectedTagFilter?.equals(tag, ignoreCase = true) == true) null else tag
+                                )
+                            },
+                            label = tag,
+                            modifier = Modifier.testTag("contacts_tag_filter_$tag"),
+                        )
+                    }
                 }
             }
         }
@@ -344,6 +405,20 @@ fun ContactDetailSheet(
     onGeminiDraftFollowUp: ((PhoneContact) -> Unit)? = null,
     onGeminiPrepCall: ((PhoneContact) -> Unit)? = null,
     onSetMorningAlarm: ((hour: Int, minute: Int, label: String) -> Unit)? = null,
+    contactUpiId: String = "",
+    onSaveContactUpiId: ((String) -> Unit)? = null,
+    onCallWithContext: ((PhoneContact, PreCallContextChannel, String) -> Unit)? = null,
+    contactTags: Set<String> = emptySet(),
+    availableTags: List<String> = ContactTagsRepository.PREDEFINED_TAGS,
+    onToggleTag: ((String) -> Unit)? = null,
+    onAddCustomTag: ((String) -> Unit)? = null,
+    voiceNotes: List<VoiceCallNote> = emptyList(),
+    playingVoiceNoteId: Long? = null,
+    isRecordingVoiceNote: Boolean = false,
+    recordingVoiceSeconds: Int = 0,
+    onStartStopVoiceNote: (() -> Unit)? = null,
+    onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -355,6 +430,9 @@ fun ContactDetailSheet(
     var showReportSpamDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showExportDocsDialog by remember { mutableStateOf(false) }
+    var showEditUpiDialog by remember { mutableStateOf(false) }
+    var showPreCallContextDialog by remember { mutableStateOf(false) }
+    var showAddCustomTagDialog by remember { mutableStateOf(false) }
 
     val latestNoteText = remember(recentCalls, contactCallNotes) {
         recentCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
@@ -717,6 +795,7 @@ fun ContactDetailSheet(
                                         latestNoteText.takeIf { it.isNotBlank() },
                                         contact.notes.takeIf { it.isNotBlank() },
                                     ).joinToString("\n").takeIf { it.isNotBlank() },
+                                    savedUpiId = contactUpiId.takeIf { it.isNotBlank() },
                                 )
                             }
                         },
@@ -725,6 +804,14 @@ fun ContactDetailSheet(
                             Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
                         modifier = Modifier.testTag("action_pay_number"),
+                    )
+                    AssistChip(
+                        onClick = { showPreCallContextDialog = true },
+                        label = { Text("Call with Context") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_call_with_context"),
                     )
                 }
                 if (contact.email.isNotBlank()) {
@@ -823,6 +910,103 @@ fun ContactDetailSheet(
                     },
                     modifier = Modifier.testTag("contact_action_gemini_prep"),
                 )
+            }
+
+            if (contact.primaryNumber.isNotBlank() && (onSaveContactUpiId != null || contactUpiId.isNotBlank())) {
+                Spacer(Modifier.height(10.dp))
+                TonalSurfaceCard(
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(enabled = onSaveContactUpiId != null) { showEditUpiDialog = true }
+                        .testTag("contact_detail_upi_id_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Payments,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("UPI ID", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = contactUpiId.ifBlank { "Tap to save explicit UPI VPA (e.g. name@bank)" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (onSaveContactUpiId != null) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit UPI ID",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (contact.primaryNumber.isNotBlank() && onToggleTag != null) {
+                Spacer(Modifier.height(10.dp))
+                TonalSurfaceCard(
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_tags_section"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Tags & VIP priority",
+                                style = SectionOverlineStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (onAddCustomTag != null) {
+                                TextButton(
+                                    onClick = { showAddCustomTagDialog = true },
+                                    modifier = Modifier.testTag("contact_add_custom_tag_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add tag")
+                                }
+                            }
+                        }
+                        val mergedTags = remember(availableTags, contactTags) {
+                            (availableTags + contactTags.toList()).distinct()
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            mergedTags.forEach { tag ->
+                                val isSelected = contactTags.any { it.equals(tag, ignoreCase = true) }
+                                RefinedFilterChip(
+                                    selected = isSelected,
+                                    onClick = { onToggleTag(tag) },
+                                    label = tag,
+                                    modifier = Modifier.testTag("contact_tag_chip_$tag"),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (onSelectPreferredSim != null) {
@@ -965,6 +1149,97 @@ fun ContactDetailSheet(
                                 modifier = Modifier.testTag("contact_delete_ivr_${shortcut.id}"),
                             ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete IVR shortcut", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (contact.primaryNumber.isNotBlank() &&
+                (onStartStopVoiceNote != null || voiceNotes.isNotEmpty())
+            ) {
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_voice_notes_section"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Voice memos",
+                            style = SectionOverlineStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (onStartStopVoiceNote != null) {
+                            TextButton(
+                                onClick = onStartStopVoiceNote,
+                                modifier = Modifier.testTag("contact_record_voice_note_button"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isRecordingVoiceNote) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    if (isRecordingVoiceNote) {
+                                        "Stop (${recordingVoiceSeconds}s / 60s)"
+                                    } else {
+                                        "Record memo"
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    voiceNotes.forEach { note ->
+                        val isPlaying = playingVoiceNoteId == note.id
+                        TonalSurfaceCard(
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(
+                                    onClick = { onTogglePlayVoiceNote?.invoke(note) },
+                                    modifier = Modifier.testTag("voice_note_play_${note.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isPlaying) "Stop" else "Play",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Voice memo (${note.durationSeconds}s)",
+                                        style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                    )
+                                    Text(
+                                        text = PhoneDisplayFormatter.formatDateTime(note.createdAtMillis),
+                                        style = TabularLabelStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (onDeleteVoiceNote != null) {
+                                    IconButton(
+                                        onClick = { onDeleteVoiceNote(note) },
+                                        modifier = Modifier.testTag("voice_note_delete_${note.id}"),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Delete voice memo",
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1425,6 +1700,101 @@ fun ContactDetailSheet(
             },
         )
     }
+
+    if (showEditUpiDialog && onSaveContactUpiId != null) {
+        var editedUpi by remember(contactUpiId) { mutableStateOf(contactUpiId) }
+        AlertDialog(
+            onDismissRequest = { showEditUpiDialog = false },
+            shape = MaterialTheme.shapes.large,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text("Save Contact UPI ID") },
+            text = {
+                OutlinedTextField(
+                    value = editedUpi,
+                    onValueChange = { editedUpi = it },
+                    label = { Text("UPI VPA (e.g. name@bank)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSaveContactUpiId(editedUpi.trim())
+                        showEditUpiDialog = false
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditUpiDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showPreCallContextDialog && contact.primaryNumber.isNotBlank()) {
+        PreCallContextDialog(
+            rawNumber = contact.primaryNumber,
+            displayName = contact.displayName,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { showPreCallContextDialog = false },
+            onSendAndCall = { channel, formattedMessage, rawNum ->
+                showPreCallContextDialog = false
+                if (onCallWithContext != null) {
+                    onCallWithContext(contact, channel, formattedMessage)
+                } else {
+                    PreCallContextHelper.dispatchAndCall(
+                        context = context,
+                        rawNumber = rawNum,
+                        contextText = formattedMessage,
+                        channel = channel,
+                        defaultCountryIso = defaultCountryIso,
+                        onPlaceCall = onCallNumber,
+                    )
+                }
+            },
+        )
+    }
+
+    if (showAddCustomTagDialog && onAddCustomTag != null) {
+        var customTag by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddCustomTagDialog = false },
+            shape = MaterialTheme.shapes.large,
+            title = { Text("Add custom tag") },
+            text = {
+                OutlinedTextField(
+                    value = customTag,
+                    onValueChange = { customTag = it },
+                    label = { Text("Tag name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onAddCustomTag(customTag.trim())
+                        showAddCustomTagDialog = false
+                    },
+                    enabled = customTag.isNotBlank(),
+                ) {
+                    Text("Add")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddCustomTagDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1436,6 +1806,8 @@ fun CreateEditContactDialog(
     onSave: (name: String, phone: String, label: String, isFavorite: Boolean, email: String) -> Unit,
     onSaveWithExpiry: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, expiresAtMillis: Long?) -> Unit)? = null,
     onScanWithLens: (() -> Unit)? = null,
+    initialUpiId: String = "",
+    onSaveWithUpi: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(existingContact?.displayName ?: "") }
@@ -1443,6 +1815,7 @@ fun CreateEditContactDialog(
     var label by remember { mutableStateOf(existingContact?.phones?.firstOrNull()?.label ?: "Mobile") }
     var isFavorite by remember { mutableStateOf(existingContact?.isFavorite ?: false) }
     var email by remember { mutableStateOf(existingContact?.email ?: "") }
+    var upiId by remember(initialUpiId) { mutableStateOf(initialUpiId) }
     var selectedTtlHours by remember(existingContact) {
         mutableStateOf<Int?>(
             existingContact?.expiresAtMillis?.let { exp ->
@@ -1497,6 +1870,15 @@ fun CreateEditContactDialog(
                     label = { Text("Email (optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = upiId,
+                    onValueChange = { upiId = it },
+                    label = { Text("UPI ID (optional, e.g. name@bank)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_dialog_upi_id_field"),
                 )
                 Text(
                     text = "Keep contact",
@@ -1554,7 +1936,9 @@ fun CreateEditContactDialog(
                     val expiresAt = selectedTtlHours?.let { hours ->
                         System.currentTimeMillis() + hours * 3_600_000L
                     }
-                    if (onSaveWithExpiry != null) {
+                    if (onSaveWithUpi != null) {
+                        onSaveWithUpi(name, phone, label, isFavorite, email, upiId.trim(), expiresAt)
+                    } else if (onSaveWithExpiry != null) {
                         onSaveWithExpiry(name, phone, label, isFavorite, email, expiresAt)
                     } else {
                         onSave(name, phone, label, isFavorite, email)

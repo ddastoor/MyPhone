@@ -65,9 +65,33 @@ class PhoneCallScreeningService : CallScreeningService() {
             }
             BlockDecision.Allowed -> {
                 val settings = container.settingsRepository.readSnapshotBlocking()
+                val defaultIso = container.settingsRepository.resolveDefaultCountryIso()
+                val isVip = container.contactTagsRepository.isVipNumber(rawHandle, defaultIso)
+                val shieldSilenced = FocusShieldReplyHelper.isEligibleForReply(
+                    strictFocusShieldActive = settings.isStrictFocusShieldActive(),
+                    autoReplyEnabled = settings.focusShieldAutoReplyEnabled,
+                    isSavedContact = isSavedContact,
+                    isSpam = spamAssessment.isSpam,
+                    isVipContact = isVip,
+                )
+                if (shieldSilenced) {
+                    val displayName = container.contactsRepository.lookupDisplayName(rawHandle)
+                    FocusShieldReplyHelper.handleShieldedSavedContactCall(
+                        context = this,
+                        rawNumber = rawHandle,
+                        displayName = displayName,
+                        replyMessage = settings.focusShieldAutoReplyMessage,
+                        strictFocusShieldActive = true,
+                        autoReplyEnabled = true,
+                        isSavedContact = true,
+                        isSpam = false,
+                        isVipContact = false,
+                        defaultCountryIso = defaultIso,
+                    )
+                }
                 val silenceSpam = spamAssessment.isSpam &&
                     settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER
-                decision to allowResponse(silenceCall = silenceSpam)
+                decision to allowResponse(silenceCall = silenceSpam || shieldSilenced)
             }
         }
     }

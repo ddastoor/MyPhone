@@ -21,6 +21,7 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
+import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
@@ -61,6 +62,11 @@ class InCallActivity : ComponentActivity() {
             }
             val resolvedCallContext = remember(primaryCall, allCallLogs, allNotes, defaultIso, callState.callContext) {
                 val p = primaryCall ?: return@remember null
+                val matchedContact = runCatching {
+                    app.container.contactsRepository.lookupContactByNumber(p.number)
+                }.getOrNull()
+                val occasionLabel = callState.callContext?.occasionLabel
+                    ?: ContactOccasionEvaluator.evaluateContact(matchedContact)?.label
                 val summarized = CallContextSummarizer.summarize(
                     rawNumber = p.number,
                     callLogs = allCallLogs,
@@ -68,6 +74,7 @@ class InCallActivity : ComponentActivity() {
                     defaultCountryIso = defaultIso,
                     excludeSessionKey = p.id,
                     excludeCallStartedAtMillis = p.addedAtMillis,
+                    occasionLabel = occasionLabel,
                 )
                 val calCtx = callState.callContext?.calendarContext
                 val addr = callState.callContext?.contactAddress
@@ -75,6 +82,7 @@ class InCallActivity : ComponentActivity() {
                     val merged = summarized.copy(
                         calendarContext = summarized.calendarContext ?: calCtx,
                         contactAddress = summarized.contactAddress ?: addr,
+                        occasionLabel = summarized.occasionLabel ?: occasionLabel,
                     )
                     if (merged.hasContent) merged else null
                 } else {

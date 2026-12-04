@@ -55,6 +55,7 @@ import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.UpcomingMeetingDialIn
+import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
@@ -65,6 +66,7 @@ import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import java.time.LocalDate
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -80,6 +82,7 @@ fun FavoritesScreen(
     upcomingMeetingDialIn: UpcomingMeetingDialIn? = null,
     onJoinMeetingDialIn: ((UpcomingMeetingDialIn) -> Unit)? = null,
     onDismissMeetingDialIn: (() -> Unit)? = null,
+    occasionToday: LocalDate = LocalDate.now(),
 ) {
     val favorites = remember(contacts) { contacts.filter { it.isFavorite } }
     var showAddFavoriteDialog by remember { mutableStateOf(false) }
@@ -217,6 +220,16 @@ fun FavoritesScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    val occasion = ContactOccasionEvaluator.evaluateContact(contact, occasionToday)
+                                    if (occasion != null) {
+                                        Spacer(Modifier.height(4.dp))
+                                        StatusPillBadge(
+                                            text = occasion.label,
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.testTag("favorite_occasion_badge_${contact.id}"),
+                                        )
+                                    }
                                     val sitStatus = stayInTouchStatuses[contact.id]
                                     if (sitStatus?.isOverdue == true) {
                                         Spacer(Modifier.height(4.dp))
@@ -313,6 +326,16 @@ fun FavoritesScreen(
                                     style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                val freqOccasion = ContactOccasionEvaluator.evaluateContact(contact, occasionToday)
+                                if (freqOccasion != null) {
+                                    Spacer(Modifier.height(3.dp))
+                                    StatusPillBadge(
+                                        text = freqOccasion.label,
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.testTag("favorite_occasion_badge_${contact.id}"),
+                                    )
+                                }
                             }
                             FilledTonalIconButton(
                                 onClick = { onCallNumber(contact.primaryNumber) },

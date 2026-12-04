@@ -17,6 +17,9 @@ import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.CallbackReminderStatus
 import com.myphone.dialer.data.CallerIdAnnouncerMode
 import com.myphone.dialer.data.ContactSortOrder
+import com.myphone.dialer.data.ContactTagsRepository
+import com.myphone.dialer.data.ContactUpiRecord
+import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.NameDisplayFormat
 import com.myphone.dialer.data.PhoneContact
@@ -29,6 +32,7 @@ import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
+import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoicemailItem
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.BlockRule
@@ -41,6 +45,8 @@ import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.CallLogGrouper
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.contacts.ContactHygieneAnalyzer
+import com.myphone.dialer.domain.contacts.ContactHygieneReport
 import com.myphone.dialer.domain.export.CallLogCsvExporter
 import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.domain.export.DocumentShareHelper
@@ -51,6 +57,7 @@ import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamReputationRecord
 import com.myphone.dialer.domain.telecom.ParsedBusinessCard
+import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.system.SpamShieldTileService
 import com.myphone.dialer.telecom.CallManager
@@ -60,6 +67,7 @@ import com.myphone.dialer.telecom.CompletedCallFollowUp
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.SimAccountOption
+import com.myphone.dialer.telecom.VoiceNoteRecorderController
 import com.myphone.dialer.widget.FollowUpWidgetProvider
 import com.myphone.dialer.widget.SpeedDialWidgetProvider
 import kotlinx.coroutines.Dispatchers
@@ -120,6 +128,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val stayInTouchFlow: StateFlow<Map<String, StayInTouchRecord>> =
         container.stayInTouchRepository.cadencesFlow
+    val contactUpisFlow: StateFlow<Map<String, ContactUpiRecord>> =
+        container.contactUpiRepository.upisFlow
+    val contactTagsFlow: StateFlow<Map<String, Set<String>>> =
+        container.contactTagsRepository.tagsByPhoneKeyFlow
+    val voiceNotesFlow: StateFlow<List<VoiceCallNote>> =
+        container.voiceNotesRepository.notesFlow
+
+    private val voiceNoteRecorderController = VoiceNoteRecorderController(application)
+    val isRecordingVoiceNote: StateFlow<Boolean> = voiceNoteRecorderController.isRecordingFlow
+    val recordingVoiceSeconds: StateFlow<Int> = voiceNoteRecorderController.recordingSecondsFlow
+    val playingVoiceNoteId: StateFlow<Long?> = voiceNoteRecorderController.playingNoteIdFlow
+
+    private val _selectedTagFilter = MutableStateFlow<String?>(null)
+    val selectedTagFilter: StateFlow<String?> = _selectedTagFilter.asStateFlow()
+
+    val availableTagsFlow: StateFlow<List<String>> = contactTagsFlow
+        .map { container.contactTagsRepository.allAvailableTags() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactTagsRepository.PREDEFINED_TAGS)
+
+    val contactHygieneReport: StateFlow<ContactHygieneReport> = combine(
+        contactsFlow,
+        settingsFlow,
+    ) { allContacts, _ ->
+        ContactHygieneAnalyzer.analyze(
+            contacts = allContacts,
+            defaultCountryIso = resolveDefaultCountryIso(),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactHygieneReport())
+
     val inCallState: StateFlow<InCallUiState> = CallManager.uiState
     val recentCompletedCallFollowUp: StateFlow<CompletedCallFollowUp?> = CallManager.lastCompletedCall
 
@@ -450,6 +487,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return ok
     }
 
+    fun saveContactWithUpi(
+        displayName: String,
+        phoneNumber: String,
+        numberType: String = "Mobile",
+        isFavorite: Boolean = false,
+        email: String = "",
+        notes: String = "",
+        existing: PhoneContact? = null,
+        expiresAtMillis: Long? = null,
+        postalAddress: String = "",
+        upiId: String = "",
+    ): Boolean {
+        val ok = saveContact(
+            displayName = displayName,
+            phoneNumber = phoneNumber,
+            numberType = numberType,
+            isFavorite = isFavorite,
+            email = email,
+            notes = notes,
+            existing = existing,
+            expiresAtMillis = expiresAtMillis,
+            postalAddress = postalAddress,
+        )
+        if (ok && phoneNumber.isNotBlank()) {
+            val iso = resolveDefaultCountryIso()
+            if (upiId.isBlank()) {
+                container.contactUpiRepository.deleteUpiId(phoneNumber, iso)
+            } else {
+                container.contactUpiRepository.setUpiId(phoneNumber, upiId, iso)
+            }
+        }
+        return ok
+    }
+
     fun toggleFavorite(contact: PhoneContact) {
         container.contactsRepository.toggleFavorite(contact)
         refreshSystemSurfaces()
@@ -689,6 +760,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.settingsRepository.setAutoSpeakerWhenFlatEnabled(enabled)
     }
 
+    fun setPersonalUpi(upiId: String, name: String) = viewModelScope.launch {
+        container.settingsRepository.setPersonalUpi(upiId, name)
+    }
+
+    fun setHeadsetAutoAnswerMode(mode: HeadsetAutoAnswerMode) = viewModelScope.launch {
+        container.settingsRepository.setHeadsetAutoAnswerMode(mode)
+    }
+
+    fun setHeadsetAutoAnswerDelaySeconds(seconds: Int) = viewModelScope.launch {
+        container.settingsRepository.setHeadsetAutoAnswerDelaySeconds(seconds)
+    }
+
+    fun setRaiseToEarSwitchEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setRaiseToEarSwitchEnabled(enabled)
+    }
+
+    fun setSimRoutingRules(rules: List<SimRoutingRule>) = viewModelScope.launch {
+        container.settingsRepository.setSimRoutingRules(rules)
+    }
+
+    fun setFocusShieldAutoReplyEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setFocusShieldAutoReplyEnabled(enabled)
+    }
+
+    fun setFocusShieldAutoReplyMessage(message: String) = viewModelScope.launch {
+        container.settingsRepository.setFocusShieldAutoReplyMessage(message)
+    }
+
     // Callback reminders
     fun scheduleCallbackReminder(
         phoneNumber: String,
@@ -766,6 +865,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.spamReputationRepository.refresh()
             container.stayInTouchRepository.refresh()
             container.callbackRemindersRepository.refresh()
+            container.contactUpiRepository.refresh()
+            container.contactTagsRepository.refresh()
             container.callLogRepository.refresh()
         }
         result
@@ -830,4 +931,97 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resolveDefaultCountryIso(): String =
         container.settingsRepository.resolveDefaultCountryIso()
+
+    // Contact UPI IDs (Feature 1)
+    fun getUpiIdForNumber(rawNumber: String?): String? =
+        container.contactUpiRepository.getUpiIdForNumber(rawNumber, resolveDefaultCountryIso())
+
+    fun getUpiIdForContact(contact: PhoneContact): String? =
+        container.contactUpiRepository.getUpiIdForPhones(contact.phones, resolveDefaultCountryIso())
+
+    fun saveContactUpiId(rawNumber: String, upiId: String): Boolean =
+        container.contactUpiRepository.setUpiId(rawNumber, upiId, resolveDefaultCountryIso())
+
+    // Contact Tags & VIP priority (Feature 4)
+    fun selectTagFilter(tag: String?) {
+        _selectedTagFilter.value = tag
+    }
+
+    fun getTagsForContact(contact: PhoneContact): Set<String> =
+        container.contactTagsRepository.getTagsForContact(contact, resolveDefaultCountryIso())
+
+    fun toggleContactTag(rawNumber: String, tag: String): Boolean =
+        container.contactTagsRepository.toggleTag(rawNumber, tag, resolveDefaultCountryIso())
+
+    fun addCustomContactTag(rawNumber: String, tag: String): Boolean =
+        container.contactTagsRepository.addTag(rawNumber, tag, resolveDefaultCountryIso())
+
+    // Contact Hygiene cleanup (Feature 6)
+    fun mergeDuplicateContacts() = viewModelScope.launch(Dispatchers.IO) {
+        val report = ContactHygieneAnalyzer.analyze(
+            contacts = container.contactsRepository.contactsFlow.value,
+            defaultCountryIso = resolveDefaultCountryIso(),
+        )
+        for (group in report.duplicateGroups) {
+            container.contactsRepository.mergeDuplicateGroup(
+                group = group,
+                contactTagsRepository = container.contactTagsRepository,
+                contactUpiRepository = container.contactUpiRepository,
+            )
+        }
+    }
+
+    fun normalizeContactsToE164() = viewModelScope.launch(Dispatchers.IO) {
+        val report = ContactHygieneAnalyzer.analyze(
+            contacts = container.contactsRepository.contactsFlow.value,
+            defaultCountryIso = resolveDefaultCountryIso(),
+        )
+        container.contactsRepository.normalizeNumbersToE164(report.unformattedNumbers)
+    }
+
+    // Voice Memos (Feature 8)
+    fun toggleVoiceNoteRecording(rawNumber: String) {
+        if (rawNumber.isBlank()) return
+        val iso = resolveDefaultCountryIso()
+        if (voiceNoteRecorderController.isRecordingFlow.value) {
+            val result = voiceNoteRecorderController.stopRecording()
+            if (result != null) {
+                container.voiceNotesRepository.saveVoiceNote(
+                    rawNumber = rawNumber,
+                    filePath = result.first.absolutePath,
+                    durationSeconds = result.second,
+                    defaultCountryIso = iso,
+                )
+            }
+        } else {
+            val file = container.voiceNotesRepository.allocateOutputFile(rawNumber)
+            voiceNoteRecorderController.startRecording(
+                rawNumber = rawNumber,
+                outputFile = file,
+            ) { num, path, secs ->
+                container.voiceNotesRepository.saveVoiceNote(
+                    rawNumber = num,
+                    filePath = path,
+                    durationSeconds = secs,
+                    defaultCountryIso = iso,
+                )
+            }
+        }
+    }
+
+    fun togglePlayVoiceNote(note: VoiceCallNote) {
+        voiceNoteRecorderController.togglePlayback(note.id, note.filePath)
+    }
+
+    fun deleteVoiceNote(note: VoiceCallNote) {
+        if (voiceNoteRecorderController.playingNoteIdFlow.value == note.id) {
+            voiceNoteRecorderController.stopPlayback()
+        }
+        container.voiceNotesRepository.deleteVoiceNote(note.id)
+    }
+
+    override fun onCleared() {
+        voiceNoteRecorderController.release()
+        super.onCleared()
+    }
 }

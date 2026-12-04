@@ -1,0 +1,102 @@
+package com.myphone.dialer.telecom
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.telephony.SmsManager
+import androidx.core.content.ContextCompat
+
+data class FocusShieldReplyResult(
+    val triggered: Boolean,
+    val sentDirectly: Boolean,
+    val postedNotification: Boolean,
+    val message: String,
+)
+
+/**
+ * Coordinates safe Focus Shield missed/silenced-call replies strictly for saved non-VIP, non-spam contacts.
+ */
+object FocusShieldReplyHelper {
+
+    fun isEligibleForReply(
+        strictFocusShieldActive: Boolean,
+        autoReplyEnabled: Boolean,
+        isSavedContact: Boolean,
+        isSpam: Boolean,
+        isVipContact: Boolean = false,
+    ): Boolean {
+        return strictFocusShieldActive &&
+            autoReplyEnabled &&
+            isSavedContact &&
+            !isSpam &&
+            !isVipContact
+    }
+
+    fun handleShieldedSavedContactCall(
+        context: Context,
+        rawNumber: String?,
+        displayName: String?,
+        replyMessage: String,
+        strictFocusShieldActive: Boolean,
+        autoReplyEnabled: Boolean,
+        isSavedContact: Boolean,
+        isSpam: Boolean,
+        isVipContact: Boolean = false,
+        defaultCountryIso: String = "US",
+        directSendHook: ((number: String, message: String) -> Boolean)? = null,
+    ): FocusShieldReplyResult? {
+        val number = rawNumber?.trim().orEmpty()
+        if (number.isEmpty()) return null
+        if (!isEligibleForReply(
+                strictFocusShieldActive = strictFocusShieldActive,
+                autoReplyEnabled = autoReplyEnabled,
+                isSavedContact = isSavedContact,
+                isSpam = isSpam,
+                isVipContact = isVipContact,
+            )
+        ) {
+            return null
+        }
+
+        val cleanMessage = replyMessage.trim()
+            .ifEmpty { "In Focus Mode right now - please message me if urgent." }
+
+        val sentDirectly = if (directSendHook != null) {
+            runCatching { directSendHook(number, cleanMessage) }.getOrDefault(false)
+        } else {
+            val hasSendSms = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.SEND_SMS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasSendSms) {
+                runCatching {
+                    val smsManager = context.getSystemService(SmsManager::class.java)
+                        ?: @Suppress("DEPRECATION") SmsManager.getDefault()
+                    smsManager.sendTextMessage(number, null, cleanMessage, null, null)
+                    true
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+        }
+
+        val postedNotification = if (!sentDirectly) {
+            CallNotificationManager.showFocusShieldReplyNotification(
+                context = context,
+                rawNumber = number,
+                displayName = displayName,
+                message = cleanMessage,
+                defaultCountryIso = defaultCountryIso,
+            )
+        } else {
+            false
+        }
+
+        return FocusShieldReplyResult(
+            triggered = true,
+            sentDirectly = sentDirectly,
+            postedNotification = postedNotification,
+            message = cleanMessage,
+        )
+    }
+}

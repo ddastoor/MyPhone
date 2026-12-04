@@ -6,6 +6,8 @@ import com.myphone.dialer.data.CallLogRepository
 import com.myphone.dialer.data.CallNotesRepository
 import com.myphone.dialer.data.CallbackRemindersRepository
 import com.myphone.dialer.data.CalendarRepository
+import com.myphone.dialer.data.ContactTagsRepository
+import com.myphone.dialer.data.ContactUpiRepository
 import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.IvrShortcutsRepository
 import com.myphone.dialer.data.PreferredSimRepository
@@ -14,6 +16,7 @@ import com.myphone.dialer.data.SpamReputationRepository
 import com.myphone.dialer.data.SpeedDialRepository
 import com.myphone.dialer.data.StayInTouchRepository
 import com.myphone.dialer.data.VaultBackupRepository
+import com.myphone.dialer.data.VoiceNotesRepository
 import com.myphone.dialer.data.VoicemailRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
 import com.myphone.dialer.system.AppShortcutsPublisher
@@ -27,11 +30,18 @@ class AppContainer(application: Application) {
         dbHelper = databaseHelper,
         settingsRepository = settingsRepository,
     )
+    val contactUpiRepository = ContactUpiRepository(databaseHelper)
+    val contactTagsRepository = ContactTagsRepository(databaseHelper)
+    val voiceNotesRepository = VoiceNotesRepository(
+        context = application,
+        dbHelper = databaseHelper,
+    )
     val blockedNumbersRepository = BlockedNumbersRepository(
         context = application,
         dbHelper = databaseHelper,
         settingsRepository = settingsRepository,
         spamReputationRepository = spamReputationRepository,
+        contactTagsRepository = contactTagsRepository,
     )
     val contactsRepository = ContactsRepository(
         context = application,
@@ -68,6 +78,8 @@ class AppContainer(application: Application) {
         stayInTouchRepository = stayInTouchRepository,
         callbackRemindersRepository = callbackRemindersRepository,
         contactsRepository = contactsRepository,
+        contactUpiRepository = contactUpiRepository,
+        contactTagsRepository = contactTagsRepository,
     )
 }
 

@@ -71,6 +71,7 @@ class BlockedNumbersRepository(
     private val dbHelper: AppDatabaseHelper,
     private val settingsRepository: SettingsRepository,
     private val spamReputationRepository: SpamReputationRepository? = null,
+    private val contactTagsRepository: ContactTagsRepository? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -400,6 +401,7 @@ class BlockedNumbersRepository(
         defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
         currentMinuteOfDay: Int? = null,
         nowMillis: Long = System.currentTimeMillis(),
+        isVipContact: Boolean? = null,
     ): BlockDecision = evaluateIncomingWithSpam(
         rawNumber = rawNumber,
         isSavedContact = isSavedContact,
@@ -408,6 +410,7 @@ class BlockedNumbersRepository(
         defaultCountryIso = defaultCountryIso,
         currentMinuteOfDay = currentMinuteOfDay,
         nowMillis = nowMillis,
+        isVipContact = isVipContact,
     ).first
 
     fun evaluateIncomingWithSpam(
@@ -418,6 +421,7 @@ class BlockedNumbersRepository(
         defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
         currentMinuteOfDay: Int? = null,
         nowMillis: Long = System.currentTimeMillis(),
+        isVipContact: Boolean? = null,
     ): Pair<BlockDecision, SpamAssessment> {
         val appSettings = settingsRepository.readSnapshotBlocking()
         val blockingSettings = appSettings.toBlockingSettings(nowMillis)
@@ -467,6 +471,8 @@ class BlockedNumbersRepository(
             SpamAssessment()
         }
 
+        val resolvedVip = isVipContact ?: (contactTagsRepository?.isVipNumber(rawNumber, defaultCountryIso) == true)
+
         val decision = CallBlockingEvaluator.evaluate(
             context = IncomingCallContext(
                 rawHandle = rawNumber,
@@ -478,6 +484,7 @@ class BlockedNumbersRepository(
                 defaultCountryIso = defaultCountryIso,
                 isRepeatCallerRecent = isRepeatRecent,
                 spamAssessment = spamAssessment,
+                isVipContact = resolvedVip,
             ),
             rules = rules,
             settings = blockingSettings,

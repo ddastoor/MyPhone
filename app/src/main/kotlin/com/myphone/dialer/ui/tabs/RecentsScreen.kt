@@ -89,6 +89,8 @@ import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
+import com.myphone.dialer.domain.telecom.PreCallContextChannel
+import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.CallbackReminderDialog
@@ -96,6 +98,7 @@ import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.PreCallContextDialog
 import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
@@ -140,6 +143,7 @@ fun RecentsScreen(
     onMeetVideoCall: ((String) -> Unit)? = null,
     onLaunchDirectChatWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
     onGeminiScamCheck: ((CallLogEntry) -> Unit)? = null,
+    onCallWithContext: ((number: String, channel: PreCallContextChannel, message: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
@@ -149,6 +153,7 @@ fun RecentsScreen(
     var reportingSpamNumber by remember { mutableStateOf<String?>(null) }
     var directChatNumber by remember { mutableStateOf<String?>(null) }
     var reminderEntry by remember { mutableStateOf<CallLogEntry?>(null) }
+    var preCallContextTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val clipboard = LocalClipboardManager.current
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -273,6 +278,13 @@ fun RecentsScreen(
                                     GeminiPromptHelper.launchGeminiPrompt(context, prompt)
                                 }
                             },
+                            onCallWithContext = if (item.primaryEntry.number.isNotBlank()) {
+                                {
+                                    preCallContextTarget = item.primaryEntry.number to (item.primaryEntry.cachedName ?: "")
+                                }
+                            } else {
+                                null
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -345,6 +357,13 @@ fun RecentsScreen(
                                     GeminiPromptHelper.launchGeminiPrompt(context, prompt)
                                 }
                             },
+                            onCallWithContext = if (item.primaryEntry.number.isNotBlank()) {
+                                {
+                                    preCallContextTarget = item.primaryEntry.number to (item.primaryEntry.cachedName ?: "")
+                                }
+                            } else {
+                                null
+                            },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
                                 expandedKey = null
@@ -416,6 +435,13 @@ fun RecentsScreen(
                                     )
                                     GeminiPromptHelper.launchGeminiPrompt(context, prompt)
                                 }
+                            },
+                            onCallWithContext = if (item.primaryEntry.number.isNotBlank()) {
+                                {
+                                    preCallContextTarget = item.primaryEntry.number to (item.primaryEntry.cachedName ?: "")
+                                }
+                            } else {
+                                null
                             },
                             onDelete = {
                                 item.entries.forEach(onDeleteCallEntry)
@@ -596,6 +622,30 @@ fun RecentsScreen(
                 },
             )
         }
+    }
+
+    preCallContextTarget?.let { (targetNumber, targetName) ->
+        PreCallContextDialog(
+            rawNumber = targetNumber,
+            displayName = targetName,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { preCallContextTarget = null },
+            onSendAndCall = { channel, formattedMessage, number ->
+                preCallContextTarget = null
+                if (onCallWithContext != null) {
+                    onCallWithContext(number, channel, formattedMessage)
+                } else {
+                    PreCallContextHelper.dispatchAndCall(
+                        context = context,
+                        rawNumber = number,
+                        contextText = formattedMessage,
+                        channel = channel,
+                        defaultCountryIso = defaultCountryIso,
+                        onPlaceCall = onCallNumber,
+                    )
+                }
+            },
+        )
     }
 }
 
@@ -870,6 +920,7 @@ private fun RecentCallRow(
     onMeetVideo: (() -> Unit)? = null,
     defaultCountryIso: String = "US",
     onGeminiScamCheck: (() -> Unit)? = null,
+    onCallWithContext: (() -> Unit)? = null,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1049,6 +1100,14 @@ private fun RecentCallRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         ActionChip(Icons.AutoMirrored.Rounded.Message, "Message", onMessage)
+                            if (onCallWithContext != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.Call,
+                                    label = "Call with Context",
+                                    onClick = onCallWithContext,
+                                    modifier = Modifier.testTag("recent_action_call_with_context"),
+                                )
+                            }
                             if (onMeetVideo != null) {
                                 ActionChip(
                                     icon = Icons.Rounded.Videocam,

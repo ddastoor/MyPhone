@@ -14,13 +14,15 @@ data class CallContextSummary(
     val missedTodayCount: Int = 0,
     val calendarContext: String? = null,
     val contactAddress: String? = null,
+    val occasionLabel: String? = null,
 ) {
     val hasContent: Boolean
         get() = !lastCallSummary.isNullOrBlank() ||
             !latestNoteText.isNullOrBlank() ||
             missedTodayCount > 0 ||
             !calendarContext.isNullOrBlank() ||
-            !contactAddress.isNullOrBlank()
+            !contactAddress.isNullOrBlank() ||
+            !occasionLabel.isNullOrBlank()
 }
 
 /**
@@ -40,6 +42,7 @@ object CallContextSummarizer {
         excludeCallStartedAtMillis: Long? = null,
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
+        occasionLabel: String? = null,
     ): CallContextSummary? {
         if (rawNumber.isNullOrBlank()) return null
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
@@ -102,6 +105,7 @@ object CallContextSummarizer {
             lastCallSummary = lastCallSummary,
             latestNoteText = latestNoteText,
             missedTodayCount = missedTodayCount,
+            occasionLabel = occasionLabel?.trim()?.takeIf { it.isNotEmpty() },
         )
         return if (summary.hasContent) summary else null
     }

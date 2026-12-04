@@ -29,21 +29,37 @@ class PhoneInCallService : InCallService() {
     private var flipToSilenceDetector: FlipToSilenceDetector? = null
     private var callerIdAnnouncer: CallerIdAnnouncer? = null
     private var deskAutoSpeakerDetector: DeskAutoSpeakerDetector? = null
+    private var headsetAutoAnswerController: HeadsetAutoAnswerController? = null
+    private var raiseToEarDetector: RaiseToEarDetector? = null
     private val trackedCallStates = mutableMapOf<String, Int>()
+    private val focusShieldNotifiedCallIds = mutableSetOf<String>()
 
     override fun onCreate() {
         super.onCreate()
         flipToSilenceDetector = FlipToSilenceDetector(this)
         callerIdAnnouncer = CallerIdAnnouncer(this)
         deskAutoSpeakerDetector = DeskAutoSpeakerDetector(this)
+        headsetAutoAnswerController = HeadsetAutoAnswerController(
+            onAutoAnswer = { callId ->
+                val current = CallManager.uiState.value.primaryCall
+                if (current != null && current.id == callId &&
+                    (current.state == Call.STATE_RINGING || current.state == Call.STATE_SIMULATED_RINGING)
+                ) {
+                    CallManager.answerPrimaryCall(applicationContext)
+                }
+            },
+        )
+        raiseToEarDetector = RaiseToEarDetector(this)
         CallManager.attachService(this)
     }
 
     override fun onDestroy() {
         lastAutoLaunchedKey = null
         trackedCallStates.clear()
+        focusShieldNotifiedCallIds.clear()
         stopRingingHelpers()
         deskAutoSpeakerDetector?.stop()
+        raiseToEarDetector?.stop()
         releaseProximityWakeLock()
         CallManager.detachService(this)
         super.onDestroy()
@@ -70,12 +86,42 @@ class PhoneInCallService : InCallService() {
         super.onCallRemoved(call)
         val id = System.identityHashCode(call).toString()
         val prevState = trackedCallStates.remove(id)
-        val settings = (application as? MyPhoneApplication)?.container?.settingsRepository?.readSnapshotBlocking()
+        val app = application as? MyPhoneApplication
+        val settings = app?.container?.settingsRepository?.readSnapshotBlocking()
         if (settings?.vibrateOnCallConnected != false) {
             val pulse = CallHapticTransitionEvaluator.evaluateTransition(prevState, Call.STATE_DISCONNECTED)
             if (pulse != CallHapticPulse.NONE) {
                 CallHapticTransitionEvaluator.triggerPulse(this, pulse)
             }
+        }
+        val wasUnansweredRinging = prevState == Call.STATE_RINGING || prevState == Call.STATE_SIMULATED_RINGING
+        if (wasUnansweredRinging && app != null && settings != null &&
+            settings.isStrictFocusShieldActive() && settings.focusShieldAutoReplyEnabled &&
+            focusShieldNotifiedCallIds.add(id)
+        ) {
+            val rawHandle = call.details?.handle?.schemeSpecificPart
+            val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
+            val matchedContact = app.container.contactsRepository.lookupContactByNumber(rawHandle)
+            val isSaved = matchedContact != null || app.container.contactsRepository.isSavedPhoneNumber(rawHandle)
+            val isVip = app.container.contactTagsRepository.isVipNumber(rawHandle, defaultIso)
+            val isSpam = CallManager.uiState.value.primaryCall?.let {
+                it.id == id && it.isSpam
+            } ?: false
+            FocusShieldReplyHelper.handleShieldedSavedContactCall(
+                context = this,
+                rawNumber = rawHandle,
+                displayName = matchedContact?.displayName,
+                replyMessage = settings.focusShieldAutoReplyMessage,
+                strictFocusShieldActive = true,
+                autoReplyEnabled = true,
+                isSavedContact = isSaved,
+                isSpam = isSpam,
+                isVipContact = isVip,
+                defaultCountryIso = defaultIso,
+            )
+        }
+        if (CallManager.uiState.value.primaryCall?.id == id) {
+            headsetAutoAnswerController?.cancel("call_removed")
         }
         CallManager.onCallRemoved(call, applicationContext)
     }
@@ -112,6 +158,7 @@ class PhoneInCallService : InCallService() {
     private fun stopRingingHelpers() {
         flipToSilenceDetector?.stop()
         callerIdAnnouncer?.stopAndShutdown()
+        headsetAutoAnswerController?.cancel("stop_ringing_helpers")
     }
 
     private fun handleRingingHelpers(primaryCall: ManagedCallUi) {
@@ -154,6 +201,23 @@ class PhoneInCallService : InCallService() {
             mode = settings.callerIdAnnouncerMode,
             audioRoute = CallManager.uiState.value.audioRoute,
         )
+
+        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
+        val matchedContact = app?.container?.contactsRepository?.lookupContactByNumber(primaryCall.number)
+        val isSavedContact = matchedContact != null ||
+            (app?.container?.contactsRepository?.isSavedPhoneNumber(primaryCall.number) == true)
+        val isVip = app?.container?.contactTagsRepository?.isVipNumber(primaryCall.number, defaultIso) == true
+        val isFavoriteOrVip = (matchedContact?.isFavorite == true) || isVip
+        headsetAutoAnswerController?.evaluateAndSchedule(
+            callId = primaryCall.id,
+            mode = settings.headsetAutoAnswerMode,
+            delaySeconds = settings.headsetAutoAnswerDelaySeconds,
+            isIncomingRinging = isRinging,
+            audioRoute = CallManager.uiState.value.audioRoute,
+            isSpam = primaryCall.isSpam,
+            isSavedContact = isSavedContact,
+            isFavoriteOrVip = isFavoriteOrVip,
+        )
     }
 
     fun updateProximityWakeLock() {
@@ -191,6 +255,18 @@ class PhoneInCallService : InCallService() {
             }
         } else {
             deskAutoSpeakerDetector?.stop()
+        }
+
+        val shouldListenRaiseToEar = settings.raiseToEarSwitchEnabled &&
+            primaryCall?.state == Call.STATE_ACTIVE &&
+            state.audioRoute == AudioRouteOption.SPEAKER
+        if (shouldListenRaiseToEar) {
+            raiseToEarDetector?.start(
+                currentRouteProvider = { CallManager.uiState.value.audioRoute },
+                onSwitchToEarpiece = { CallManager.setAudioRoute(AudioRouteOption.EARPIECE) },
+            )
+        } else {
+            raiseToEarDetector?.stop()
         }
     }
 
@@ -278,6 +354,8 @@ class PhoneInCallService : InCallService() {
         trackedCallStates.clear()
         stopRingingHelpers()
         deskAutoSpeakerDetector?.stop()
+        raiseToEarDetector?.stop()
+        focusShieldNotifiedCallIds.clear()
         releaseProximityWakeLock()
         runCatching {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)

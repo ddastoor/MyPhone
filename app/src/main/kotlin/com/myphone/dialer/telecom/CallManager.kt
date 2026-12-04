@@ -14,9 +14,11 @@ import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
 import com.myphone.dialer.domain.calllog.CallContextSummary
 import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.SimRoutingEvaluator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,6 +73,7 @@ data class CompletedCallFollowUp(
     val endedAtMillis: Long,
     val latestNote: String? = null,
     val contactEmail: String? = null,
+    val holdDurationSeconds: Long = 0L,
 )
 
 data class InCallUiState(
@@ -103,7 +106,7 @@ object CallManager {
     private val VALID_DTMF_CHARS = setOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#', 'A', 'B', 'C', 'D')
     private val dtmfChannel = Channel<Char>(Channel.UNLIMITED)
 
-    private data class CallSessionRecord(
+    internal data class CallSessionRecord(
         val id: String,
         var number: String,
         var simLabel: String?,
@@ -116,7 +119,36 @@ object CallManager {
         var activeEnteredAtMillis: Long,
         var disconnectCauseCode: Int?,
         var spamAssessment: SpamAssessment? = null,
+        var holdStartedAtMillis: Long = 0L,
+        var accumulatedHoldMillis: Long = 0L,
     )
+
+    internal fun updateHoldTracking(
+        session: CallSessionRecord,
+        newState: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        if (newState == Call.STATE_HOLDING) {
+            if (session.holdStartedAtMillis == 0L) {
+                session.holdStartedAtMillis = nowMillis
+            }
+        } else if (session.holdStartedAtMillis > 0L) {
+            session.accumulatedHoldMillis += (nowMillis - session.holdStartedAtMillis).coerceAtLeast(0L)
+            session.holdStartedAtMillis = 0L
+        }
+    }
+
+    internal fun computeTotalHoldDurationSeconds(
+        session: CallSessionRecord,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Long {
+        val openHold = if (session.holdStartedAtMillis > 0L) {
+            (nowMillis - session.holdStartedAtMillis).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return ((session.accumulatedHoldMillis + openHold) / 1000L).coerceAtLeast(0L)
+    }
 
     private var inCallService: InCallService? = null
     private val trackedCalls = linkedMapOf<String, Call>()
@@ -213,19 +245,22 @@ object CallManager {
             activeEnteredAtMillis = if (call.state == Call.STATE_ACTIVE) now else 0L,
             disconnectCauseCode = details?.disconnectCause?.code,
             spamAssessment = initialSpam,
+            holdStartedAtMillis = if (call.state == Call.STATE_HOLDING) now else 0L,
         )
 
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
+                val nowStateMillis = System.currentTimeMillis()
                 val session = callSessions[id]
                 if (session != null) {
+                    updateHoldTracking(session, state, nowStateMillis)
                     if (state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING) {
                         session.wasIncoming = true
                     }
                     if (state == Call.STATE_ACTIVE || state == Call.STATE_HOLDING) {
                         session.wasAnswered = true
                         if (session.activeEnteredAtMillis == 0L) {
-                            session.activeEnteredAtMillis = System.currentTimeMillis()
+                            session.activeEnteredAtMillis = nowStateMillis
                         }
                     }
                     val dtConnect = call.details?.connectTimeMillis ?: 0L
@@ -507,6 +542,7 @@ object CallManager {
             null
         }
         val contactAddress = matchedContact?.postalAddress?.takeIf { it.isNotBlank() }
+        val occasionLabel = ContactOccasionEvaluator.evaluateContact(matchedContact)?.label
 
         val isRinging = primary.state == Call.STATE_RINGING || primary.state == Call.STATE_SIMULATED_RINGING
         var calendarContext: String? = null
@@ -540,17 +576,20 @@ object CallManager {
                     defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
                     excludeSessionKey = primaryUi.id,
                     excludeCallStartedAtMillis = primaryUi.addedAtMillis,
+                    occasionLabel = occasionLabel,
                 )
             }.getOrNull()
             if (baseSummary != null) {
                 baseSummary.copy(
                     calendarContext = calendarContext,
                     contactAddress = contactAddress,
+                    occasionLabel = baseSummary.occasionLabel ?: occasionLabel,
                 )
-            } else if (!calendarContext.isNullOrBlank() || !contactAddress.isNullOrBlank()) {
+            } else if (!calendarContext.isNullOrBlank() || !contactAddress.isNullOrBlank() || !occasionLabel.isNullOrBlank()) {
                 CallContextSummary(
                     calendarContext = calendarContext,
                     contactAddress = contactAddress,
+                    occasionLabel = occasionLabel,
                 )
             } else {
                 null
@@ -615,10 +654,11 @@ object CallManager {
 
         val rawNumber = primary.details?.handle?.schemeSpecificPart
         val app = context.applicationContext as? MyPhoneApplication
+        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
         val preferredHandle = app?.container?.preferredSimRepository?.resolvePreferredPhoneAccountHandle(
             context = context,
             rawNumber = rawNumber,
-            defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
+            defaultCountryIso = defaultIso,
         )
         if (preferredHandle != null) {
             val matchedHandle = handles.firstOrNull { candidate ->
@@ -632,8 +672,7 @@ object CallManager {
             }
         }
 
-        pendingAccountHandles = handles
-        return handles.mapIndexed { idx, handle ->
+        val simOptionsList = handles.mapIndexed { idx, handle ->
             val account = runCatching { telecomManager?.getPhoneAccount(handle) }.getOrNull()
             val label = account?.label?.toString()?.takeIf { it.isNotBlank() } ?: "SIM ${idx + 1}"
             val desc = account?.shortDescription?.toString()?.takeIf { it.isNotBlank() }
@@ -647,6 +686,33 @@ object CallManager {
                 componentName = handle.componentName.flattenToString(),
             )
         }
+        if (app != null && !rawNumber.isNullOrBlank()) {
+            val rules = app.container.settingsRepository.readSnapshotBlocking().simRoutingRules
+            if (rules.isNotEmpty()) {
+                val tags = app.container.contactTagsRepository.getTagsForNumber(rawNumber, defaultIso)
+                val routed = SimRoutingEvaluator.selectTargetSim(
+                    rawNumber = rawNumber,
+                    contactTags = tags,
+                    rules = rules,
+                    availableSims = simOptionsList,
+                    defaultCountryIso = defaultIso,
+                )
+                val routedHandle = routed?.let { opt ->
+                    handles.firstOrNull { candidate ->
+                        candidate.id == opt.accountId &&
+                            candidate.componentName.flattenToString() == opt.componentName
+                    } ?: handles.getOrNull(opt.index)
+                }
+                if (routedHandle != null) {
+                    pendingAccountHandles = emptyList()
+                    primary.phoneAccountSelected(routedHandle, false)
+                    return emptyList()
+                }
+            }
+        }
+
+        pendingAccountHandles = handles
+        return simOptionsList
     }
 
     private fun startTimer(connectTimeMillis: Long) {
@@ -715,6 +781,10 @@ object CallManager {
     private fun finalizeAndRecordCall(call: Call, context: Context) {
         val id = callIdFor(call)
         val session = callSessions.remove(id) ?: return
+
+        val nowFinalize = System.currentTimeMillis()
+        updateHoldTracking(session, Call.STATE_DISCONNECTED, nowFinalize)
+        val holdDurationSeconds = computeTotalHoldDurationSeconds(session, nowFinalize)
 
         val details = call.details
         details?.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() }?.let { session.number = it }
@@ -792,6 +862,7 @@ object CallManager {
                 endedAtMillis = System.currentTimeMillis(),
                 latestNote = latestNote,
                 contactEmail = matchedContact?.email?.takeIf { it.isNotBlank() },
+                holdDurationSeconds = holdDurationSeconds,
             )
         }
     }

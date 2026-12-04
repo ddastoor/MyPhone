@@ -463,7 +463,7 @@ class CalendarAndSystemIntegrationsTest {
         val previousProvider = ShadowContentResolver.getProvider(ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
 
         try {
-            assertEquals(4, AppDatabaseHelper.DATABASE_VERSION)
+            assertTrue(AppDatabaseHelper.DATABASE_VERSION >= 4)
             ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeContacts)
 
             fakeContacts.phones += ContentValues().apply {

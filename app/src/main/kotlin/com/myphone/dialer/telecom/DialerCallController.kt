@@ -6,12 +6,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.telecom.DialUriBuilder
+import com.myphone.dialer.domain.telecom.SimRoutingEvaluator
 
 object DialerCallController {
 
@@ -38,11 +40,12 @@ object DialerCallController {
 
         val telecomManager = context.getSystemService(TelecomManager::class.java)
         val app = context.applicationContext as? MyPhoneApplication
+        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
         val preferredHandle = app?.container?.preferredSimRepository?.resolvePreferredPhoneAccountHandle(
             context = context,
             rawNumber = number,
-            defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
-        )
+            defaultCountryIso = defaultIso,
+        ) ?: resolveRoutedPhoneAccountHandle(context, telecomManager, app, number, defaultIso)
         val preferredSimLabel = if (preferredHandle != null && telecomManager != null) {
             runCatching {
                 telecomManager.getPhoneAccount(preferredHandle)?.label?.toString()?.takeIf { it.isNotBlank() }
@@ -97,5 +100,32 @@ object DialerCallController {
         }.onFailure {
             Toast.makeText(context, "No messaging app available", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun resolveRoutedPhoneAccountHandle(
+        context: Context,
+        telecomManager: TelecomManager?,
+        app: MyPhoneApplication?,
+        rawNumber: String,
+        defaultCountryIso: String,
+    ): PhoneAccountHandle? {
+        if (telecomManager == null || app == null) return null
+        val rules = app.container.settingsRepository.readSnapshotBlocking().simRoutingRules
+        if (rules.isEmpty()) return null
+        val availableSims = app.container.preferredSimRepository.getAvailableSimOptions(context)
+        if (availableSims.isEmpty()) return null
+        val tags = app.container.contactTagsRepository.getTagsForNumber(rawNumber, defaultCountryIso)
+        val selected = SimRoutingEvaluator.selectTargetSim(
+            rawNumber = rawNumber,
+            contactTags = tags,
+            rules = rules,
+            availableSims = availableSims,
+            defaultCountryIso = defaultCountryIso,
+        ) ?: return null
+        val handles = runCatching { telecomManager.callCapablePhoneAccounts }.getOrNull().orEmpty()
+        return handles.firstOrNull { handle ->
+            handle.id == selected.accountId &&
+                handle.componentName.flattenToString() == selected.componentName
+        } ?: handles.getOrNull(selected.index)
     }
 }

@@ -109,15 +109,24 @@ object PaymentLaunchHelper {
 
     /**
      * Resolves a recipient UPI payee address (`pa`):
-     * Tier 1 extracts an explicit VPA from [noteOrVpaHint];
-     * Tier 2 falls back to the NPCI Centralized UPI Number Mapper (`<digits>@mapper.npci`)
+     * Tier 1 uses an explicit [savedUpiId] stored for the contact;
+     * Tier 2 extracts an explicit VPA from [noteOrVpaHint];
+     * Tier 3 falls back to the NPCI Centralized UPI Number Mapper (`<digits>@mapper.npci`)
      * for 8-to-10-digit subscriber numbers.
      */
     fun resolvePayeeAddress(
         rawNumber: String,
         defaultCountryIso: String = "US",
         noteOrVpaHint: String? = null,
+        savedUpiId: String? = null,
     ): String? {
+        val cleanSaved = savedUpiId?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanSaved != null) {
+            extractUpiVpa(cleanSaved)?.let { return it }
+            if ('@' in cleanSaved && !cleanSaved.startsWith("@") && !cleanSaved.endsWith("@")) {
+                return cleanSaved
+            }
+        }
         extractUpiVpa(noteOrVpaHint)?.let { return it }
         val payable = extractPayableNumber(rawNumber, defaultCountryIso)
         return if (payable.length in 8..10 && payable.all { it in '0'..'9' }) {
@@ -131,22 +140,47 @@ object PaymentLaunchHelper {
         payeeAddress: String?,
         payeeName: String? = null,
         currencyCode: String = "INR",
+        amount: String? = null,
+        transactionNote: String? = null,
     ): Uri = buildPaymentUri(
         builder = Uri.Builder().scheme("upi").authority("pay"),
         payeeAddress = payeeAddress,
         payeeName = payeeName,
         currencyCode = currencyCode,
+        amount = amount,
+        transactionNote = transactionNote,
     )
+
+    fun buildPersonalReceiveUpiUri(
+        personalUpiId: String,
+        personalUpiName: String = "",
+        amount: String? = null,
+        note: String? = null,
+    ): Uri? {
+        val cleanVpa = personalUpiId.trim()
+        if (cleanVpa.isEmpty() || '@' !in cleanVpa) return null
+        return buildUpiPayUri(
+            payeeAddress = cleanVpa,
+            payeeName = personalUpiName.trim().ifEmpty { null },
+            currencyCode = "INR",
+            amount = amount,
+            transactionNote = note,
+        )
+    }
 
     fun buildTezPayUri(
         payeeAddress: String?,
         payeeName: String? = null,
         currencyCode: String = "INR",
+        amount: String? = null,
+        transactionNote: String? = null,
     ): Uri = buildPaymentUri(
         builder = Uri.Builder().scheme("tez").authority("upi").appendPath("pay"),
         payeeAddress = payeeAddress,
         payeeName = payeeName,
         currencyCode = currencyCode,
+        amount = amount,
+        transactionNote = transactionNote,
     )
 
     private fun buildPaymentUri(
@@ -154,6 +188,8 @@ object PaymentLaunchHelper {
         payeeAddress: String?,
         payeeName: String?,
         currencyCode: String,
+        amount: String? = null,
+        transactionNote: String? = null,
     ): Uri {
         val cleanPa = payeeAddress?.trim().orEmpty()
         if (cleanPa.isNotEmpty()) {
@@ -161,6 +197,14 @@ object PaymentLaunchHelper {
             val cleanPn = payeeName?.trim().orEmpty()
             if (cleanPn.isNotEmpty()) {
                 builder.appendQueryParameter("pn", cleanPn)
+            }
+            val cleanAmount = amount?.trim().orEmpty()
+            if (cleanAmount.isNotEmpty() && (cleanAmount.toDoubleOrNull() ?: 0.0) > 0.0) {
+                builder.appendQueryParameter("am", cleanAmount)
+            }
+            val cleanNote = transactionNote?.trim().orEmpty()
+            if (cleanNote.isNotEmpty()) {
+                builder.appendQueryParameter("tn", cleanNote)
             }
             val cleanCu = currencyCode.trim().ifEmpty { "INR" }
             builder.appendQueryParameter("cu", cleanCu)
@@ -261,6 +305,7 @@ object PaymentLaunchHelper {
         defaultCountryIso: String = "US",
         payeeName: String? = null,
         noteOrVpaHint: String? = null,
+        savedUpiId: String? = null,
         onFeedback: ((String) -> Unit)? = null,
     ): Boolean {
         val payable = extractPayableNumber(rawNumber, defaultCountryIso)
@@ -274,7 +319,12 @@ object PaymentLaunchHelper {
             clipboard?.setPrimaryClip(ClipData.newPlainText("Phone number", payable))
         }
 
-        val payeeAddress = resolvePayeeAddress(rawNumber, defaultCountryIso, noteOrVpaHint)
+        val payeeAddress = resolvePayeeAddress(
+            rawNumber = rawNumber,
+            defaultCountryIso = defaultCountryIso,
+            noteOrVpaHint = noteOrVpaHint,
+            savedUpiId = savedUpiId,
+        )
         val cleanPayeeName = payeeName?.trim()?.takeIf { it.isNotEmpty() }
         val targets = resolvePaymentTargets(
             context = context,

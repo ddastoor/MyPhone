@@ -53,6 +53,7 @@ data class IncomingCallContext(
     val defaultCountryIso: String = "US",
     val isRepeatCallerRecent: Boolean = false,
     val spamAssessment: SpamAssessment? = null,
+    val isVipContact: Boolean = false,
 )
 
 enum class BlockReason {
@@ -130,7 +131,8 @@ object CallBlockingEvaluator {
         val isRestrictedOrEmpty =
             context.presentation != TelecomManager.PRESENTATION_ALLOWED || sanitized.isEmpty()
 
-        val breakthroughAllowed = settings.allowRepeatCallerBreakthrough && context.isRepeatCallerRecent
+        val breakthroughAllowed = (settings.allowRepeatCallerBreakthrough && context.isRepeatCallerRecent) ||
+            context.isVipContact
 
         if (isRestrictedOrEmpty) {
             return if (!settings.blockUnknownPrivate) {

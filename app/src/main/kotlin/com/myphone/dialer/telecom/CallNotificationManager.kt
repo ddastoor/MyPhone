@@ -13,6 +13,7 @@ import androidx.core.app.Person
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.R
 import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.incall.InCallActivity
 
@@ -261,5 +262,55 @@ object CallNotificationManager {
         val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminderId.toInt() and 0x7FFF)
         val nm = context.getSystemService(NotificationManager::class.java)
         nm?.cancel(notifId)
+    }
+
+    fun showFocusShieldReplyNotification(
+        context: Context,
+        rawNumber: String,
+        displayName: String?,
+        message: String,
+        defaultCountryIso: String = "US",
+    ): Boolean {
+        ensureChannels(context)
+        val smsIntent = DirectChatHelper.buildSmsWithBodyIntent(
+            rawNumber = rawNumber,
+            message = message,
+            defaultCountryIso = defaultCountryIso,
+        ) ?: return false
+
+        val notifId = 3500 + (rawNumber.hashCode() and 0x3FFF)
+        val replyPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            smsIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val openAppPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId + 1000,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val callerLabel = displayName?.takeIf { it.isNotBlank() }
+            ?: PhoneDisplayFormatter.formatNumberForDisplay(rawNumber)
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_MISSED)
+            .setSmallIcon(R.drawable.ic_phone_notification)
+            .setContentTitle("Focus Shield silenced $callerLabel")
+            .setContentText("Tap to send reply: $message")
+            .setContentIntent(openAppPendingIntent)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .addAction(0, "Send SMS Reply", replyPendingIntent)
+            .build()
+
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+            true
+        }.getOrDefault(false)
     }
 }

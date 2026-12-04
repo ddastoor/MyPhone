@@ -2,6 +2,9 @@ package com.myphone.dialer.ui
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import java.util.Locale
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,13 +56,17 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.AlertDialog
@@ -108,6 +115,7 @@ import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.GoogleLensHelper
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
+import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
@@ -115,9 +123,12 @@ import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
+import com.myphone.dialer.ui.components.HelplineIvrDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.SharedContactImportDialog
+import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallActivity
@@ -182,6 +193,15 @@ fun MainPhoneScreen(
     val spamReputations by viewModel.spamReputationsFlow.collectAsState()
     val activeReminders by viewModel.activeReminders.collectAsState()
     val stayInTouchStatuses by viewModel.stayInTouchStatuses.collectAsState()
+    val contactUpis by viewModel.contactUpisFlow.collectAsState()
+    val contactTags by viewModel.contactTagsFlow.collectAsState()
+    val voiceNotes by viewModel.voiceNotesFlow.collectAsState()
+    val selectedTagFilter by viewModel.selectedTagFilter.collectAsState()
+    val availableTags by viewModel.availableTagsFlow.collectAsState()
+    val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsState()
+    val recordingVoiceSeconds by viewModel.recordingVoiceSeconds.collectAsState()
+    val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsState()
+    val contactHygieneReport by viewModel.contactHygieneReport.collectAsState()
     val callInsightsReport by viewModel.callInsightsReport.collectAsState()
     val isDefaultDialer by viewModel.isDefaultDialer.collectAsState()
     val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsState()
@@ -195,6 +215,34 @@ fun MainPhoneScreen(
     var createContactInitialNumber by remember { mutableStateOf("") }
     var editingContact by remember { mutableStateOf<PhoneContact?>(null) }
     var deviceInfoDialogMessage by remember { mutableStateOf<String?>(null) }
+    var showReceiveUpiQrDialog by remember { mutableStateOf(false) }
+    var showHelplinesDialog by remember { mutableStateOf(false) }
+    var pendingVoiceNoteNumber by remember { mutableStateOf<String?>(null) }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val target = pendingVoiceNoteNumber
+        pendingVoiceNoteNumber = null
+        if (granted && !target.isNullOrBlank()) {
+            viewModel.toggleVoiceNoteRecording(target)
+        }
+    }
+
+    fun handleVoiceNoteTap(rawNumber: String) {
+        if (rawNumber.isBlank()) return
+        if (isRecordingVoiceNote ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            viewModel.toggleVoiceNoteRecording(rawNumber)
+        } else {
+            pendingVoiceNoteNumber = rawNumber
+            runCatching {
+                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
 
     fun placeCall(number: String) {
         DialerCallController.placeCall(
@@ -299,6 +347,20 @@ fun MainPhoneScreen(
                     onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
                     callLogs = callLogs,
                     onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
+                    onSetPersonalUpi = viewModel::setPersonalUpi,
+                    onOpenReceiveUpiQr = { showReceiveUpiQrDialog = true },
+                    onSetHeadsetAutoAnswerMode = viewModel::setHeadsetAutoAnswerMode,
+                    onSetHeadsetAutoAnswerDelaySeconds = viewModel::setHeadsetAutoAnswerDelaySeconds,
+                    onSetRaiseToEarSwitchEnabled = viewModel::setRaiseToEarSwitchEnabled,
+                    onMergeDuplicateContacts = viewModel::mergeDuplicateContacts,
+                    onNormalizeContactsE164 = viewModel::normalizeContactsToE164,
+                    availableSims = viewModel.getAvailableSimOptions(),
+                    availableTags = availableTags,
+                    onSetSimRoutingRules = viewModel::setSimRoutingRules,
+                    onSetFocusShieldAutoReplyEnabled = viewModel::setFocusShieldAutoReplyEnabled,
+                    onSetFocusShieldAutoReplyMessage = viewModel::setFocusShieldAutoReplyMessage,
+                    contactHygieneReport = contactHygieneReport,
+                    defaultCountryIso = defaultCountryIso,
                 )
             }
 
@@ -384,6 +446,16 @@ fun MainPhoneScreen(
                             )
                             GeminiPromptHelper.launchGeminiPrompt(context, prompt)
                         },
+                        onCallWithContext = { number, channel, message ->
+                            PreCallContextHelper.dispatchAndCall(
+                                context = context,
+                                rawNumber = number,
+                                contextText = message,
+                                channel = channel,
+                                defaultCountryIso = defaultCountryIso,
+                                onPlaceCall = ::placeCall,
+                            )
+                        },
                     )
                 }
                 if (confirmClearAll) {
@@ -422,6 +494,8 @@ fun MainPhoneScreen(
                                     onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
                                     onOpenSettings = { viewModel.openSubDestination(SubDestination.SETTINGS) },
                                     onScanWithLens = { GoogleLensHelper.launchGoogleLens(context) },
+                                    onOpenReceiveUpiQr = { showReceiveUpiQrDialog = true },
+                                    onOpenHelplines = { showHelplinesDialog = true },
                                 )
 
                                 if (inCallState.hasActiveOrRingingCall) {
@@ -602,6 +676,17 @@ fun MainPhoneScreen(
                                                             overflow = TextOverflow.Ellipsis,
                                                         )
                                                     }
+                                                    if (followUp.holdDurationSeconds > 0L) {
+                                                        Spacer(Modifier.height(3.dp))
+                                                        val mins = followUp.holdDurationSeconds / 60L
+                                                        val secs = followUp.holdDurationSeconds % 60L
+                                                        StatusPillBadge(
+                                                            text = String.format(Locale.US, "Hold %02d:%02d", mins, secs),
+                                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.testTag("followup_hold_duration_badge"),
+                                                        )
+                                                    }
                                                 }
                                                 IconButton(
                                                     onClick = viewModel::dismissCompletedCallFollowUp,
@@ -685,6 +770,7 @@ fun MainPhoneScreen(
                                                                 followUp.latestNote?.takeIf { it.isNotBlank() },
                                                                 matchedContact?.notes?.takeIf { it.isNotBlank() },
                                                             ).joinToString("\n").takeIf { it.isNotBlank() },
+                                                            savedUpiId = viewModel.getUpiIdForNumber(followUp.number),
                                                         )
                                                     },
                                                     label = { Text("Pay Number") },
@@ -692,6 +778,26 @@ fun MainPhoneScreen(
                                                         Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     },
                                                     modifier = Modifier.testTag("action_pay_number"),
+                                                )
+                                                AssistChip(
+                                                    onClick = { handleVoiceNoteTap(followUp.number) },
+                                                    label = {
+                                                        Text(
+                                                            if (isRecordingVoiceNote) {
+                                                                "Stop (${recordingVoiceSeconds}s)"
+                                                            } else {
+                                                                "Voice Memo"
+                                                            }
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = if (isRecordingVoiceNote) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("followup_action_voice_note"),
                                                 )
                                                 AssistChip(
                                                     onClick = {
@@ -860,6 +966,16 @@ fun MainPhoneScreen(
                                                 )
                                                 GeminiPromptHelper.launchGeminiPrompt(context, prompt)
                                             },
+                                            onCallWithContext = { number, channel, message ->
+                                                PreCallContextHelper.dispatchAndCall(
+                                                    context = context,
+                                                    rawNumber = number,
+                                                    contextText = message,
+                                                    channel = channel,
+                                                    defaultCountryIso = defaultCountryIso,
+                                                    onPlaceCall = ::placeCall,
+                                                )
+                                            },
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -872,6 +988,11 @@ fun MainPhoneScreen(
                                             },
                                             onOpenContactDetail = { selectedContactForDetail = it },
                                             onCallNumber = ::placeCall,
+                                            contactTagsByPhoneKey = contactTags,
+                                            availableTags = availableTags,
+                                            selectedTagFilter = selectedTagFilter,
+                                            onSelectTagFilter = viewModel::selectTagFilter,
+                                            defaultCountryIso = defaultCountryIso,
                                         )
 
                                         PhoneTab.VOICEMAIL -> VoicemailScreen(
@@ -957,6 +1078,7 @@ fun MainPhoneScreen(
                                     initialMessage = message,
                                 )
                             },
+                            onOpenHelplines = { showHelplinesDialog = true },
                         )
                     }
                 }
@@ -1012,6 +1134,19 @@ fun MainPhoneScreen(
                 callerNumber = freshContact.primaryNumber,
                 callerEmail = freshContact.email,
             )?.title
+        }
+        val contactUpiId = remember(contactUpis, freshContact, defaultCountryIso) {
+            viewModel.getUpiIdForContact(freshContact).orEmpty()
+        }
+        val resolvedContactTags = remember(contactTags, freshContact, defaultCountryIso) {
+            viewModel.getTagsForContact(freshContact)
+        }
+        val contactVoiceNotes = remember(voiceNotes, freshContact, defaultCountryIso) {
+            voiceNotes.filter { note ->
+                freshContact.phones.any { phone ->
+                    PhoneNumberNormalizer.numbersMatch(note.normalizedNumber, phone.number, defaultCountryIso)
+                }
+            }
         }
 
         ContactDetailSheet(
@@ -1123,6 +1258,7 @@ fun MainPhoneScreen(
                     defaultCountryIso = defaultCountryIso,
                     payeeName = freshContact.displayName.takeIf { it.isNotBlank() },
                     noteOrVpaHint = vpaHint,
+                    savedUpiId = viewModel.getUpiIdForNumber(number) ?: contactUpiId.takeIf { it.isNotBlank() },
                 )
             },
             defaultCountryIso = defaultCountryIso,
@@ -1178,10 +1314,49 @@ fun MainPhoneScreen(
                     message = label,
                 )
             },
+            contactUpiId = contactUpiId,
+            onSaveContactUpiId = { upi ->
+                if (freshContact.primaryNumber.isNotBlank()) {
+                    viewModel.saveContactUpiId(freshContact.primaryNumber, upi)
+                }
+            },
+            onCallWithContext = { c, channel, message ->
+                selectedContactForDetail = null
+                PreCallContextHelper.dispatchAndCall(
+                    context = context,
+                    rawNumber = c.primaryNumber,
+                    contextText = message,
+                    channel = channel,
+                    defaultCountryIso = defaultCountryIso,
+                    onPlaceCall = ::placeCall,
+                )
+            },
+            contactTags = resolvedContactTags,
+            availableTags = availableTags,
+            onToggleTag = { tag ->
+                if (freshContact.primaryNumber.isNotBlank()) {
+                    viewModel.toggleContactTag(freshContact.primaryNumber, tag)
+                }
+            },
+            onAddCustomTag = { tag ->
+                if (freshContact.primaryNumber.isNotBlank()) {
+                    viewModel.addCustomContactTag(freshContact.primaryNumber, tag)
+                }
+            },
+            voiceNotes = contactVoiceNotes,
+            playingVoiceNoteId = playingVoiceNoteId,
+            isRecordingVoiceNote = isRecordingVoiceNote,
+            recordingVoiceSeconds = recordingVoiceSeconds,
+            onStartStopVoiceNote = { handleVoiceNoteTap(freshContact.primaryNumber) },
+            onTogglePlayVoiceNote = viewModel::togglePlayVoiceNote,
+            onDeleteVoiceNote = viewModel::deleteVoiceNote,
         )
     }
 
     if (showCreateContactDialog) {
+        val initialUpi = remember(editingContact, contactUpis) {
+            editingContact?.let { viewModel.getUpiIdForContact(it) }.orEmpty()
+        }
         CreateEditContactDialog(
             initialNumber = createContactInitialNumber,
             existingContact = editingContact,
@@ -1215,6 +1390,21 @@ fun MainPhoneScreen(
                 editingContact = null
             },
             onScanWithLens = { GoogleLensHelper.launchGoogleLens(context) },
+            initialUpiId = initialUpi,
+            onSaveWithUpi = { name, phone, label, isFav, email, upiId, expiresAtMillis ->
+                viewModel.saveContactWithUpi(
+                    displayName = name,
+                    phoneNumber = phone,
+                    numberType = label,
+                    isFavorite = isFav,
+                    email = email,
+                    existing = editingContact,
+                    expiresAtMillis = expiresAtMillis,
+                    upiId = upiId,
+                )
+                showCreateContactDialog = false
+                editingContact = null
+            },
         )
     }
 
@@ -1260,6 +1450,31 @@ fun MainPhoneScreen(
             },
         )
     }
+
+    if (showReceiveUpiQrDialog) {
+        ReceiveUpiQrDialog(
+            personalUpiId = settings.personalUpiId,
+            personalUpiName = settings.personalUpiName,
+            onDismiss = { showReceiveUpiQrDialog = false },
+            onConfigurePersonalUpi = viewModel::setPersonalUpi,
+        )
+    }
+
+    if (showHelplinesDialog) {
+        HelplineIvrDialog(
+            shortcuts = ivrShortcuts,
+            contacts = contacts,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { showHelplinesDialog = false },
+            onDialHelpline = { dialString ->
+                showHelplinesDialog = false
+                placeCall(dialString)
+            },
+            onAddHelplineShortcut = { phone, label, dtmf ->
+                viewModel.saveIvrShortcut(phone, label, dtmf)
+            },
+        )
+    }
 }
 
 @Composable
@@ -1271,6 +1486,8 @@ private fun GooglePhoneSearchBar(
     onOpenBlockedNumbers: () -> Unit,
     onOpenSettings: () -> Unit,
     onScanWithLens: (() -> Unit)? = null,
+    onOpenReceiveUpiQr: (() -> Unit)? = null,
+    onOpenHelplines: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1397,6 +1614,28 @@ private fun GooglePhoneSearchBar(
                             onOpenBlockedNumbers()
                         },
                     )
+                    if (onOpenReceiveUpiQr != null) {
+                        DropdownMenuItem(
+                            text = { Text("Receive UPI QR") },
+                            leadingIcon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_receive_upi_qr"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenReceiveUpiQr()
+                            },
+                        )
+                    }
+                    if (onOpenHelplines != null) {
+                        DropdownMenuItem(
+                            text = { Text("Helplines & IVR") },
+                            leadingIcon = { Icon(Icons.Rounded.SupportAgent, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_ivr_helplines"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenHelplines()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Settings") },
                         leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },

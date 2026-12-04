@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -139,6 +140,7 @@ fun DialpadSheet(
     userZoneId: ZoneId = ZoneId.systemDefault(),
     onSetMorningAlarm: ((hour: Int, minute: Int, label: String) -> Unit)? = null,
     onLaunchDirectChatWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
+    onOpenHelplines: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -643,6 +645,20 @@ fun DialpadSheet(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Chat,
                             contentDescription = "Direct chat",
+                        )
+                    }
+                }
+                if (onOpenHelplines != null) {
+                    FilledTonalIconButton(
+                        onClick = onOpenHelplines,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(callButtonHeight)
+                            .testTag("dialpad_helplines_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SupportAgent,
+                            contentDescription = "Helplines & IVR",
                         )
                     }
                 }

@@ -207,9 +207,59 @@ class AppDatabaseHelper(
             """.trimIndent()
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_CONTACT_UPI_IDS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone_key TEXT NOT NULL UNIQUE,
+                raw_number TEXT NOT NULL,
+                upi_id TEXT NOT NULL,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_contact_upi_ids_key ON $TABLE_CONTACT_UPI_IDS(phone_key)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_CONTACT_TAGS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone_key TEXT NOT NULL,
+                raw_number TEXT NOT NULL,
+                tag TEXT NOT NULL,
+                created_at_millis INTEGER NOT NULL,
+                UNIQUE(phone_key, tag)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_contact_tags_key ON $TABLE_CONTACT_TAGS(phone_key)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_contact_tags_tag ON $TABLE_CONTACT_TAGS(tag)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_VOICE_CALL_NOTES (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                normalized_number TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL DEFAULT 0,
+                created_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_voice_call_notes_num ON $TABLE_VOICE_CALL_NOTES(normalized_number, created_at_millis DESC)"
+        )
+
         ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "expires_at_millis", "INTEGER")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
+        ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
     }
 
@@ -218,6 +268,7 @@ class AppDatabaseHelper(
         ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "expires_at_millis", "INTEGER")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
+        ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
     }
 
@@ -225,6 +276,7 @@ class AppDatabaseHelper(
         super.onOpen(db)
         if (!db.isReadOnly) {
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
+            ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
         }
     }
 
@@ -251,7 +303,7 @@ class AppDatabaseHelper(
 
     companion object {
         const val DEFAULT_DB_NAME = "myphone_dialer.db"
-        const val DATABASE_VERSION = 4
+        const val DATABASE_VERSION = 5
 
         const val TABLE_BLOCK_RULES = "block_rules"
         const val TABLE_BLOCKED_LOGS = "blocked_call_logs"
@@ -265,5 +317,8 @@ class AppDatabaseHelper(
         const val TABLE_SPAM_REPUTATION = "spam_reputation"
         const val TABLE_CALLBACK_REMINDERS = "callback_reminders"
         const val TABLE_STAY_IN_TOUCH_CADENCES = "stay_in_touch_cadences"
+        const val TABLE_CONTACT_UPI_IDS = "contact_upi_ids"
+        const val TABLE_CONTACT_TAGS = "contact_tags"
+        const val TABLE_VOICE_CALL_NOTES = "voice_call_notes"
     }
 }

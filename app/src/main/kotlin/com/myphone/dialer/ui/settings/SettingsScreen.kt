@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +61,8 @@ import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.CallerIdAnnouncerMode
 import com.myphone.dialer.data.ContactSortOrder
+import com.myphone.dialer.data.ContactTagsRepository
+import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
@@ -66,18 +71,25 @@ import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.contacts.ContactHygieneAnalyzer
+import com.myphone.dialer.domain.contacts.ContactHygieneReport
 import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.domain.spam.SpamProtectionMode
+import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.telecom.DefaultDialerHelper
+import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
+import com.myphone.dialer.ui.components.ContactCleanupDialog
+import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
 import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.SimRoutingRulesDialog
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -118,6 +130,20 @@ fun SettingsScreen(
     onToggleStrictFocusShield: ((Boolean) -> Unit)? = null,
     callLogs: List<CallLogEntry> = emptyList(),
     onSaveCsvToUri: (suspend (Uri, CallLogExportFilter) -> Result<Int>)? = null,
+    onSetPersonalUpi: (String, String) -> Unit = { _, _ -> },
+    onOpenReceiveUpiQr: (() -> Unit)? = null,
+    onSetHeadsetAutoAnswerMode: (HeadsetAutoAnswerMode) -> Unit = {},
+    onSetHeadsetAutoAnswerDelaySeconds: (Int) -> Unit = {},
+    onSetRaiseToEarSwitchEnabled: (Boolean) -> Unit = {},
+    onMergeDuplicateContacts: (() -> Unit)? = null,
+    onNormalizeContactsE164: (() -> Unit)? = null,
+    availableSims: List<SimAccountOption> = emptyList(),
+    availableTags: List<String> = ContactTagsRepository.PREDEFINED_TAGS,
+    onSetSimRoutingRules: (List<SimRoutingRule>) -> Unit = {},
+    onSetFocusShieldAutoReplyEnabled: (Boolean) -> Unit = {},
+    onSetFocusShieldAutoReplyMessage: (String) -> Unit = {},
+    contactHygieneReport: ContactHygieneReport? = null,
+    defaultCountryIso: String = "US",
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -131,6 +157,15 @@ fun SettingsScreen(
     var showSpeedDialManager by remember { mutableStateOf(false) }
     var editingSpeedDialDigit by remember { mutableStateOf<Int?>(null) }
     var showCsvExportDialog by remember { mutableStateOf(false) }
+    var showPersonalUpiDialog by remember { mutableStateOf(false) }
+    var showLocalReceiveQrDialog by remember { mutableStateOf(false) }
+    var showHeadsetAutoAnswerDialog by remember { mutableStateOf(false) }
+    var showContactCleanupDialog by remember { mutableStateOf(false) }
+    var showSimRoutingDialog by remember { mutableStateOf(false) }
+    var showFocusAutoReplyMessageDialog by remember { mutableStateOf(false) }
+    val resolvedHygieneReport = remember(contactHygieneReport, contacts, defaultCountryIso) {
+        contactHygieneReport ?: ContactHygieneAnalyzer.analyze(contacts, defaultCountryIso)
+    }
 
     val exportVaultLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -278,6 +313,29 @@ fun SettingsScreen(
                         checked = shieldActive,
                         onCheckedChange = { enabled -> onToggleStrictFocusShield?.invoke(enabled) },
                         switchModifier = Modifier.testTag("strict_focus_shield_toggle"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Focus Shield saved-contact reply",
+                        subtitle = "Offer or send quick SMS reply when Strict Focus Shield silences a saved contact",
+                        checked = settings.focusShieldAutoReplyEnabled,
+                        onCheckedChange = onSetFocusShieldAutoReplyEnabled,
+                        switchModifier = Modifier.testTag("settings_focus_auto_reply_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Focus Shield reply message",
+                        subtitle = settings.focusShieldAutoReplyMessage,
+                        onClick = { showFocusAutoReplyMessageDialog = true },
+                        modifier = Modifier.testTag("settings_focus_auto_reply_message_row"),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -432,6 +490,44 @@ fun SettingsScreen(
                         },
                         onClick = { showAnnouncerDialog = true },
                         modifier = Modifier.testTag("settings_caller_id_announcer_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Headset auto-answer",
+                        subtitle = "${settings.headsetAutoAnswerMode.displayName} (${settings.headsetAutoAnswerDelaySeconds}s)",
+                        onClick = { showHeadsetAutoAnswerDialog = true },
+                        modifier = Modifier.testTag("settings_headset_auto_answer_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Raise to ear to switch from speaker",
+                        subtitle = "Return active speakerphone call to earpiece when lifted to your ear",
+                        checked = settings.raiseToEarSwitchEnabled,
+                        onCheckedChange = onSetRaiseToEarSwitchEnabled,
+                        switchModifier = Modifier.testTag("settings_raise_to_ear_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Smart dual-SIM routing",
+                        subtitle = if (settings.simRoutingRules.isEmpty()) {
+                            "Auto-select SIM by contact tag, prefix, or work hours"
+                        } else {
+                            "${settings.simRoutingRules.count { it.enabled }} active rule(s)"
+                        },
+                        onClick = { showSimRoutingDialog = true },
+                        modifier = Modifier.testTag("settings_sim_routing_rules_row"),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -603,6 +699,49 @@ fun SettingsScreen(
                             }
                         },
                         modifier = Modifier.testTag("settings_import_vault_button"),
+                    )
+                }
+            }
+
+            item {
+                SettingsGroupCard(title = "Payments & contact hygiene") {
+                    SettingsNavRow(
+                        title = "Personal UPI ID",
+                        subtitle = settings.personalUpiId.ifBlank { "Set your UPI ID to show offline Receive QR" },
+                        onClick = { showPersonalUpiDialog = true },
+                        modifier = Modifier.testTag("settings_personal_upi_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Show Receive UPI QR",
+                        subtitle = "Generate an offline UPI QR code with optional amount & note",
+                        onClick = {
+                            if (onOpenReceiveUpiQr != null) {
+                                onOpenReceiveUpiQr()
+                            } else {
+                                showLocalReceiveQrDialog = true
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_receive_upi_qr_button"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Contact hygiene & cleanup",
+                        subtitle = if (resolvedHygieneReport.totalIssues == 0) {
+                            "No duplicates or unformatted numbers found"
+                        } else {
+                            "${resolvedHygieneReport.duplicateGroups.size} duplicates, ${resolvedHygieneReport.unformattedNumbers.size} unformatted"
+                        },
+                        onClick = { showContactCleanupDialog = true },
+                        modifier = Modifier.testTag("settings_contact_cleanup_button"),
                     )
                 }
             }
@@ -946,6 +1085,170 @@ fun SettingsScreen(
             onDismiss = { showCsvExportDialog = false },
             onSaveCsvToUri = onSaveCsvToUri,
             onFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+        )
+    }
+
+    if (showPersonalUpiDialog) {
+        var upiIdInput by remember(settings.personalUpiId) { mutableStateOf(settings.personalUpiId) }
+        var upiNameInput by remember(settings.personalUpiName) { mutableStateOf(settings.personalUpiName) }
+        AlertDialog(
+            onDismissRequest = { showPersonalUpiDialog = false },
+            shape = MaterialTheme.shapes.large,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text("Personal UPI details") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = upiIdInput,
+                        onValueChange = { upiIdInput = it },
+                        label = { Text("UPI ID (e.g. name@bank)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = upiNameInput,
+                        onValueChange = { upiNameInput = it },
+                        label = { Text("Display name (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetPersonalUpi(upiIdInput, upiNameInput)
+                        showPersonalUpiDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPersonalUpiDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showLocalReceiveQrDialog) {
+        ReceiveUpiQrDialog(
+            personalUpiId = settings.personalUpiId,
+            personalUpiName = settings.personalUpiName,
+            onDismiss = { showLocalReceiveQrDialog = false },
+            onConfigurePersonalUpi = onSetPersonalUpi,
+        )
+    }
+
+    if (showHeadsetAutoAnswerDialog) {
+        AlertDialog(
+            onDismissRequest = { showHeadsetAutoAnswerDialog = false },
+            shape = MaterialTheme.shapes.large,
+            title = { Text("Headset auto-answer") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HeadsetAutoAnswerMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSetHeadsetAutoAnswerMode(mode) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.headsetAutoAnswerMode == mode,
+                                onClick = { onSetHeadsetAutoAnswerMode(mode) },
+                            )
+                            Column {
+                                Text(mode.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text("Answer delay", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(3, 5, 10).forEach { secs ->
+                            FilterChip(
+                                selected = settings.headsetAutoAnswerDelaySeconds == secs,
+                                onClick = { onSetHeadsetAutoAnswerDelaySeconds(secs) },
+                                label = { Text("${secs}s") },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHeadsetAutoAnswerDialog = false }) { Text("Done") }
+            },
+        )
+    }
+
+    if (showContactCleanupDialog) {
+        ContactCleanupDialog(
+            report = resolvedHygieneReport,
+            onDismiss = { showContactCleanupDialog = false },
+            onMergeDuplicates = {
+                onMergeDuplicateContacts?.invoke()
+                scope.launch { snackbarHostState.showSnackbar("Merged duplicate contacts") }
+            },
+            onNormalizeToE164 = {
+                onNormalizeContactsE164?.invoke()
+                scope.launch { snackbarHostState.showSnackbar("Formatted numbers to E.164") }
+            },
+        )
+    }
+
+    if (showSimRoutingDialog) {
+        SimRoutingRulesDialog(
+            rules = settings.simRoutingRules,
+            availableSims = availableSims,
+            availableTags = availableTags,
+            onDismiss = { showSimRoutingDialog = false },
+            onSaveRules = onSetSimRoutingRules,
+        )
+    }
+
+    if (showFocusAutoReplyMessageDialog) {
+        var msgInput by remember(settings.focusShieldAutoReplyMessage) {
+            mutableStateOf(settings.focusShieldAutoReplyMessage)
+        }
+        AlertDialog(
+            onDismissRequest = { showFocusAutoReplyMessageDialog = false },
+            shape = MaterialTheme.shapes.large,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text("Focus Shield reply message") },
+            text = {
+                OutlinedTextField(
+                    value = msgInput,
+                    onValueChange = { msgInput = it },
+                    label = { Text("Quick SMS reply text") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetFocusShieldAutoReplyMessage(msgInput)
+                        showFocusAutoReplyMessageDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFocusAutoReplyMessageDialog = false }) { Text("Cancel") }
+            },
         )
     }
 }
