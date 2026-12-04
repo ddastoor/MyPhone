@@ -708,7 +708,7 @@ fun ContactDetailSheet(
                             if (onPayNumber != null) {
                                 onPayNumber(contact.primaryNumber)
                             } else {
-                                PaymentLaunchHelper.launchPayNumber(context, contact.primaryNumber)
+                                PaymentLaunchHelper.launchPayNumber(context, contact.primaryNumber, defaultCountryIso)
                             }
                         },
                         label = { Text("Pay Number") },
