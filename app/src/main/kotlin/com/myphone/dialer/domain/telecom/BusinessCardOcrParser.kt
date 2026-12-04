@@ -1,6 +1,7 @@
 package com.myphone.dialer.domain.telecom
 
 import com.myphone.dialer.domain.export.VCardCodec
+import java.net.URLDecoder
 
 data class ParsedBusinessCard(
     val displayName: String = "",
@@ -9,23 +10,28 @@ data class ParsedBusinessCard(
     val email: String = "",
     val postalAddress: String = "",
     val notes: String = "",
+    val upiId: String = "",
 ) {
     val hasUsefulData: Boolean
         get() = displayName.isNotBlank() ||
             primaryPhone.isNotBlank() ||
             email.isNotBlank() ||
             postalAddress.isNotBlank() ||
-            notes.isNotBlank()
+            notes.isNotBlank() ||
+            upiId.isNotBlank()
 }
 
 /**
  * Pure offline parser for raw multi-line business card / OCR text blocks shared from
- * Google Lens or Circle-to-Search, as well as `.vcf` vCard payloads via [VCardCodec].
+ * Google Lens or Circle-to-Search, UPI payment QR URIs/VPAs, as well as `.vcf` vCard
+ * payloads via [VCardCodec].
  */
 object BusinessCardOcrParser {
 
     private val EMAIL_REGEX = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
     private val URL_REGEX = Regex("""(?i)\b(?:https?://|www\.)\S+""")
+    private val UPI_URI_REGEX = Regex("""(?i)\b(?:upi|tez|gpay|phonepe|paytmmp)://[^\s<>"]+""")
+    private val UPI_LABEL_REGEX = Regex("""(?i)\b(?:upi(?:\s*id)?|vpa)\s*[:\-]?\s*""")
     private val PHONE_LABEL_REGEX = Regex("""(?i)\b(?:tel|phone|mob|mobile|cell|fax|office|work|direct|call|ph)\b|[MTPOF]\s*:""")
     private val STREET_KEYWORDS_REGEX = Regex(
         """(?i)\b(?:street|st\.?|avenue|ave\.?|boulevard|blvd\.?|road|rd\.?|drive|dr\.?|lane|ln\.?|way|court|ct\.?|parkway|pkwy\.?|plaza|suite|ste\.?|floor|fl\.?|bldg|building|p\.?o\.?\s*box)\b"""
@@ -42,6 +48,7 @@ object BusinessCardOcrParser {
         if (rawText.contains("BEGIN:VCARD", ignoreCase = true)) {
             val first = VCardCodec.parseVCards(rawText).firstOrNull() ?: return null
             val phones = first.phones.map { it.number.trim() }.filter { it.isNotEmpty() }
+            val detectedUpi = PaymentLaunchHelper.extractUpiVpa(first.notes).orEmpty()
             val card = ParsedBusinessCard(
                 displayName = first.displayName,
                 primaryPhone = phones.firstOrNull().orEmpty(),
@@ -49,6 +56,7 @@ object BusinessCardOcrParser {
                 email = first.email,
                 postalAddress = first.postalAddress,
                 notes = first.notes,
+                upiId = detectedUpi,
             )
             return if (card.hasUsefulData) card else null
         }
@@ -64,12 +72,49 @@ object BusinessCardOcrParser {
         if (lines.isEmpty()) return null
 
         var email = ""
+        var upiId = ""
+        var qrPayeeName = ""
         val extractedPhones = LinkedHashSet<String>()
         val addressLines = mutableListOf<String>()
         val unconsumedLines = mutableListOf<String>()
+        val qrNoteLines = mutableListOf<String>()
 
         for (line in lines) {
             var workingLine = line
+
+            val upiUriMatches = UPI_URI_REGEX.findAll(workingLine).toList()
+            if (upiUriMatches.isNotEmpty()) {
+                for (uriMatch in upiUriMatches) {
+                    val params = parseQueryParams(uriMatch.value)
+                    val pa = params["pa"]?.trim()?.lowercase().orEmpty()
+                    if (upiId.isEmpty() && '@' in pa) {
+                        upiId = pa
+                    }
+                    val pn = params["pn"]?.trim().orEmpty()
+                    if (qrPayeeName.isEmpty() && pn.isNotBlank()) {
+                        qrPayeeName = pn
+                    }
+                    val tn = params["tn"]?.trim().orEmpty()
+                    if (tn.isNotBlank() && tn !in qrNoteLines) {
+                        qrNoteLines.add(tn)
+                    }
+                    workingLine = workingLine.replace(uriMatch.value, " ")
+                }
+                workingLine = workingLine.trim()
+                if (workingLine.isEmpty()) continue
+            }
+
+            val vpaMatch = PaymentLaunchHelper.extractUpiVpa(workingLine)
+            if (vpaMatch != null) {
+                if (upiId.isEmpty()) {
+                    upiId = vpaMatch
+                }
+                workingLine = workingLine
+                    .replace(Regex(Regex.escape(vpaMatch), RegexOption.IGNORE_CASE), " ")
+                    .replace(UPI_LABEL_REGEX, " ")
+                    .trim()
+                if (workingLine.isEmpty()) continue
+            }
 
             val emailMatch = EMAIL_REGEX.find(workingLine)
             if (emailMatch != null) {
@@ -126,7 +171,7 @@ object BusinessCardOcrParser {
                 .replace(Regex("""(?i)^name\s*[:\-]\s*"""), "")
                 .trim()
         } else {
-            ""
+            qrPayeeName
         }
 
         val phoneList = extractedPhones.toList()
@@ -138,6 +183,7 @@ object BusinessCardOcrParser {
         if (secondaryPhones.isNotEmpty()) {
             noteLines.add("Alt phones: ${secondaryPhones.joinToString(", ")}")
         }
+        noteLines.addAll(qrNoteLines)
         noteLines.addAll(unconsumedLines)
         val notes = noteLines.joinToString("\n").trim()
 
@@ -148,8 +194,32 @@ object BusinessCardOcrParser {
             email = email,
             postalAddress = postalAddress,
             notes = notes,
+            upiId = upiId,
         )
         return if (result.hasUsefulData) result else null
+    }
+
+    private fun parseQueryParams(uriString: String): Map<String, String> {
+        val queryStart = uriString.indexOf('?')
+        if (queryStart < 0 || queryStart == uriString.lastIndex) return emptyMap()
+        val rawQuery = uriString.substring(queryStart + 1)
+        val result = LinkedHashMap<String, String>()
+        for (pair in rawQuery.split('&')) {
+            if (pair.isBlank()) continue
+            val parts = pair.split('=', limit = 2)
+            val key = decodeQueryComponent(parts[0]).lowercase()
+            val value = if (parts.size > 1) decodeQueryComponent(parts[1]) else ""
+            if (key.isNotEmpty()) {
+                result[key] = value
+            }
+        }
+        return result
+    }
+
+    private fun decodeQueryComponent(raw: String): String {
+        return runCatching {
+            URLDecoder.decode(raw, Charsets.UTF_8.name())
+        }.getOrDefault(raw)
     }
 
     private fun extractPhonesFromLine(line: String, hasPhoneLabel: Boolean): List<String> {

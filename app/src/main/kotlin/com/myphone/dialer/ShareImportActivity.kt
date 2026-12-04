@@ -30,6 +30,7 @@ class ShareImportActivity : ComponentActivity() {
                     putExtra(MainActivity.EXTRA_SHARED_EMAIL, parsedCard.email)
                     putExtra(MainActivity.EXTRA_SHARED_ADDRESS, parsedCard.postalAddress)
                     putExtra(MainActivity.EXTRA_SHARED_NOTES, parsedCard.notes)
+                    putExtra(MainActivity.EXTRA_SHARED_UPI, parsedCard.upiId)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP

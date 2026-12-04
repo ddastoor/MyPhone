@@ -131,6 +131,13 @@
             <data android:mimeType="text/vcard" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
             <action android:name="com.google.android.apps.tachyon.action.CALL" />
             <data android:scheme="tel" />
         </intent>

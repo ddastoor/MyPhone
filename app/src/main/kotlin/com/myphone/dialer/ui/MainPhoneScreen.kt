@@ -1,9 +1,12 @@
 package com.myphone.dialer.ui
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.view.ViewTreeObserver
 import androidx.core.content.ContextCompat
 import java.util.Locale
 import androidx.activity.compose.BackHandler
@@ -89,6 +92,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,7 +105,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -113,9 +121,11 @@ import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.export.CallDossierFormatter
 import com.myphone.dialer.domain.export.DocumentShareHelper
+import com.myphone.dialer.domain.telecom.BusinessCardOcrParser
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.GoogleLensHelper
+import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.domain.telecom.PreCallContextChannel
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
@@ -127,6 +137,7 @@ import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.telecom.CallbackReminderScheduler
+import com.myphone.dialer.ui.components.GoogleLensScanDialog
 import com.myphone.dialer.ui.components.HelplineIvrDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
@@ -224,6 +235,128 @@ fun MainPhoneScreen(
     var pendingVoiceNoteNumber by remember { mutableStateOf<String?>(null) }
     var pendingPreCallSms by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
     var dueReminderAlert by remember { mutableStateOf<CallbackReminder?>(null) }
+    var showLensHubDialog by remember { mutableStateOf(false) }
+    var lensForContactForm by remember { mutableStateOf(false) }
+    var createContactScannedCard by remember { mutableStateOf<ParsedBusinessCard?>(null) }
+    var awaitingLensClipboardReturn by remember { mutableStateOf(false) }
+    var lensBaselineClipText by remember { mutableStateOf("") }
+    var currentClipboardText by remember { mutableStateOf("") }
+    var pendingCameraScanUri by remember { mutableStateOf<Uri?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val hostView = LocalView.current
+
+    fun readCurrentClipboardText(): String {
+        return runCatching {
+            val cm = context.getSystemService(ClipboardManager::class.java)
+            cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)
+                ?.coerceToText(context)
+                ?.toString()
+                ?.trim()
+                .orEmpty()
+        }.getOrDefault("")
+    }
+
+    fun deliverScannedCard(card: ParsedBusinessCard) {
+        showLensHubDialog = false
+        awaitingLensClipboardReturn = false
+        if (lensForContactForm && showCreateContactDialog) {
+            createContactScannedCard = card
+        } else {
+            viewModel.presentSharedContactImport(card)
+        }
+    }
+
+    fun armLensReturnSession() {
+        lensBaselineClipText = readCurrentClipboardText()
+        awaitingLensClipboardReturn = true
+        showLensHubDialog = false
+    }
+
+    fun openLensHub(forContactForm: Boolean) {
+        lensForContactForm = forContactForm
+        currentClipboardText = readCurrentClipboardText()
+        showLensHubDialog = true
+    }
+
+    fun checkLensClipboardOnReturn() {
+        val latest = readCurrentClipboardText()
+        currentClipboardText = latest
+        if (awaitingLensClipboardReturn && latest.isNotBlank() && latest != lensBaselineClipText) {
+            val parsed = BusinessCardOcrParser.parseSharedPayload(latest)
+            if (parsed != null && parsed.hasUsefulData) {
+                deliverScannedCard(parsed)
+            }
+        }
+    }
+
+    fun triggerPayUpi(upiId: String, phone: String, name: String) {
+        val cleanName = name.trim().takeIf { it.isNotEmpty() }
+        if (upiId.isNotBlank()) {
+            PaymentLaunchHelper.launchPayUpiAddress(
+                context = context,
+                upiAddress = upiId,
+                payeeName = cleanName,
+            )
+        } else {
+            PaymentLaunchHelper.launchPayNumber(
+                context = context,
+                rawNumber = phone,
+                defaultCountryIso = defaultCountryIso,
+                payeeName = cleanName,
+            )
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, hostView) {
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                checkLensClipboardOnReturn()
+            }
+        }
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus) {
+                checkLensClipboardOnReturn()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        hostView.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            if (hostView.viewTreeObserver.isAlive) {
+                hostView.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+            }
+        }
+    }
+
+    val lensPickImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            armLensReturnSession()
+            if (!GoogleLensHelper.launchGoogleLensWithImage(context, pickedUri)) {
+                awaitingLensClipboardReturn = false
+            }
+        } else {
+            awaitingLensClipboardReturn = false
+        }
+    }
+
+    val lensTakePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val capturedUri = pendingCameraScanUri
+        pendingCameraScanUri = null
+        if (success && capturedUri != null) {
+            armLensReturnSession()
+            if (!GoogleLensHelper.launchGoogleLensWithImage(context, capturedUri)) {
+                awaitingLensClipboardReturn = false
+            }
+        } else {
+            awaitingLensClipboardReturn = false
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -593,7 +726,7 @@ fun MainPhoneScreen(
                                     onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
                                     onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
                                     onOpenSettings = { viewModel.openSubDestination(SubDestination.SETTINGS) },
-                                    onScanWithLens = { GoogleLensHelper.launchGoogleLens(context) },
+                                    onScanWithLens = { openLensHub(forContactForm = false) },
                                     onOpenReceiveUpiQr = { showReceiveUpiQrDialog = true },
                                     onOpenHelplines = { showHelplinesDialog = true },
                                 )
@@ -1455,6 +1588,7 @@ fun MainPhoneScreen(
             onDismiss = {
                 showCreateContactDialog = false
                 editingContact = null
+                createContactScannedCard = null
             },
             onSave = { name, phone, label, isFav, email ->
                 viewModel.saveContact(
@@ -1467,6 +1601,7 @@ fun MainPhoneScreen(
                 )
                 showCreateContactDialog = false
                 editingContact = null
+                createContactScannedCard = null
             },
             onSaveWithExpiry = { name, phone, label, isFav, email, expiresAtMillis ->
                 viewModel.saveContact(
@@ -1480,8 +1615,9 @@ fun MainPhoneScreen(
                 )
                 showCreateContactDialog = false
                 editingContact = null
+                createContactScannedCard = null
             },
-            onScanWithLens = { GoogleLensHelper.launchGoogleLens(context) },
+            onScanWithLens = { openLensHub(forContactForm = true) },
             initialUpiId = initialUpi,
             onSaveWithUpi = { name, phone, label, isFav, email, upiId, expiresAtMillis ->
                 viewModel.saveContactWithUpi(
@@ -1496,7 +1632,9 @@ fun MainPhoneScreen(
                 )
                 showCreateContactDialog = false
                 editingContact = null
+                createContactScannedCard = null
             },
+            scannedCard = createContactScannedCard,
         )
     }
 
@@ -1528,6 +1666,85 @@ fun MainPhoneScreen(
                     message = "",
                     defaultCountryIso = defaultCountryIso,
                 )
+            },
+            onSaveWithUpi = { name, phone, email, address, notes, upiId, expiresAtMillis ->
+                viewModel.saveContactWithUpi(
+                    displayName = name,
+                    phoneNumber = phone,
+                    email = email,
+                    notes = notes,
+                    expiresAtMillis = expiresAtMillis,
+                    postalAddress = address,
+                    upiId = upiId,
+                )
+                viewModel.dismissSharedContactImport()
+            },
+            onPayUpi = { upiId, phone, name ->
+                viewModel.dismissSharedContactImport()
+                triggerPayUpi(upiId, phone, name)
+            },
+        )
+    }
+
+    if (showLensHubDialog) {
+        val detectedClipCard = remember(showLensHubDialog, currentClipboardText) {
+            currentClipboardText.takeIf { it.isNotBlank() }?.let { raw ->
+                BusinessCardOcrParser.parseSharedPayload(raw)?.takeIf { card ->
+                    card.primaryPhone.isNotBlank() ||
+                        card.upiId.isNotBlank() ||
+                        card.email.isNotBlank() ||
+                        raw.contains("BEGIN:VCARD", ignoreCase = true)
+                }
+            }
+        }
+        GoogleLensScanDialog(
+            detectedClipCard = detectedClipCard,
+            forContactForm = lensForContactForm,
+            onDismiss = { showLensHubDialog = false },
+            onOpenLiveLens = {
+                armLensReturnSession()
+                if (!GoogleLensHelper.launchGoogleLens(context)) {
+                    awaitingLensClipboardReturn = false
+                }
+            },
+            onPickImageForLens = {
+                armLensReturnSession()
+                val launched = runCatching {
+                    lensPickImageLauncher.launch("image/*")
+                    true
+                }.getOrDefault(false)
+                if (!launched) {
+                    awaitingLensClipboardReturn = false
+                }
+            },
+            onTakePhotoForLens = {
+                val captureUri = GoogleLensHelper.createCameraCaptureUri(context)
+                if (captureUri != null) {
+                    pendingCameraScanUri = captureUri
+                    armLensReturnSession()
+                    val launched = runCatching {
+                        lensTakePictureLauncher.launch(captureUri)
+                        true
+                    }.getOrDefault(false)
+                    if (!launched) {
+                        pendingCameraScanUri = null
+                        awaitingLensClipboardReturn = false
+                    }
+                } else {
+                    armLensReturnSession()
+                    if (!GoogleLensHelper.launchGoogleLens(context)) {
+                        awaitingLensClipboardReturn = false
+                    }
+                }
+            },
+            onImportParsedCard = { parsed -> deliverScannedCard(parsed) },
+            onQuickDial = { number ->
+                showLensHubDialog = false
+                placeCall(number)
+            },
+            onQuickPayUpi = { upiId, phone, name ->
+                showLensHubDialog = false
+                triggerPayUpi(upiId, phone, name)
             },
         )
     }

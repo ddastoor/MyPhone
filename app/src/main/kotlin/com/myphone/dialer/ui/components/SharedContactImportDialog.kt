@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -46,12 +47,15 @@ fun SharedContactImportDialog(
     onSave: (name: String, phone: String, email: String, address: String, notes: String, expiresAtMillis: Long?) -> Unit,
     onDial: (String) -> Unit,
     onWhatsApp: (String) -> Unit,
+    onSaveWithUpi: ((name: String, phone: String, email: String, address: String, notes: String, upiId: String, expiresAtMillis: Long?) -> Unit)? = null,
+    onPayUpi: ((upiId: String, phone: String, name: String) -> Unit)? = null,
 ) {
     var name by remember(initialCard) { mutableStateOf(initialCard.displayName) }
     var phone by remember(initialCard) { mutableStateOf(initialCard.primaryPhone) }
     var email by remember(initialCard) { mutableStateOf(initialCard.email) }
     var address by remember(initialCard) { mutableStateOf(initialCard.postalAddress) }
     var notes by remember(initialCard) { mutableStateOf(initialCard.notes) }
+    var upiId by remember(initialCard) { mutableStateOf(initialCard.upiId) }
     var selectedTtlHours by remember(initialCard) { mutableStateOf<Int?>(null) }
 
     val ttlOptions = remember {
@@ -127,6 +131,15 @@ fun SharedContactImportDialog(
                         .fillMaxWidth()
                         .testTag("shared_import_notes_input"),
                 )
+                OutlinedTextField(
+                    value = upiId,
+                    onValueChange = { upiId = it },
+                    label = { Text("UPI ID (optional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shared_import_upi_input"),
+                )
                 Text(
                     text = "Keep contact",
                     style = MaterialTheme.typography.labelLarge,
@@ -175,6 +188,20 @@ fun SharedContactImportDialog(
                         Text("WhatsApp")
                     }
                 }
+                if (onPayUpi != null) {
+                    OutlinedButton(
+                        onClick = { onPayUpi(upiId.trim(), phone.trim(), name.trim()) },
+                        enabled = upiId.isNotBlank() || phone.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("shared_import_pay_upi_button"),
+                    ) {
+                        Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pay UPI")
+                    }
+                }
             }
         },
         confirmButton = {
@@ -183,14 +210,27 @@ fun SharedContactImportDialog(
                     val expiresAt = selectedTtlHours?.let { hours ->
                         System.currentTimeMillis() + hours * 3_600_000L
                     }
-                    onSave(
-                        name.trim().ifEmpty { phone.trim() },
-                        phone.trim(),
-                        email.trim(),
-                        address.trim(),
-                        notes.trim(),
-                        expiresAt,
-                    )
+                    val resolvedName = name.trim().ifEmpty { phone.trim() }
+                    if (onSaveWithUpi != null) {
+                        onSaveWithUpi(
+                            resolvedName,
+                            phone.trim(),
+                            email.trim(),
+                            address.trim(),
+                            notes.trim(),
+                            upiId.trim(),
+                            expiresAt,
+                        )
+                    } else {
+                        onSave(
+                            resolvedName,
+                            phone.trim(),
+                            email.trim(),
+                            address.trim(),
+                            notes.trim(),
+                            expiresAt,
+                        )
+                    }
                 },
                 enabled = phone.isNotBlank() && (name.isNotBlank() || phone.isNotBlank()),
                 modifier = Modifier.testTag("shared_import_save_button"),

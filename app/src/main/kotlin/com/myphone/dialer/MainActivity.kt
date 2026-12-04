@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                     email = intent.getStringExtra(EXTRA_SHARED_EMAIL).orEmpty(),
                     postalAddress = intent.getStringExtra(EXTRA_SHARED_ADDRESS).orEmpty(),
                     notes = intent.getStringExtra(EXTRA_SHARED_NOTES).orEmpty(),
+                    upiId = intent.getStringExtra(EXTRA_SHARED_UPI).orEmpty(),
                 )
                 if (card.hasUsefulData) {
                     mainViewModel.presentSharedContactImport(card)
@@ -200,5 +201,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SHARED_EMAIL = "extra_shared_email"
         const val EXTRA_SHARED_ADDRESS = "extra_shared_address"
         const val EXTRA_SHARED_NOTES = "extra_shared_notes"
+        const val EXTRA_SHARED_UPI = "extra_shared_upi"
     }
 }

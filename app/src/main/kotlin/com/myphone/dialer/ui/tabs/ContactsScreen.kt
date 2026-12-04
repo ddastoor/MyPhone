@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,6 +117,7 @@ import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.GoogleLensHelper
+import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.domain.telecom.PreCallContextChannel
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
@@ -1826,6 +1828,7 @@ fun CreateEditContactDialog(
     onScanWithLens: (() -> Unit)? = null,
     initialUpiId: String = "",
     onSaveWithUpi: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?) -> Unit)? = null,
+    scannedCard: ParsedBusinessCard? = null,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(existingContact?.displayName ?: "") }
@@ -1834,6 +1837,15 @@ fun CreateEditContactDialog(
     var isFavorite by remember { mutableStateOf(existingContact?.isFavorite ?: false) }
     var email by remember { mutableStateOf(existingContact?.email ?: "") }
     var upiId by remember(initialUpiId) { mutableStateOf(initialUpiId) }
+
+    LaunchedEffect(scannedCard) {
+        if (scannedCard != null) {
+            if (scannedCard.displayName.isNotBlank()) name = scannedCard.displayName
+            if (scannedCard.primaryPhone.isNotBlank()) phone = scannedCard.primaryPhone
+            if (scannedCard.email.isNotBlank()) email = scannedCard.email
+            if (scannedCard.upiId.isNotBlank()) upiId = scannedCard.upiId
+        }
+    }
     var selectedTtlHours by remember(existingContact) {
         mutableStateOf<Int?>(
             existingContact?.expiresAtMillis?.let { exp ->

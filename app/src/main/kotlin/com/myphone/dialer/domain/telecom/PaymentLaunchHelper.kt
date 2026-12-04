@@ -325,6 +325,48 @@ object PaymentLaunchHelper {
             noteOrVpaHint = noteOrVpaHint,
             savedUpiId = savedUpiId,
         )
+        return dispatchPaymentLaunch(
+            context = context,
+            copiedLabel = payable,
+            payeeAddress = payeeAddress,
+            payeeName = payeeName,
+            onFeedback = onFeedback,
+        )
+    }
+
+    fun launchPayUpiAddress(
+        context: Context,
+        upiAddress: String,
+        payeeName: String? = null,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val cleanUpi = upiAddress.trim().lowercase()
+        if (cleanUpi.isEmpty() || '@' !in cleanUpi) {
+            emitFeedback(context, "No valid UPI ID to pay", onFeedback)
+            return false
+        }
+
+        runCatching {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText("UPI ID", cleanUpi))
+        }
+
+        return dispatchPaymentLaunch(
+            context = context,
+            copiedLabel = cleanUpi,
+            payeeAddress = cleanUpi,
+            payeeName = payeeName,
+            onFeedback = onFeedback,
+        )
+    }
+
+    private fun dispatchPaymentLaunch(
+        context: Context,
+        copiedLabel: String,
+        payeeAddress: String?,
+        payeeName: String?,
+        onFeedback: ((String) -> Unit)?,
+    ): Boolean {
         val cleanPayeeName = payeeName?.trim()?.takeIf { it.isNotEmpty() }
         val targets = resolvePaymentTargets(
             context = context,
@@ -332,15 +374,15 @@ object PaymentLaunchHelper {
             payeeName = cleanPayeeName,
         )
         if (targets.isEmpty()) {
-            emitFeedback(context, "Copied $payable to clipboard (no UPI app installed)", onFeedback)
+            emitFeedback(context, "Copied $copiedLabel to clipboard (no UPI app installed)", onFeedback)
             return false
         }
 
         if (targets.size == 1) {
             val only = targets.single()
             if (!only.isLauncherIntent && !only.isKnownPaymentApp) {
-                if (launchUpiChooser(context, payable, payeeAddress, cleanPayeeName)) {
-                    emitFeedback(context, "Copied $payable \u2014 choose a payment app", onFeedback)
+                if (launchUpiChooser(context, copiedLabel, payeeAddress, cleanPayeeName)) {
+                    emitFeedback(context, "Copied $copiedLabel \u2014 choose a payment app", onFeedback)
                     return true
                 }
             } else {
@@ -350,7 +392,7 @@ object PaymentLaunchHelper {
                 }.getOrDefault(false)
                 if (directLaunched) {
                     val label = only.displayName.takeIf { it.isNotBlank() } ?: "payment app"
-                    emitFeedback(context, "Copied $payable \u2022 Opening $label", onFeedback)
+                    emitFeedback(context, "Copied $copiedLabel \u2022 Opening $label", onFeedback)
                     return true
                 }
                 val hasUpiHandlers = querySchemeActivities(
@@ -358,12 +400,12 @@ object PaymentLaunchHelper {
                     buildUpiIntent(payeeAddress, cleanPayeeName),
                     buildUpiIntent(),
                 ).isNotEmpty()
-                if (hasUpiHandlers && launchUpiChooser(context, payable, payeeAddress, cleanPayeeName)) {
-                    emitFeedback(context, "Copied $payable \u2014 choose a payment app", onFeedback)
+                if (hasUpiHandlers && launchUpiChooser(context, copiedLabel, payeeAddress, cleanPayeeName)) {
+                    emitFeedback(context, "Copied $copiedLabel \u2014 choose a payment app", onFeedback)
                     return true
                 }
             }
-            emitFeedback(context, "Copied $payable to clipboard (no UPI app installed)", onFeedback)
+            emitFeedback(context, "Copied $copiedLabel to clipboard (no UPI app installed)", onFeedback)
             return false
         }
 
@@ -372,7 +414,7 @@ object PaymentLaunchHelper {
             .map { Intent(it.launchIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             .toTypedArray()
         val chooserLaunched = runCatching {
-            val chooser = Intent.createChooser(primaryIntent, "Pay $payable via UPI").apply {
+            val chooser = Intent.createChooser(primaryIntent, "Pay $copiedLabel via UPI").apply {
                 putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -381,11 +423,11 @@ object PaymentLaunchHelper {
         }.getOrDefault(false)
 
         if (chooserLaunched) {
-            emitFeedback(context, "Copied $payable \u2014 choose a payment app", onFeedback)
+            emitFeedback(context, "Copied $copiedLabel \u2014 choose a payment app", onFeedback)
             return true
         }
 
-        emitFeedback(context, "Copied $payable to clipboard (no UPI app installed)", onFeedback)
+        emitFeedback(context, "Copied $copiedLabel to clipboard (no UPI app installed)", onFeedback)
         return false
     }
 
