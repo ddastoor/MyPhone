@@ -1,0 +1,408 @@
+package com.myphone.dialer.domain
+
+import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.provider.ContactsContract
+import android.telecom.TelecomManager
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.calllog.CallLogGrouper
+import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
+import com.myphone.dialer.domain.telecom.VideoCallProvider
+import com.myphone.dialer.domain.telecom.VideoCallResolution
+import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
+import com.myphone.dialer.ui.tabs.RecentsScreen
+import com.myphone.dialer.ui.theme.MyPhoneTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class WhatsAppVideoLaunchBugFixTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private data class RichFakeDataRow(
+        val dataId: Long,
+        val contactId: Long,
+        val mimeType: String,
+        val data1: String = "",
+        val data3: String = "",
+    )
+
+    private class RichFakeContactsProvider : ContentProvider() {
+        val dataRows = mutableListOf<RichFakeDataRow>()
+        val phoneLookupIds = mutableListOf<Long>()
+
+        override fun onCreate(): Boolean = true
+
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor {
+            val uriStr = uri.toString()
+            if (uriStr.startsWith(ContactsContract.PhoneLookup.CONTENT_FILTER_URI.toString())) {
+                val cols = projection ?: arrayOf(ContactsContract.PhoneLookup._ID)
+                val cursor = MatrixCursor(cols)
+                phoneLookupIds.forEach { id ->
+                    cursor.addRow(
+                        cols.map<String, Any?> { col ->
+                            if (col == ContactsContract.PhoneLookup._ID) id else null
+                        }.toTypedArray()
+                    )
+                }
+                return cursor
+            }
+
+            val cols = projection ?: arrayOf(
+                ContactsContract.Data._ID,
+                ContactsContract.Data.MIMETYPE,
+                ContactsContract.Data.DATA1,
+                ContactsContract.Data.DATA3,
+            )
+            val cursor = MatrixCursor(cols)
+            if (uriStr.startsWith(ContactsContract.Data.CONTENT_URI.toString())) {
+                val isContactIdQuery = selection?.contains("${ContactsContract.Data.CONTACT_ID} =") == true
+                val firstArg = selectionArgs?.getOrNull(0)
+                val secondArg = selectionArgs?.getOrNull(1)
+                dataRows.filter { row ->
+                    if (isContactIdQuery) {
+                        val expectedCid = firstArg?.toLongOrNull()
+                        val mimeMatch = if (selection?.contains("LIKE ?") == true && secondArg != null) {
+                            row.mimeType.startsWith(secondArg.removeSuffix("%"))
+                        } else if (secondArg != null) {
+                            row.mimeType == secondArg || secondArg in (selectionArgs?.drop(1).orEmpty())
+                        } else {
+                            true
+                        }
+                        (expectedCid == null || row.contactId == expectedCid) && mimeMatch
+                    } else {
+                        val expectedMime = firstArg
+                        expectedMime == null || row.mimeType == expectedMime
+                    }
+                }.forEach { row ->
+                    cursor.addRow(
+                        cols.map<String, Any?> { col ->
+                            when (col) {
+                                ContactsContract.Data._ID -> row.dataId
+                                ContactsContract.Data.MIMETYPE -> row.mimeType
+                                ContactsContract.Data.DATA1 -> row.data1
+                                ContactsContract.Data.DATA3 -> row.data3
+                                else -> null
+                            }
+                        }.toTypedArray()
+                    )
+                }
+            }
+            return cursor
+        }
+
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    }
+
+    private fun registerResolvableActivity(
+        context: Context,
+        intent: Intent,
+        pkg: String,
+        cls: String = "$pkg.VideoActivity",
+    ) {
+        val resolveInfo = ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply {
+                packageName = pkg
+                name = cls
+                enabled = true
+                exported = true
+            }
+        }
+        shadowOf(context.packageManager).addResolveInfoForIntent(intent, resolveInfo)
+    }
+
+    private fun assertNoCellularCallLaunched(context: Context, intents: List<Intent>) {
+        intents.forEach { intent ->
+            assertFalse(intent.action == Intent.ACTION_CALL)
+            assertFalse(intent.action == Intent.ACTION_DIAL)
+            assertFalse(
+                intent.action == Intent.ACTION_VIEW &&
+                    intent.data?.scheme == "tel" &&
+                    intent.`package`.isNullOrBlank(),
+            )
+        }
+        val tm = context.getSystemService(TelecomManager::class.java)
+        assertTrue(shadowOf(tm).allOutgoingCalls.isEmpty())
+    }
+
+    @Test
+    fun `unmerged or null contactId resolves WhatsApp video Data row via JID and PhoneLookup`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val fakeProvider = RichFakeContactsProvider()
+        val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
+
+        try {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
+            shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS)
+
+            // WhatsApp raw contact sits under a different contactId (88L) with JID DATA1 than caller's contactId (10L or null)
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 412L,
+                contactId = 88L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "919892046247@s.whatsapp.net",
+                data3 = "Video call +91 98920 46247",
+            )
+
+            // 1. Step C (DATA1 JID lookup) finds Data row 412 even when contactId=null or 10L
+            val foundNull = VideoCallIntegrationHelper.lookupWhatsAppVideoDataRow(
+                context = app,
+                contactId = null,
+                packageName = VideoCallIntegrationHelper.WHATSAPP_PACKAGE,
+                rawNumber = "+919892046247",
+                defaultCountryIso = "IN",
+            )
+            assertNotNull(foundNull)
+            assertEquals("content://com.android.contacts/data/412", foundNull!!.first.toString())
+            assertEquals(VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL, foundNull.second)
+
+            val foundMismatchCid = VideoCallIntegrationHelper.lookupWhatsAppVideoDataRow(
+                context = app,
+                contactId = 10L,
+                packageName = VideoCallIntegrationHelper.WHATSAPP_PACKAGE,
+                rawNumber = "09892046247",
+                defaultCountryIso = "IN",
+            )
+            assertNotNull(foundMismatchCid)
+            assertEquals("content://com.android.contacts/data/412", foundMismatchCid!!.first.toString())
+
+            // WhatsAppIntegrationHelper also benefits when preferVideo = true
+            val helperRow = WhatsAppIntegrationHelper.lookupWhatsAppDataRow(
+                context = app,
+                contactId = 10L,
+                preferVideo = true,
+                rawNumber = "+919892046247",
+                defaultCountryIso = "IN",
+            )
+            assertNotNull(helperRow)
+            assertEquals("content://com.android.contacts/data/412", helperRow!!.first.toString())
+        } finally {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
+            shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS)
+        }
+    }
+
+    @Test
+    fun `launching ContactsContract Data video target from host Activity uses startActivityForResult without NEW_TASK and with URI read grant`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val fakeProvider = RichFakeContactsProvider()
+        val previousProvider = ShadowContentResolver.getProvider(ContactsContract.Data.CONTENT_URI)
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+
+        try {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, fakeProvider)
+            shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS)
+            fakeProvider.dataRows += RichFakeDataRow(
+                dataId = 515L,
+                contactId = 77L,
+                mimeType = VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                data1 = "919892046247@s.whatsapp.net",
+            )
+
+            val dataIntent = VideoCallIntegrationHelper.buildWhatsAppVideoIntent(
+                context = app,
+                rawNumber = "+919892046247",
+                contactId = 77L,
+                defaultCountryIso = "IN",
+            )!!
+            registerResolvableActivity(app, dataIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+
+            val resolution = VideoCallIntegrationHelper.resolveVideoCall(
+                context = activity,
+                rawNumber = "+919892046247",
+                contactId = 77L,
+                defaultCountryIso = "IN",
+            )
+            assertTrue(resolution is VideoCallResolution.SingleTarget)
+            val target = (resolution as VideoCallResolution.SingleTarget).target
+            assertEquals(VideoCallProvider.WHATSAPP_VIDEO, target.provider)
+
+            assertTrue(VideoCallIntegrationHelper.launchVideoCallTarget(activity, target))
+
+            val startedForResult = shadowOf(activity).nextStartedActivityForResult
+            assertNotNull("Expected startActivityForResult on host Activity so callingPackage is non-null", startedForResult)
+            assertEquals(VideoCallIntegrationHelper.REQUEST_CODE_VIDEO_CALL, startedForResult!!.requestCode)
+            val launched = startedForResult.intent
+            assertEquals(VideoCallIntegrationHelper.WHATSAPP_PACKAGE, launched.`package`)
+            assertEquals("content://com.android.contacts/data/515", launched.data.toString())
+            assertEquals(VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL, launched.type)
+            assertEquals(0, launched.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+            assertTrue((launched.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+            assertTrue(launched.hasCategory(Intent.CATEGORY_DEFAULT))
+            assertEquals(
+                Uri.parse("android-app://${activity.packageName}"),
+                @Suppress("DEPRECATION") launched.getParcelableExtra<Uri>(Intent.EXTRA_REFERRER),
+            )
+            assertNoCellularCallLaunched(app, listOf(launched))
+        } finally {
+            ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, previousProvider)
+            shadowOf(app).denyPermissions(Manifest.permission.READ_CONTACTS)
+        }
+    }
+
+    @Test
+    fun `when no Data row exists and whatsapp scheme is resolvable resolveWhatsAppTarget prefers whatsapp scheme over wa me`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val waSchemeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?phone=919892046247"))
+            .setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+        val waMeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/919892046247"))
+            .setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+        registerResolvableActivity(app, waSchemeIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+        registerResolvableActivity(app, waMeIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+
+        val resolution = VideoCallIntegrationHelper.resolveVideoCall(
+            context = app,
+            rawNumber = "+919892046247",
+            contactId = null,
+            defaultCountryIso = "IN",
+        )
+        assertTrue(resolution is VideoCallResolution.SingleTarget)
+        val target = (resolution as VideoCallResolution.SingleTarget).target
+        assertEquals(VideoCallProvider.WHATSAPP_VIDEO, target.provider)
+        assertEquals("whatsapp://send?phone=919892046247", target.launchIntent.data.toString())
+        assertEquals(VideoCallIntegrationHelper.WHATSAPP_PACKAGE, target.launchIntent.`package`)
+    }
+
+    @Test
+    fun `runtime SecurityException on Data row falls back to whatsapp scheme automatically`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val waSchemeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?phone=919892046247"))
+            .setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+        registerResolvableActivity(app, waSchemeIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+
+        val launched = mutableListOf<Intent>()
+        val throwingDataCtx = object : ContextWrapper(app) {
+            override fun startActivity(intent: Intent) {
+                if (intent.data?.scheme == "content") {
+                    throw SecurityException("Requires caller identity")
+                }
+                launched += intent
+            }
+        }
+
+        val dataTarget = com.myphone.dialer.domain.telecom.VideoCallTarget(
+            provider = VideoCallProvider.WHATSAPP_VIDEO,
+            packageName = VideoCallIntegrationHelper.WHATSAPP_PACKAGE,
+            displayName = VideoCallProvider.WHATSAPP_VIDEO.label,
+            launchIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(
+                    Uri.parse("content://com.android.contacts/data/999"),
+                    VideoCallIntegrationHelper.MIME_WHATSAPP_VIDEO_CALL,
+                )
+                setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+            },
+            e164Number = "+919892046247",
+        )
+
+        assertTrue(VideoCallIntegrationHelper.launchVideoCallTarget(throwingDataCtx, dataTarget))
+        assertEquals(1, launched.size)
+        assertEquals("whatsapp://send?phone=919892046247", launched.single().data.toString())
+        assertEquals(VideoCallIntegrationHelper.WHATSAPP_PACKAGE, launched.single().`package`)
+        assertNoCellularCallLaunched(app, launched)
+    }
+
+    @Test
+    fun `RecentsScreen chooser launches WhatsApp Video for Khushnaz +919892046247 on host Activity without cellular call`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val meetIntent = Intent(VideoCallIntegrationHelper.ACTION_MEET_CALL, Uri.parse("tel:+919892046247"))
+            .setPackage(VideoCallIntegrationHelper.GOOGLE_MEET_PACKAGE)
+            .putExtra(VideoCallIntegrationHelper.EXTRA_MEET_IS_AUDIO_ONLY, false)
+        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?phone=919892046247"))
+            .setPackage(VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+        registerResolvableActivity(app, meetIntent, VideoCallIntegrationHelper.GOOGLE_MEET_PACKAGE)
+        registerResolvableActivity(app, waIntent, VideoCallIntegrationHelper.WHATSAPP_PACKAGE)
+
+        val entry = CallLogEntry(
+            id = 601L,
+            number = "+919892046247",
+            cachedName = "Khushnaz",
+            type = CallDirectionType.OUTGOING,
+            timestampMillis = System.currentTimeMillis(),
+        )
+        var cellularCalls = 0
+        var hostActivity: Activity? = null
+
+        composeRule.setContent {
+            hostActivity = LocalContext.current as? Activity
+            CompositionLocalProvider(LocalContext provides composeRule.activity) {
+                MyPhoneTheme(dynamicColor = false) {
+                    RecentsScreen(
+                        groupedCalls = CallLogGrouper.group(listOf(entry)),
+                        activeFilter = RecentsFilter.ALL,
+                        onSelectFilter = {},
+                        onCallNumber = { cellularCalls++ },
+                        onMessageNumber = {},
+                        onEditBeforeCall = {},
+                        onCreateContact = {},
+                        onBlockWithPattern = {},
+                        onDeleteCallEntry = {},
+                        defaultCountryIso = "IN",
+                    )
+                }
+            }
+        }
+
+        // Clear any pre-existing started activities
+        while (shadowOf(composeRule.activity).nextStartedActivity != null) { /* drain */ }
+
+        composeRule.onNodeWithText("Khushnaz").performClick()
+        composeRule.onNodeWithTag("recent_action_meet_video_601").performScrollTo().performClick()
+        composeRule.onNodeWithTag("video_call_chooser_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_call_option_whatsapp").performClick()
+        composeRule.onNodeWithTag("video_call_chooser_dialog").assertDoesNotExist()
+
+        val started = shadowOf(composeRule.activity).nextStartedActivity
+        assertNotNull("Expected WhatsApp video intent to launch on host Activity", started)
+        assertEquals(VideoCallIntegrationHelper.WHATSAPP_PACKAGE, started!!.`package`)
+        assertEquals("whatsapp://send?phone=919892046247", started.data.toString())
+        assertEquals(0, started.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+        assertEquals(0, cellularCalls)
+        assertNoCellularCallLaunched(app, listOf(started))
+        assertNotNull(hostActivity ?: composeRule.activity)
+    }
+}

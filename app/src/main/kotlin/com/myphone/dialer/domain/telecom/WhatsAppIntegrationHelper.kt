@@ -26,8 +26,9 @@ object WhatsAppIntegrationHelper {
         context: Context,
         contactId: Long?,
         preferVideo: Boolean = false,
+        rawNumber: String = "",
+        defaultCountryIso: String = "US",
     ): Pair<Uri, String>? {
-        if (contactId == null || contactId <= 0L) return null
         val hasContacts = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_CONTACTS,
@@ -40,6 +41,48 @@ object WhatsAppIntegrationHelper {
             listOf(MIME_WHATSAPP_VOIP_CALL, MIME_WHATSAPP_VIDEO_CALL)
         }
 
+        val candidateIds = buildList {
+            if (contactId != null && contactId > 0L) add(contactId)
+            if (rawNumber.isNotBlank()) {
+                VideoCallIntegrationHelper.collectPhoneLookupContactIds(
+                    context = context,
+                    rawNumber = rawNumber,
+                    defaultCountryIso = defaultCountryIso,
+                ).forEach { id ->
+                    if (id !in this) add(id)
+                }
+            }
+        }
+
+        for (cid in candidateIds) {
+            queryWhatsAppRowByContactId(context, cid, mimeOrder)?.let { return it }
+        }
+
+        if (rawNumber.isNotBlank()) {
+            val normalized = VideoCallIntegrationHelper.normalizeNumberForVideo(rawNumber, defaultCountryIso)
+            val digitsOnly = normalized.filter { it.isDigit() }
+            val tailDigits = digitsOnly.takeLast(10)
+            if (tailDigits.length >= 7) {
+                for (preferredMime in mimeOrder) {
+                    VideoCallIntegrationHelper.queryWhatsAppDataRowByNumber(
+                        context = context,
+                        expectedMime = preferredMime,
+                        normalizedNumber = normalized,
+                        digitsOnly = digitsOnly,
+                        tailDigits = tailDigits,
+                        defaultCountryIso = defaultCountryIso,
+                    )?.let { return it }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun queryWhatsAppRowByContactId(
+        context: Context,
+        contactId: Long,
+        mimeOrder: List<String>,
+    ): Pair<Uri, String>? {
         return runCatching {
             val projection = arrayOf(
                 ContactsContract.Data._ID,
@@ -78,14 +121,20 @@ object WhatsAppIntegrationHelper {
         defaultCountryIso: String = "US",
         packageName: String? = WHATSAPP_PACKAGE,
     ): Intent? {
-        val dataRow = lookupWhatsAppDataRow(context, contactId, preferVideo)
+        val dataRow = lookupWhatsAppDataRow(
+            context = context,
+            contactId = contactId,
+            preferVideo = preferVideo,
+            rawNumber = rawNumber,
+            defaultCountryIso = defaultCountryIso,
+        )
         if (dataRow != null) {
             return Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(dataRow.first, dataRow.second)
                 if (!packageName.isNullOrBlank()) {
                     setPackage(packageName)
                 }
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
 
@@ -109,17 +158,23 @@ object WhatsAppIntegrationHelper {
         defaultCountryIso: String = "US",
         onFeedback: ((String) -> Unit)? = null,
     ): Boolean {
-        val dataRow = lookupWhatsAppDataRow(context, contactId, preferVideo)
+        val dataRow = lookupWhatsAppDataRow(
+            context = context,
+            contactId = contactId,
+            preferVideo = preferVideo,
+            rawNumber = rawNumber,
+            defaultCountryIso = defaultCountryIso,
+        )
         if (dataRow != null) {
             for (pkg in WHATSAPP_PACKAGES) {
                 val targeted = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(dataRow.first, dataRow.second)
                     setPackage(pkg)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 if (isResolvable(context, targeted)) {
                     val launched = runCatching {
-                        context.startActivity(targeted)
+                        VideoCallIntegrationHelper.startVideoIntent(context, targeted)
                         true
                     }.getOrDefault(false)
                     if (launched) return true
@@ -138,7 +193,7 @@ object WhatsAppIntegrationHelper {
             ) ?: continue
             if (isResolvable(context, chatIntent)) {
                 val launched = runCatching {
-                    context.startActivity(chatIntent)
+                    VideoCallIntegrationHelper.startVideoIntent(context, chatIntent)
                     true
                 }.getOrDefault(false)
                 if (launched) return true
@@ -155,7 +210,7 @@ object WhatsAppIntegrationHelper {
         )
         if (genericChat != null) {
             val launched = runCatching {
-                context.startActivity(genericChat)
+                VideoCallIntegrationHelper.startVideoIntent(context, genericChat)
                 true
             }.getOrDefault(false)
             if (launched) return true
