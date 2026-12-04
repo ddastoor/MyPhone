@@ -1,8 +1,10 @@
 package com.myphone.dialer.ui.settings
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.CalendarContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -59,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.AppSettings
+import com.myphone.dialer.data.CalendarEventSnapshot
+import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.data.CallerIdAnnouncerMode
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.ContactTagsRepository
@@ -66,6 +71,7 @@ import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
@@ -127,6 +133,8 @@ fun SettingsScreen(
     onImportVaultFromUri: (suspend (Uri) -> Result<VaultImportSummary>)? = null,
     hasCalendarPermission: Boolean = false,
     onRequestCalendarPermission: (() -> Unit)? = null,
+    upcomingMeetingDialIn: UpcomingMeetingDialIn? = null,
+    todayCalendarEvents: List<CalendarEventSnapshot> = emptyList(),
     onToggleStrictFocusShield: ((Boolean) -> Unit)? = null,
     callLogs: List<CallLogEntry> = emptyList(),
     onSaveCsvToUri: (suspend (Uri, CallLogExportFilter) -> Result<Int>)? = null,
@@ -163,6 +171,7 @@ fun SettingsScreen(
     var showContactCleanupDialog by remember { mutableStateOf(false) }
     var showSimRoutingDialog by remember { mutableStateOf(false) }
     var showFocusAutoReplyMessageDialog by remember { mutableStateOf(false) }
+    var showCalendarContextDialog by remember { mutableStateOf(false) }
     val resolvedHygieneReport = remember(contactHygieneReport, contacts, defaultCountryIso) {
         contactHygieneReport ?: ContactHygieneAnalyzer.analyze(contacts, defaultCountryIso)
     }
@@ -598,7 +607,13 @@ fun SettingsScreen(
                         } else {
                             "Optional — tap to grant Calendar access for meeting context"
                         },
-                        onClick = { onRequestCalendarPermission?.invoke() },
+                        onClick = {
+                            if (hasCalendarPermission) {
+                                showCalendarContextDialog = true
+                            } else {
+                                onRequestCalendarPermission?.invoke()
+                            }
+                        },
                         modifier = Modifier.testTag("settings_calendar_context_row"),
                     )
                 }
@@ -1251,6 +1266,96 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (showCalendarContextDialog && hasCalendarPermission) {
+        val activeBusyEvent = CalendarRepository.findActiveBusyEvent(todayCalendarEvents)
+        AlertDialog(
+            onDismissRequest = { showCalendarContextDialog = false },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.testTag("settings_calendar_context_dialog"),
+            title = { Text("Calendar meeting context") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Permission: Granted (read-only Calendar access)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = if (todayCalendarEvents.isEmpty()) {
+                            "Today's events: No events found in the next 24 hours"
+                        } else {
+                            "Today's events: ${todayCalendarEvents.size} synced"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Caller meeting context: Active — matching caller names, numbers, or emails appear during calls and in contact details.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = if (activeBusyEvent != null) {
+                            "Busy SMS: Active — \"${CalendarRepository.buildBusySmartDeclineMessage(activeBusyEvent)}\""
+                        } else {
+                            "Busy SMS: Ready — suggests your meeting end time while a busy calendar event is active."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = if (upcomingMeetingDialIn != null) {
+                            "Next dial-in bridge: ${upcomingMeetingDialIn.title} (${upcomingMeetingDialIn.bridge.dialableString})"
+                        } else {
+                            "Next dial-in bridge: No conference bridge detected in the next 60 minutes."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showCalendarContextDialog = false
+                                if (!launchCalendarApp(context)) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("No calendar app found on this device")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_calendar_open_app_button"),
+                        ) {
+                            Text("Open Calendar")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showCalendarContextDialog = false
+                                if (!launchAppPermissionsSettings(context)) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Unable to open app permissions")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_calendar_permissions_button"),
+                        ) {
+                            Text("App permissions")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCalendarContextDialog = false }) { Text("Done") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1349,4 +1454,28 @@ private fun SettingsSwitchRow(
             modifier = switchModifier,
         )
     }
+}
+
+private fun launchCalendarApp(context: Context): Boolean {
+    val primaryIntent = Intent(Intent.ACTION_MAIN)
+        .addCategory(Intent.CATEGORY_APP_CALENDAR)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (runCatching { context.startActivity(primaryIntent) }.isSuccess) {
+        return true
+    }
+    val fallbackUri = CalendarContract.CONTENT_URI.buildUpon()
+        .appendPath("time")
+        .appendPath(System.currentTimeMillis().toString())
+        .build()
+    val fallbackIntent = Intent(Intent.ACTION_VIEW, fallbackUri)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching { context.startActivity(fallbackIntent) }.isSuccess
+}
+
+private fun launchAppPermissionsSettings(context: Context): Boolean {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching { context.startActivity(intent) }.isSuccess
 }

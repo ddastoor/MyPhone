@@ -344,6 +344,8 @@ fun MainPhoneScreen(
                             calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                         }
                     },
+                    upcomingMeetingDialIn = upcomingMeetingDialIn,
+                    todayCalendarEvents = todayCalendarEvents,
                     onToggleStrictFocusShield = { enabled -> viewModel.toggleStrictFocusShield(enabled) },
                     callLogs = callLogs,
                     onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
