@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.AnnotatedString
@@ -16,6 +17,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.myphone.dialer.data.ContactPhone
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
@@ -25,6 +27,7 @@ import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.ManagedCallUi
+import com.myphone.dialer.ui.components.VoiceMemosDialog
 import com.myphone.dialer.ui.incall.InCallScreen
 import com.myphone.dialer.ui.tabs.FavoritesScreen
 import com.myphone.dialer.ui.tabs.RecentsScreen
@@ -369,6 +372,105 @@ class VisualRegressionScreenshotTest {
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage(
             filePath = screenshotPath("incall_active_otp_pill.png"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    @Test
+    fun recents_voice_memos_light() {
+        val fixedTs = 1_700_000_000_000L
+        val entry = CallLogEntry(
+            id = 101L,
+            number = "+919820012345",
+            cachedName = "Khushnaz",
+            type = CallDirectionType.OUTGOING,
+            timestampMillis = fixedTs,
+            durationSeconds = 42L,
+            simLabel = "Jio",
+        )
+        val group = GroupedCallLogItem(
+            primaryEntry = entry,
+            entries = listOf(entry),
+            count = 1,
+            dayBucket = DayBucket.OLDER,
+        )
+        val note = VoiceCallNote(
+            id = 1L,
+            normalizedNumber = "+919820012345",
+            filePath = "/data/user/0/com.myphone.dialer/files/voice_notes/vn_1.m4a",
+            durationSeconds = 14,
+            createdAtMillis = fixedTs,
+        )
+        composeRule.setContent {
+            MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    RecentsScreen(
+                        groupedCalls = listOf(group),
+                        activeFilter = RecentsFilter.ALL,
+                        onSelectFilter = {},
+                        onCallNumber = {},
+                        onMessageNumber = {},
+                        onEditBeforeCall = {},
+                        onCreateContact = {},
+                        onBlockWithPattern = {},
+                        onDeleteCallEntry = {},
+                        contacts = listOf(
+                            PhoneContact(1L, "Khushnaz", listOf(ContactPhone("+919820012345"))),
+                        ),
+                        defaultCountryIso = "IN",
+                        voiceNotes = listOf(note),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(
+            filePath = screenshotPath("recents_voice_memos_light.png"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    @Test
+    fun voice_memos_hub_dialog_dark() {
+        val fixedTs = 1_700_000_000_000L
+        val notes = listOf(
+            VoiceCallNote(
+                id = 1L,
+                normalizedNumber = "+919820012345",
+                filePath = "/data/user/0/com.myphone.dialer/files/voice_notes/vn_1.m4a",
+                durationSeconds = 14,
+                createdAtMillis = fixedTs,
+            ),
+            VoiceCallNote(
+                id = 2L,
+                normalizedNumber = "+14155550199",
+                filePath = "/data/user/0/com.myphone.dialer/files/voice_notes/vn_2.m4a",
+                durationSeconds = 28,
+                createdAtMillis = fixedTs - 3_600_000L,
+            ),
+        )
+        composeRule.setContent {
+            MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    VoiceMemosDialog(
+                        voiceNotes = notes,
+                        contacts = listOf(
+                            PhoneContact(1L, "Khushnaz", listOf(ContactPhone("+919820012345"))),
+                        ),
+                        playingVoiceNoteId = null,
+                        defaultCountryIso = "IN",
+                        onDismiss = {},
+                        onTogglePlayVoiceNote = {},
+                        onShareVoiceNote = { _, _ -> },
+                        onCallNumber = {},
+                        onDeleteVoiceNote = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(isDialog()).captureRoboImage(
+            filePath = screenshotPath("voice_memos_hub_dialog_dark.png"),
             roborazziOptions = roborazziOptions,
         )
     }

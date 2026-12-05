@@ -427,6 +427,7 @@ fun ContactDetailSheet(
     recordingVoiceSeconds: Int = 0,
     onStartStopVoiceNote: (() -> Unit)? = null,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onShareVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -1244,6 +1245,18 @@ fun ContactDetailSheet(
                                         style = TabularLabelStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                }
+                                if (onShareVoiceNote != null) {
+                                    IconButton(
+                                        onClick = { onShareVoiceNote(note) },
+                                        modifier = Modifier.testTag("voice_note_share_${note.id}"),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Share,
+                                            contentDescription = "Share voice memo",
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                                 if (onDeleteVoiceNote != null) {
                                     IconButton(

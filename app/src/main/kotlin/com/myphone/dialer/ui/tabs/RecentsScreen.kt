@@ -41,9 +41,13 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -80,6 +84,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
@@ -163,6 +168,15 @@ fun RecentsScreen(
     onDismissOccasion: ((String) -> Unit)? = null,
     onSendOccasionWish: ((PhoneContact, String) -> Unit)? = null,
     onSendTraiDndReport: ((number: String, category: SpamCategory, smsBody: String, simLabel: String?) -> Unit)? = null,
+    voiceNotes: List<VoiceCallNote> = emptyList(),
+    playingVoiceNoteId: Long? = null,
+    isRecordingVoiceNote: Boolean = false,
+    recordingVoiceTargetNumber: String? = null,
+    recordingVoiceSeconds: Int = 0,
+    onToggleRecordVoiceNote: ((String) -> Unit)? = null,
+    onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onShareVoiceNote: ((VoiceCallNote, String?) -> Unit)? = null,
+    onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
@@ -332,226 +346,121 @@ fun RecentsScreen(
             val yesterdayItems = remember(groupedCalls) { groupedCalls.filter { it.dayBucket == DayBucket.YESTERDAY } }
             val olderItems = remember(groupedCalls) { groupedCalls.filter { it.dayBucket == DayBucket.OLDER } }
 
+            val sections = listOf(
+                "Today" to todayItems,
+                "Yesterday" to yesterdayItems,
+                "Older" to olderItems,
+            )
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
-                if (todayItems.isNotEmpty()) {
-                    item { SectionHeader("Today") }
-                    items(todayItems, key = { it.key }) { item ->
-                        RecentCallRow(
-                            item = item,
-                            expanded = expandedKey == item.key,
-                            onToggleExpand = {
-                                expandedKey = if (expandedKey == item.key) null else item.key
-                            },
-                            onCall = { onCallNumber(item.primaryEntry.number) },
-                            onMessage = { onMessageNumber(item.primaryEntry.number) },
-                            onCreateContact = { onCreateContact(item.primaryEntry.number) },
-                            onBlockPattern = {
-                                if (onAddBlockRule != null) {
-                                    smartBlockerNumber = item.primaryEntry.number
+                sections.forEach { (sectionTitle, sectionItems) ->
+                    if (sectionItems.isNotEmpty()) {
+                        item(key = "header_$sectionTitle") { SectionHeader(sectionTitle) }
+                        items(sectionItems, key = { it.key }) { item ->
+                            val rowVoiceNotes = remember(voiceNotes, item.primaryEntry.number, defaultCountryIso) {
+                                if (item.primaryEntry.number.isBlank()) {
+                                    emptyList()
                                 } else {
-                                    onBlockWithPattern(item.primaryEntry.number)
+                                    voiceNotes.filter { note ->
+                                        PhoneNumberNormalizer.numbersMatch(
+                                            note.normalizedNumber,
+                                            item.primaryEntry.number,
+                                            defaultCountryIso,
+                                        )
+                                    }
                                 }
-                            },
-                            onEditNote = if (onSaveCallNote != null) {
-                                { editingNoteEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onReportSpam = if (onReportSpam != null) {
-                                { reportingSpamEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onMarkNotSpam = if (onMarkNotSpam != null) {
-                                { onMarkNotSpam(item.primaryEntry.number) }
-                            } else {
-                                null
-                            },
-                            onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
-                            onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
-                            onShowDetails = { detailsGroup = item },
-                            onDirectChat = { directChatNumber = item.primaryEntry.number },
-                            onRemind = if (onScheduleReminder != null) {
-                                { reminderEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onMeetVideo = { handleVideoCall(item.primaryEntry) },
-                            defaultCountryIso = defaultCountryIso,
-                            onGeminiScamCheck = {
-                                if (onGeminiScamCheck != null) {
-                                    onGeminiScamCheck(item.primaryEntry)
+                            }
+                            val isRecordingRow = isRecordingVoiceNote &&
+                                item.primaryEntry.number.isNotBlank() &&
+                                (recordingVoiceTargetNumber == null ||
+                                    PhoneNumberNormalizer.numbersMatch(
+                                        recordingVoiceTargetNumber,
+                                        item.primaryEntry.number,
+                                        defaultCountryIso,
+                                    ))
+                            RecentCallRow(
+                                item = item,
+                                expanded = expandedKey == item.key,
+                                onToggleExpand = {
+                                    expandedKey = if (expandedKey == item.key) null else item.key
+                                },
+                                onCall = { onCallNumber(item.primaryEntry.number) },
+                                onMessage = { onMessageNumber(item.primaryEntry.number) },
+                                onCreateContact = { onCreateContact(item.primaryEntry.number) },
+                                onBlockPattern = {
+                                    if (onAddBlockRule != null) {
+                                        smartBlockerNumber = item.primaryEntry.number
+                                    } else {
+                                        onBlockWithPattern(item.primaryEntry.number)
+                                    }
+                                },
+                                onEditNote = if (onSaveCallNote != null) {
+                                    { editingNoteEntry = item.primaryEntry }
                                 } else {
-                                    val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
-                                        rawNumber = item.primaryEntry.number,
-                                        defaultCountryIso = defaultCountryIso,
-                                        spamCategory = item.primaryEntry.spamCategory,
-                                        spamReasons = listOfNotNull(item.primaryEntry.blockReasonLabel),
-                                    )
-                                    GeminiPromptHelper.launchGeminiPrompt(context, prompt)
-                                }
-                            },
-                            onCallWithContext = if (item.primaryEntry.number.isNotBlank()) {
-                                {
-                                    preCallContextTarget = item.primaryEntry.number to (item.primaryEntry.cachedName ?: "")
-                                }
-                            } else {
-                                null
-                            },
-                            onDelete = {
-                                item.entries.forEach(onDeleteCallEntry)
-                                expandedKey = null
-                            },
-                        )
-                    }
-                }
-
-                if (yesterdayItems.isNotEmpty()) {
-                    item { SectionHeader("Yesterday") }
-                    items(yesterdayItems, key = { it.key }) { item ->
-                        RecentCallRow(
-                            item = item,
-                            expanded = expandedKey == item.key,
-                            onToggleExpand = {
-                                expandedKey = if (expandedKey == item.key) null else item.key
-                            },
-                            onCall = { onCallNumber(item.primaryEntry.number) },
-                            onMessage = { onMessageNumber(item.primaryEntry.number) },
-                            onCreateContact = { onCreateContact(item.primaryEntry.number) },
-                            onBlockPattern = {
-                                if (onAddBlockRule != null) {
-                                    smartBlockerNumber = item.primaryEntry.number
+                                    null
+                                },
+                                onReportSpam = if (onReportSpam != null) {
+                                    { reportingSpamEntry = item.primaryEntry }
                                 } else {
-                                    onBlockWithPattern(item.primaryEntry.number)
-                                }
-                            },
-                            onEditNote = if (onSaveCallNote != null) {
-                                { editingNoteEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onReportSpam = if (onReportSpam != null) {
-                                { reportingSpamEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onMarkNotSpam = if (onMarkNotSpam != null) {
-                                { onMarkNotSpam(item.primaryEntry.number) }
-                            } else {
-                                null
-                            },
-                            onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
-                            onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
-                            onShowDetails = { detailsGroup = item },
-                            onDirectChat = { directChatNumber = item.primaryEntry.number },
-                            onRemind = if (onScheduleReminder != null) {
-                                { reminderEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onMeetVideo = { handleVideoCall(item.primaryEntry) },
-                            defaultCountryIso = defaultCountryIso,
-                            onGeminiScamCheck = {
-                                if (onGeminiScamCheck != null) {
-                                    onGeminiScamCheck(item.primaryEntry)
+                                    null
+                                },
+                                onMarkNotSpam = if (onMarkNotSpam != null) {
+                                    { onMarkNotSpam(item.primaryEntry.number) }
                                 } else {
-                                    val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
-                                        rawNumber = item.primaryEntry.number,
-                                        defaultCountryIso = defaultCountryIso,
-                                        spamCategory = item.primaryEntry.spamCategory,
-                                        spamReasons = listOfNotNull(item.primaryEntry.blockReasonLabel),
-                                    )
-                                    GeminiPromptHelper.launchGeminiPrompt(context, prompt)
-                                }
-                            },
-                            onCallWithContext = if (item.primaryEntry.number.isNotBlank()) {
-                                {
-                                    preCallContextTarget = item.primaryEntry.number to (item.primaryEntry.cachedName ?: "")
-                                }
-                            } else {
-                                null
-                            },
-                            onDelete = {
-                                item.entries.forEach(onDeleteCallEntry)
-                                expandedKey = null
-                            },
-                        )
-                    }
-                }
-
-                if (olderItems.isNotEmpty()) {
-                    item { SectionHeader("Older") }
-                    items(olderItems, key = { it.key }) { item ->
-                        RecentCallRow(
-                            item = item,
-                            expanded = expandedKey == item.key,
-                            onToggleExpand = {
-                                expandedKey = if (expandedKey == item.key) null else item.key
-                            },
-                            onCall = { onCallNumber(item.primaryEntry.number) },
-                            onMessage = { onMessageNumber(item.primaryEntry.number) },
-                            onCreateContact = { onCreateContact(item.primaryEntry.number) },
-                            onBlockPattern = {
-                                if (onAddBlockRule != null) {
-                                    smartBlockerNumber = item.primaryEntry.number
+                                    null
+                                },
+                                onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
+                                onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
+                                onShowDetails = { detailsGroup = item },
+                                onDirectChat = { directChatNumber = item.primaryEntry.number },
+                                onRemind = if (onScheduleReminder != null) {
+                                    { reminderEntry = item.primaryEntry }
                                 } else {
-                                    onBlockWithPattern(item.primaryEntry.number)
-                                }
-                            },
-                            onEditNote = if (onSaveCallNote != null) {
-                                { editingNoteEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onReportSpam = if (onReportSpam != null) {
-                                { reportingSpamEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onMarkNotSpam = if (onMarkNotSpam != null) {
-                                { onMarkNotSpam(item.primaryEntry.number) }
-                            } else {
-                                null
-                            },
-                            onCopy = { clipboard.setText(AnnotatedString(item.primaryEntry.number)) },
-                            onEditBeforeCall = { onEditBeforeCall(item.primaryEntry.number) },
-                            onShowDetails = { detailsGroup = item },
-                            onDirectChat = { directChatNumber = item.primaryEntry.number },
-                            onRemind = if (onScheduleReminder != null) {
-                                { reminderEntry = item.primaryEntry }
-                            } else {
-                                null
-                            },
-                            onMeetVideo = { handleVideoCall(item.primaryEntry) },
-                            defaultCountryIso = defaultCountryIso,
-                            onGeminiScamCheck = {
-                                if (onGeminiScamCheck != null) {
-                                    onGeminiScamCheck(item.primaryEntry)
+                                    null
+                                },
+                                onMeetVideo = { handleVideoCall(item.primaryEntry) },
+                                defaultCountryIso = defaultCountryIso,
+                                onGeminiScamCheck = {
+                                    if (onGeminiScamCheck != null) {
+                                        onGeminiScamCheck(item.primaryEntry)
+                                    } else {
+                                        val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
+                                            rawNumber = item.primaryEntry.number,
+                                            defaultCountryIso = defaultCountryIso,
+                                            spamCategory = item.primaryEntry.spamCategory,
+                                            spamReasons = listOfNotNull(item.primaryEntry.blockReasonLabel),
+                                        )
+                                        GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                    }
+                                },
+                                onCallWithContext = if (item.primaryEntry.number.isNotBlank()) {
+                                    {
+                                        preCallContextTarget = item.primaryEntry.number to (item.primaryEntry.cachedName ?: "")
+                                    }
                                 } else {
-                                    val prompt = GeminiPromptHelper.buildSanitizedScamCheckPrompt(
-                                        rawNumber = item.primaryEntry.number,
-                                        defaultCountryIso = defaultCountryIso,
-                                        spamCategory = item.primaryEntry.spamCategory,
-                                        spamReasons = listOfNotNull(item.primaryEntry.blockReasonLabel),
-                                    )
-                                    GeminiPromptHelper.launchGeminiPrompt(context, prompt)
-                                }
-                            },
-                            onCallWithContext = if (item.primaryEntry.number.isNotBlank()) {
-                                {
-                                    preCallContextTarget = item.primaryEntry.number to (item.primaryEntry.cachedName ?: "")
-                                }
-                            } else {
-                                null
-                            },
-                            onDelete = {
-                                item.entries.forEach(onDeleteCallEntry)
-                                expandedKey = null
-                            },
-                        )
+                                    null
+                                },
+                                rowVoiceNotes = rowVoiceNotes,
+                                playingVoiceNoteId = playingVoiceNoteId,
+                                isRecordingThisRow = isRecordingRow,
+                                recordingVoiceSeconds = recordingVoiceSeconds,
+                                onToggleRecordVoiceNote = onToggleRecordVoiceNote
+                                    ?.takeIf { item.primaryEntry.number.isNotBlank() }
+                                    ?.let { cb -> { cb(item.primaryEntry.number) } },
+                                onTogglePlayVoiceNote = onTogglePlayVoiceNote,
+                                onShareVoiceNote = onShareVoiceNote?.let { cb ->
+                                    { note -> cb(note, item.primaryEntry.cachedName) }
+                                },
+                                onDeleteVoiceNote = onDeleteVoiceNote,
+                                onDelete = {
+                                    item.entries.forEach(onDeleteCallEntry)
+                                    expandedKey = null
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1179,6 +1088,14 @@ private fun RecentCallRow(
     defaultCountryIso: String = "US",
     onGeminiScamCheck: (() -> Unit)? = null,
     onCallWithContext: (() -> Unit)? = null,
+    rowVoiceNotes: List<VoiceCallNote> = emptyList(),
+    playingVoiceNoteId: Long? = null,
+    isRecordingThisRow: Boolean = false,
+    recordingVoiceSeconds: Int = 0,
+    onToggleRecordVoiceNote: (() -> Unit)? = null,
+    onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onShareVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1330,6 +1247,73 @@ private fun RecentCallRow(
                                 .testTag("recent_call_note_${entry.id}"),
                         )
                     }
+                    if (isRecordingThisRow && onToggleRecordVoiceNote != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onToggleRecordVoiceNote)
+                                .testTag("recent_voice_recording_${entry.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Stop recording",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Recording memo (${recordingVoiceSeconds}s / 60s) • Tap to stop",
+                                    style = TabularLabelStyle.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            }
+                        }
+                    }
+                    if (rowVoiceNotes.isNotEmpty()) {
+                        val latestVoice = rowVoiceNotes.first()
+                        val isPlayingLatest = playingVoiceNoteId == latestVoice.id
+                        val countExtra = if (rowVoiceNotes.size > 1) " (+${rowVoiceNotes.size - 1})" else ""
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = onTogglePlayVoiceNote != null) {
+                                    onTogglePlayVoiceNote?.invoke(latestVoice)
+                                }
+                                .testTag("recent_voice_note_badge_${entry.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlayingLatest) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlayingLatest) "Stop voice memo" else "Play voice memo",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isPlayingLatest) {
+                                        "Playing voice memo (${latestVoice.durationSeconds}s)$countExtra"
+                                    } else {
+                                        "Voice memo (${latestVoice.durationSeconds}s)$countExtra"
+                                    },
+                                    style = TabularLabelStyle.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                        }
+                    }
                 }
                 IconButton(onClick = onCall) {
                     Icon(
@@ -1417,6 +1401,14 @@ private fun RecentCallRow(
                                     modifier = Modifier.testTag("recent_action_note_${entry.id}"),
                                 )
                             }
+                            if (onToggleRecordVoiceNote != null) {
+                                ActionChip(
+                                    icon = if (isRecordingThisRow) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                    label = if (isRecordingThisRow) "Stop (${recordingVoiceSeconds}s)" else "Voice Memo",
+                                    onClick = onToggleRecordVoiceNote,
+                                    modifier = Modifier.testTag("recent_action_voice_memo_${entry.id}"),
+                                )
+                            }
                             val showScamCheck = entry.isSpamEntry ||
                                 entry.cachedName.isNullOrBlank() ||
                                 CountryTimeZoneResolver.isForeignNumber(entry.number, defaultCountryIso)
@@ -1444,6 +1436,86 @@ private fun RecentCallRow(
                             ActionChip(Icons.Rounded.ContentCopy, "Copy", onCopy)
                             ActionChip(Icons.Rounded.Edit, "Edit", onEditBeforeCall)
                             ActionChip(Icons.Rounded.DeleteOutline, "Delete", onDelete)
+                    }
+                    if (rowVoiceNotes.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            rowVoiceNotes.forEach { note ->
+                                val isPlaying = playingVoiceNoteId == note.id
+                                TonalSurfaceCard(
+                                    shape = RoundedCornerShape(14.dp),
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics(mergeDescendants = true) {}
+                                        .testTag("recent_voice_note_card_${note.id}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        IconButton(
+                                            onClick = { onTogglePlayVoiceNote?.invoke(note) },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .testTag("recent_voice_note_play_${note.id}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                contentDescription = if (isPlaying) "Stop" else "Play",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Voice memo (${note.durationSeconds}s)",
+                                                style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                            )
+                                            Text(
+                                                text = PhoneDisplayFormatter.formatDateTime(note.createdAtMillis),
+                                                style = TabularLabelStyle.withTabularNumerals(),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (onShareVoiceNote != null) {
+                                            IconButton(
+                                                onClick = { onShareVoiceNote(note) },
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .testTag("recent_voice_note_share_${note.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Share,
+                                                    contentDescription = "Share voice memo",
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                        if (onDeleteVoiceNote != null) {
+                                            IconButton(
+                                                onClick = { onDeleteVoiceNote(note) },
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .testTag("recent_voice_note_delete_${note.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete voice memo",
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

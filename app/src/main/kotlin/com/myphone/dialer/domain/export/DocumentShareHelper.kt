@@ -1,5 +1,6 @@
 package com.myphone.dialer.domain.export
 
+import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.VoiceCallNote
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -239,6 +241,63 @@ object DocumentShareHelper {
         }.getOrDefault(false)
         if (!startedChooser) {
             val msg = "No app available to share contact card"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+        return startedChooser
+    }
+
+    fun launchShareVoiceNote(
+        context: Context,
+        note: VoiceCallNote,
+        callerLabel: String? = null,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val file = File(note.filePath)
+        if (!file.exists() || file.length() <= 0L) {
+            val msg = "Voice memo audio file not found"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        val authority = "${context.packageName}.fileprovider"
+        val uri = runCatching {
+            try {
+                FileProvider.getUriForFile(context, authority, file)
+            } catch (_: IllegalArgumentException) {
+                evictFileProviderCache(authority)
+                FileProvider.getUriForFile(context, authority, file)
+            }
+        }.getOrNull()
+        if (uri == null) {
+            val msg = "Unable to share voice memo file"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        val subject = buildString {
+            append("Voice memo (${note.durationSeconds}s)")
+            val label = callerLabel?.trim().orEmpty().ifEmpty { note.normalizedNumber }
+            if (label.isNotEmpty()) {
+                append(" - ")
+                append(label)
+            }
+        }
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "audio/mp4"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(subject, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val startedChooser = runCatching {
+            val chooser = Intent.createChooser(sendIntent, "Share or save voice memo (.m4a)").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+        if (!startedChooser) {
+            val msg = "No app available to share voice memo"
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
         return startedChooser

@@ -144,6 +144,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val voiceNoteRecorderController = VoiceNoteRecorderController(application)
     private val reminderWatcherScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val isRecordingVoiceNote: StateFlow<Boolean> = voiceNoteRecorderController.isRecordingFlow
+    val recordingVoiceTargetNumber: StateFlow<String?> = voiceNoteRecorderController.recordingTargetNumberFlow
 
     init {
         reminderWatcherScope.launch {
@@ -1095,22 +1096,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Voice Memos (Feature 8)
-    fun toggleVoiceNoteRecording(rawNumber: String) {
+    fun toggleVoiceNoteRecording(
+        rawNumber: String,
+        onFeedback: ((String) -> Unit)? = null,
+    ) {
         if (rawNumber.isBlank()) return
         val iso = resolveDefaultCountryIso()
         if (voiceNoteRecorderController.isRecordingFlow.value) {
+            val targetToSave = voiceNoteRecorderController.recordingTargetNumberFlow.value
+                ?.takeIf { it.isNotBlank() }
+                ?: rawNumber
             val result = voiceNoteRecorderController.stopRecording()
             if (result != null) {
                 container.voiceNotesRepository.saveVoiceNote(
-                    rawNumber = rawNumber,
+                    rawNumber = targetToSave,
                     filePath = result.first.absolutePath,
                     durationSeconds = result.second,
                     defaultCountryIso = iso,
                 )
+                onFeedback?.invoke("Saved voice memo (${result.second}s)")
+            } else {
+                onFeedback?.invoke("Voice memo too short to save (record at least 1s)")
             }
         } else {
             val file = container.voiceNotesRepository.allocateOutputFile(rawNumber)
-            voiceNoteRecorderController.startRecording(
+            val started = voiceNoteRecorderController.startRecording(
                 rawNumber = rawNumber,
                 outputFile = file,
             ) { num, path, secs ->
@@ -1121,11 +1131,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     defaultCountryIso = iso,
                 )
             }
+            if (started) {
+                onFeedback?.invoke("Recording voice memo (max 60s) - tap Stop to save")
+            } else {
+                onFeedback?.invoke("Unable to start microphone recording")
+            }
         }
     }
 
-    fun togglePlayVoiceNote(note: VoiceCallNote) {
-        voiceNoteRecorderController.togglePlayback(note.id, note.filePath)
+    fun togglePlayVoiceNote(
+        note: VoiceCallNote,
+        onFeedback: ((String) -> Unit)? = null,
+    ) {
+        val wasPlayingThis = voiceNoteRecorderController.playingNoteIdFlow.value == note.id
+        val started = voiceNoteRecorderController.togglePlayback(note.id, note.filePath)
+        if (!wasPlayingThis && !started) {
+            onFeedback?.invoke("Unable to play voice memo")
+        }
     }
 
     fun deleteVoiceNote(note: VoiceCallNote) {

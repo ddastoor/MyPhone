@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
@@ -64,9 +65,11 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Stop
@@ -120,6 +123,7 @@ import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
+import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.export.CallDossierFormatter
@@ -148,6 +152,7 @@ import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.SharedContactImportDialog
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.VoiceMemosDialog
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallActivity
 import com.myphone.dialer.ui.insights.CallInsightsScreen
@@ -218,6 +223,7 @@ fun MainPhoneScreen(
     val selectedTagFilter by viewModel.selectedTagFilter.collectAsState()
     val availableTags by viewModel.availableTagsFlow.collectAsState()
     val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsState()
+    val recordingVoiceTargetNumber by viewModel.recordingVoiceTargetNumber.collectAsState()
     val recordingVoiceSeconds by viewModel.recordingVoiceSeconds.collectAsState()
     val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsState()
     val contactHygieneReport by viewModel.contactHygieneReport.collectAsState()
@@ -236,6 +242,7 @@ fun MainPhoneScreen(
     var deviceInfoDialogMessage by remember { mutableStateOf<String?>(null) }
     var showReceiveUpiQrDialog by remember { mutableStateOf(false) }
     var showHelplinesDialog by remember { mutableStateOf(false) }
+    var showVoiceMemosDialog by remember { mutableStateOf(false) }
     var pendingVoiceNoteNumber by remember { mutableStateOf<String?>(null) }
     var pendingPreCallSms by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
     var dueReminderAlert by remember { mutableStateOf<CallbackReminder?>(null) }
@@ -395,7 +402,15 @@ fun MainPhoneScreen(
         val target = pendingVoiceNoteNumber
         pendingVoiceNoteNumber = null
         if (granted && !target.isNullOrBlank()) {
-            viewModel.toggleVoiceNoteRecording(target)
+            viewModel.toggleVoiceNoteRecording(target) { msg ->
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        } else if (!granted) {
+            android.widget.Toast.makeText(
+                context,
+                "Microphone permission is required for voice memos",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
@@ -405,13 +420,32 @@ fun MainPhoneScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         ) {
-            viewModel.toggleVoiceNoteRecording(rawNumber)
+            viewModel.toggleVoiceNoteRecording(rawNumber) { msg ->
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            }
         } else {
             pendingVoiceNoteNumber = rawNumber
             runCatching {
                 recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
+    }
+
+    fun playVoiceNoteWithFeedback(note: VoiceCallNote) {
+        viewModel.togglePlayVoiceNote(note) { msg ->
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun shareVoiceNote(note: VoiceCallNote, labelHint: String? = null) {
+        val matchedName = labelHint?.takeIf { it.isNotBlank() } ?: contacts.firstOrNull { c ->
+            c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, note.normalizedNumber, defaultCountryIso) }
+        }?.displayName
+        DocumentShareHelper.launchShareVoiceNote(
+            context = context,
+            note = note,
+            callerLabel = matchedName,
+        )
     }
 
     fun placeCall(number: String) {
@@ -711,6 +745,15 @@ fun MainPhoneScreen(
                         onCancelDeliveryPass = { viewModel.setDeliveryPass(enabled = false) },
                         dismissedOccasionKeys = dismissedOccasionKeys,
                         onDismissOccasion = viewModel::dismissOccasion,
+                        voiceNotes = voiceNotes,
+                        playingVoiceNoteId = playingVoiceNoteId,
+                        isRecordingVoiceNote = isRecordingVoiceNote,
+                        recordingVoiceTargetNumber = recordingVoiceTargetNumber,
+                        recordingVoiceSeconds = recordingVoiceSeconds,
+                        onToggleRecordVoiceNote = ::handleVoiceNoteTap,
+                        onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
+                        onShareVoiceNote = ::shareVoiceNote,
+                        onDeleteVoiceNote = viewModel::deleteVoiceNote,
                     )
                 }
                 if (confirmClearAll) {
@@ -751,6 +794,7 @@ fun MainPhoneScreen(
                                     onScanWithLens = { openLensHub(forContactForm = false) },
                                     onOpenReceiveUpiQr = { showReceiveUpiQrDialog = true },
                                     onOpenHelplines = { showHelplinesDialog = true },
+                                    onOpenVoiceMemos = { showVoiceMemosDialog = true },
                                 )
 
                                 if (inCallState.hasActiveOrRingingCall) {
@@ -899,6 +943,22 @@ fun MainPhoneScreen(
                                 recentCompletedCallFollowUp?.let { followUp ->
                                     val who = followUp.displayName?.takeIf { it.isNotBlank() }
                                         ?: PhoneDisplayFormatter.formatNumberForDisplay(followUp.number)
+                                    val isRecordingForFollowUp = isRecordingVoiceNote &&
+                                        (recordingVoiceTargetNumber == null ||
+                                            PhoneNumberNormalizer.numbersMatch(
+                                                recordingVoiceTargetNumber,
+                                                followUp.number,
+                                                defaultCountryIso,
+                                            ))
+                                    val followUpVoiceNotes = remember(voiceNotes, followUp.number, defaultCountryIso) {
+                                        voiceNotes.filter { note ->
+                                            PhoneNumberNormalizer.numbersMatch(
+                                                note.normalizedNumber,
+                                                followUp.number,
+                                                defaultCountryIso,
+                                            )
+                                        }
+                                    }
                                     TonalSurfaceCard(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1038,7 +1098,7 @@ fun MainPhoneScreen(
                                                     onClick = { handleVoiceNoteTap(followUp.number) },
                                                     label = {
                                                         Text(
-                                                            if (isRecordingVoiceNote) {
+                                                            if (isRecordingForFollowUp) {
                                                                 "Stop (${recordingVoiceSeconds}s)"
                                                             } else {
                                                                 "Voice Memo"
@@ -1047,7 +1107,7 @@ fun MainPhoneScreen(
                                                     },
                                                     leadingIcon = {
                                                         Icon(
-                                                            imageVector = if (isRecordingVoiceNote) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                                            imageVector = if (isRecordingForFollowUp) Icons.Rounded.Stop else Icons.Rounded.Mic,
                                                             contentDescription = null,
                                                             modifier = Modifier.size(16.dp),
                                                         )
@@ -1086,6 +1146,69 @@ fun MainPhoneScreen(
                                                     },
                                                     modifier = Modifier.testTag("followup_action_gemini"),
                                                 )
+                                            }
+                                            followUpVoiceNotes.forEach { note ->
+                                                val isPlaying = playingVoiceNoteId == note.id
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("followup_voice_note_row_${note.id}"),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        IconButton(
+                                                            onClick = { playVoiceNoteWithFeedback(note) },
+                                                            modifier = Modifier
+                                                                .size(30.dp)
+                                                                .testTag("followup_voice_note_play_${note.id}"),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                                contentDescription = if (isPlaying) "Stop" else "Play",
+                                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = "Voice memo (${note.durationSeconds}s)",
+                                                            style = TabularLabelStyle.withTabularNumerals(),
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                        IconButton(
+                                                            onClick = { shareVoiceNote(note, followUp.displayName) },
+                                                            modifier = Modifier
+                                                                .size(30.dp)
+                                                                .testTag("followup_voice_note_share_${note.id}"),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Share,
+                                                                contentDescription = "Share voice memo",
+                                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        }
+                                                        IconButton(
+                                                            onClick = { viewModel.deleteVoiceNote(note) },
+                                                            modifier = Modifier
+                                                                .size(30.dp)
+                                                                .testTag("followup_voice_note_delete_${note.id}"),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                                contentDescription = "Delete voice memo",
+                                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1248,6 +1371,15 @@ fun MainPhoneScreen(
                                             onSendTraiDndReport = { _, _, smsBody, simLabel ->
                                                 viewModel.sendTraiDndReport(smsBody, simLabel)
                                             },
+                                            voiceNotes = voiceNotes,
+                                            playingVoiceNoteId = playingVoiceNoteId,
+                                            isRecordingVoiceNote = isRecordingVoiceNote,
+                                            recordingVoiceTargetNumber = recordingVoiceTargetNumber,
+                                            recordingVoiceSeconds = recordingVoiceSeconds,
+                                            onToggleRecordVoiceNote = ::handleVoiceNoteTap,
+                                            onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
+                                            onShareVoiceNote = ::shareVoiceNote,
+                                            onDeleteVoiceNote = viewModel::deleteVoiceNote,
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -1609,10 +1741,15 @@ fun MainPhoneScreen(
             },
             voiceNotes = contactVoiceNotes,
             playingVoiceNoteId = playingVoiceNoteId,
-            isRecordingVoiceNote = isRecordingVoiceNote,
+            isRecordingVoiceNote = isRecordingVoiceNote &&
+                (recordingVoiceTargetNumber == null ||
+                    freshContact.phones.any { p ->
+                        PhoneNumberNormalizer.numbersMatch(p.number, recordingVoiceTargetNumber, defaultCountryIso)
+                    }),
             recordingVoiceSeconds = recordingVoiceSeconds,
             onStartStopVoiceNote = { handleVoiceNoteTap(freshContact.primaryNumber) },
-            onTogglePlayVoiceNote = viewModel::togglePlayVoiceNote,
+            onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
+            onShareVoiceNote = { note -> shareVoiceNote(note, freshContact.displayName) },
             onDeleteVoiceNote = viewModel::deleteVoiceNote,
         )
     }
@@ -1860,6 +1997,20 @@ fun MainPhoneScreen(
         )
     }
 
+    if (showVoiceMemosDialog) {
+        VoiceMemosDialog(
+            voiceNotes = voiceNotes,
+            contacts = contacts,
+            playingVoiceNoteId = playingVoiceNoteId,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { showVoiceMemosDialog = false },
+            onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
+            onShareVoiceNote = ::shareVoiceNote,
+            onCallNumber = ::placeCall,
+            onDeleteVoiceNote = viewModel::deleteVoiceNote,
+        )
+    }
+
     dueReminderAlert?.let { reminder ->
         val who = reminder.displayName.takeIf { it.isNotBlank() }
             ?: PhoneDisplayFormatter.formatNumberForDisplay(reminder.phoneNumber)
@@ -1937,6 +2088,7 @@ private fun GooglePhoneSearchBar(
     onScanWithLens: (() -> Unit)? = null,
     onOpenReceiveUpiQr: (() -> Unit)? = null,
     onOpenHelplines: (() -> Unit)? = null,
+    onOpenVoiceMemos: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
@@ -2089,6 +2241,17 @@ private fun GooglePhoneSearchBar(
                             onClick = {
                                 menuExpanded = false
                                 onOpenHelplines()
+                            },
+                        )
+                    }
+                    if (onOpenVoiceMemos != null) {
+                        DropdownMenuItem(
+                            text = { Text("Voice memos") },
+                            leadingIcon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_voice_memos"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenVoiceMemos()
                             },
                         )
                     }

@@ -1,6 +1,7 @@
 package com.myphone.dialer.telecom
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
@@ -51,6 +52,9 @@ class VoiceNoteRecorderController(
     private val _isRecording = MutableStateFlow(false)
     val isRecordingFlow: StateFlow<Boolean> = _isRecording.asStateFlow()
 
+    private val _recordingTargetNumber = MutableStateFlow<String?>(null)
+    val recordingTargetNumberFlow: StateFlow<String?> = _recordingTargetNumber.asStateFlow()
+
     private val _recordingSeconds = MutableStateFlow(0)
     val recordingSecondsFlow: StateFlow<Int> = _recordingSeconds.asStateFlow()
 
@@ -78,6 +82,7 @@ class VoiceNoteRecorderController(
         currentTargetNumber = rawNumber
         recordingStartedMillis = nowProvider()
         onAutoStopCallback = onAutoCompleted
+        _recordingTargetNumber.value = rawNumber
         _isRecording.value = true
         _recordingSeconds.value = 0
 
@@ -112,14 +117,23 @@ class VoiceNoteRecorderController(
 
         recorderBackend = null
         currentOutputFile = null
+        _recordingTargetNumber.value = null
         _isRecording.value = false
         _recordingSeconds.value = 0
 
+        val stoppedOk = if (backend != null) {
+            runCatching { backend.stop() }.getOrDefault(false)
+        } else {
+            true
+        }
         if (backend != null) {
-            runCatching { backend.stop() }
             runCatching { backend.release() }
         }
-        return file?.let { it to elapsed }
+        if (!stoppedOk || file == null || !file.exists() || file.length() <= 0L) {
+            runCatching { file?.delete() }
+            return null
+        }
+        return file to elapsed
     }
 
     fun togglePlayback(
@@ -173,22 +187,31 @@ class VoiceNoteRecorderController(
         private var recorder: MediaRecorder? = null
 
         override fun start(outputFile: File): Boolean {
+            var mr: MediaRecorder? = null
             return runCatching {
-                val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     MediaRecorder(context)
                 } else {
                     @Suppress("DEPRECATION")
                     MediaRecorder()
                 }
-                mr.setAudioSource(MediaRecorder.AudioSource.MIC)
-                mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                mr.setMaxDuration(MAX_DURATION_SECONDS * 1000)
-                mr.setOutputFile(outputFile.absolutePath)
-                mr.prepare()
-                mr.start()
-                recorder = mr
+                mr = created
+                created.setAudioSource(MediaRecorder.AudioSource.MIC)
+                created.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                created.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                runCatching {
+                    created.setAudioSamplingRate(44_100)
+                    created.setAudioEncodingBitRate(96_000)
+                }
+                created.setMaxDuration(MAX_DURATION_SECONDS * 1000)
+                created.setOutputFile(outputFile.absolutePath)
+                created.prepare()
+                created.start()
+                recorder = created
                 true
+            }.onFailure {
+                runCatching { mr?.release() }
+                runCatching { outputFile.delete() }
             }.getOrDefault(false)
         }
 
@@ -209,8 +232,16 @@ class VoiceNoteRecorderController(
         private var player: MediaPlayer? = null
 
         override fun start(filePath: String, onCompletion: () -> Unit): Boolean {
+            val file = File(filePath)
+            if (!file.exists() || file.length() <= 0L) return false
             return runCatching {
                 val mp = MediaPlayer()
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
                 mp.setDataSource(filePath)
                 mp.setOnCompletionListener { onCompletion() }
                 mp.prepare()

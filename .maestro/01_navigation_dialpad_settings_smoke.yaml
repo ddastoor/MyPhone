@@ -56,6 +56,13 @@ tags:
 - assertVisible: ".*Helpline.*"
 - tapOn: "Close"
 
+- tapOn: "More options"
+- tapOn: "Voice memos"
+- assertVisible:
+    id: "voice_memos_hub_dialog"
+- assertVisible: "Saved offline.*"
+- tapOn: "Close"
+
 # Verify Overflow -> Settings -> VIP & About sections
 - tapOn: "More options"
 - tapOn: "Settings"
