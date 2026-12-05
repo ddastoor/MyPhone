@@ -83,7 +83,9 @@ object CallLogGrouper {
                 entries
             }
             RecentsFilter.MISSED -> entries.filter { it.type == CallDirectionType.MISSED }
-            RecentsFilter.CONTACTS -> entries.filter { it.isKnownContact || !it.cachedName.isNullOrBlank() }
+            RecentsFilter.CONTACTS -> entries.filter {
+                it.type != CallDirectionType.BLOCKED && (it.isKnownContact || !it.cachedName.isNullOrBlank())
+            }
             RecentsFilter.SPAM -> entries.filter { it.isSpamEntry }
             RecentsFilter.NON_SPAM -> entries.filterNot { it.type == CallDirectionType.BLOCKED || it.isSpamEntry }
             RecentsFilter.BLOCKED -> entries.filter { it.type == CallDirectionType.BLOCKED }

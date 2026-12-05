@@ -2,6 +2,7 @@ package com.myphone.dialer.ui
 
 import android.app.Application
 import android.net.Uri
+import android.telecom.Call
 import android.telecom.Connection
 import android.telecom.TelecomManager
 import androidx.lifecycle.AndroidViewModel
@@ -602,6 +603,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Blocking & wildcard rule actions
+    private fun applyBlockingChangesImmediately(
+        addedOrEnabledRules: List<BlockRule> = emptyList(),
+        removedOrDisabledRuleIds: List<Long> = emptyList(),
+    ) {
+        val rawIncoming = container.callLogRepository.readRawIncomingCandidates()
+        val iso = resolveDefaultCountryIso()
+        val allowBypass = container.settingsRepository.currentSettings.allowContactsBypassPatterns
+
+        if (removedOrDisabledRuleIds.isNotEmpty()) {
+            container.blockedNumbersRepository.pruneRetroactiveBlockedLogs(
+                ruleIds = removedOrDisabledRuleIds,
+                rawIncomingCalls = rawIncoming,
+                defaultCountryIso = iso,
+            )
+        }
+        addedOrEnabledRules.filter { it.enabled }.forEach { rule ->
+            container.blockedNumbersRepository.applyRuleToHistoricalIncomingCalls(
+                rule = rule,
+                candidateCalls = rawIncoming,
+                defaultCountryIso = iso,
+                allowContactsBypassPatterns = allowBypass,
+            )
+        }
+        container.callLogRepository.refresh()
+
+        val followUp = CallManager.lastCompletedCall.value
+        if (followUp != null) {
+            val isSaved = container.contactsRepository.lookupDisplayName(followUp.number) != null
+            if (evaluateTestNumber(followUp.number, isSavedContact = isSaved) is BlockDecision.Blocked) {
+                CallManager.clearLastCompletedCall()
+            }
+        }
+
+        val ringingCall = CallManager.uiState.value.primaryCall?.takeIf {
+            it.state == Call.STATE_RINGING || it.state == Call.STATE_SIMULATED_RINGING
+        }
+        if (ringingCall != null) {
+            val isSaved = container.contactsRepository.lookupDisplayName(ringingCall.number) != null
+            if (evaluateTestNumber(ringingCall.number, isSavedContact = isSaved) is BlockDecision.Blocked) {
+                CallManager.rejectPrimaryCall(context = getApplication())
+            }
+        }
+    }
+
     fun addBlockRule(
         rawPattern: String,
         label: String,
@@ -612,7 +657,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             label = label,
             expiresAtMillis = expiresAtMillis,
         )
-        container.callLogRepository.refresh()
+        when (result) {
+            is AddRuleResult.Success ->
+                applyBlockingChangesImmediately(addedOrEnabledRules = listOf(result.rule))
+            is AddRuleResult.Duplicate ->
+                if (result.existingRule.enabled) {
+                    applyBlockingChangesImmediately(addedOrEnabledRules = listOf(result.existingRule))
+                } else {
+                    container.callLogRepository.refresh()
+                }
+            is AddRuleResult.ValidationError ->
+                container.callLogRepository.refresh()
+        }
         return result
     }
 
@@ -623,26 +679,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         enabled: Boolean,
         expiresAtMillis: Long? = null,
     ): AddRuleResult {
-        return container.blockedNumbersRepository.updateRule(
+        val result = container.blockedNumbersRepository.updateRule(
             ruleId = ruleId,
             rawPattern = rawPattern,
             label = label,
             enabled = enabled,
             expiresAtMillis = expiresAtMillis,
         )
+        if (result is AddRuleResult.Success) {
+            applyBlockingChangesImmediately(
+                addedOrEnabledRules = if (enabled) listOf(result.rule) else emptyList(),
+                removedOrDisabledRuleIds = listOf(ruleId),
+            )
+        }
+        return result
     }
 
     fun toggleBlockRule(ruleId: Long, enabled: Boolean) {
         container.blockedNumbersRepository.setRuleEnabled(ruleId, enabled)
+        if (enabled) {
+            val rule = container.blockedNumbersRepository.getRulesSnapshot().firstOrNull { it.id == ruleId }
+            applyBlockingChangesImmediately(addedOrEnabledRules = listOfNotNull(rule))
+        } else {
+            applyBlockingChangesImmediately(removedOrDisabledRuleIds = listOf(ruleId))
+        }
     }
 
     fun deleteBlockRule(ruleId: Long) {
         container.blockedNumbersRepository.deleteRule(ruleId)
+        applyBlockingChangesImmediately(removedOrDisabledRuleIds = listOf(ruleId))
     }
 
     fun unblockNumber(number: String) {
-        container.blockedNumbersRepository.unblockExactNumber(number)
-        container.callLogRepository.refresh()
+        val removedRuleIds = container.blockedNumbersRepository.unblockExactNumber(number)
+        applyBlockingChangesImmediately(removedOrDisabledRuleIds = removedRuleIds)
     }
 
     fun isExactNumberBlocked(number: String): Boolean =
@@ -681,12 +751,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         container.spamReputationRepository.reportSpam(rawNumber = rawNumber, category = category)
         if (alsoBlock) {
-            container.blockedNumbersRepository.addRule(
+            val res = container.blockedNumbersRepository.addRule(
                 rawPattern = rawNumber,
                 label = "Spam (${category.displayName})",
             )
+            val addedRule = (res as? AddRuleResult.Success)?.rule
+                ?: (res as? AddRuleResult.Duplicate)?.existingRule?.takeIf { it.enabled }
+            applyBlockingChangesImmediately(addedOrEnabledRules = listOfNotNull(addedRule))
+        } else {
+            container.callLogRepository.refresh()
+            val followUp = CallManager.lastCompletedCall.value
+            if (followUp != null && PhoneNumberNormalizer.numbersMatch(followUp.number, rawNumber, resolveDefaultCountryIso())) {
+                CallManager.clearLastCompletedCall()
+            }
         }
-        container.callLogRepository.refresh()
     }
 
     fun markNotSpam(rawNumber: String) {
@@ -718,7 +796,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 uri = uri,
             )
             if ((result.getOrNull()?.imported ?: 0) > 0) {
-                container.callLogRepository.refresh()
+                val activeRules = container.blockedNumbersRepository.getRulesSnapshot().filter { it.enabled }
+                applyBlockingChangesImmediately(addedOrEnabledRules = activeRules)
             }
             result
         }
@@ -730,6 +809,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAllowContactsBypassPatterns(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setAllowContactsBypassPatterns(enabled)
+        container.callLogRepository.refresh()
     }
 
     fun setFilterSuspectedSpam(enabled: Boolean) = viewModelScope.launch {

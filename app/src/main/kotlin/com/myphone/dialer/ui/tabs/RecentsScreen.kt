@@ -177,6 +177,7 @@ fun RecentsScreen(
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onShareVoiceNote: ((VoiceCallNote, String?) -> Unit)? = null,
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onUnblockNumber: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
@@ -459,6 +460,14 @@ fun RecentsScreen(
                                     item.entries.forEach(onDeleteCallEntry)
                                     expandedKey = null
                                 },
+                                onUnblock = if (item.primaryEntry.type == CallDirectionType.BLOCKED && onUnblockNumber != null) {
+                                    {
+                                        onUnblockNumber(item.primaryEntry.number)
+                                        expandedKey = null
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -535,12 +544,26 @@ fun RecentsScreen(
                 contacts = contacts,
                 defaultCountryIso = defaultCountryIso,
                 onDismiss = { smartBlockerNumber = null },
-                onSaveRule = onAddBlockRule,
+                onSaveRule = { pattern, label ->
+                    val res = onAddBlockRule(pattern, label)
+                    if (res is AddRuleResult.Success) {
+                        expandedKey = null
+                    }
+                    res
+                },
                 onOpenFullRules = { pattern ->
                     smartBlockerNumber = null
                     onBlockWithPattern(pattern)
                 },
-                onSaveRuleWithExpiry = onAddBlockRuleWithExpiry,
+                onSaveRuleWithExpiry = onAddBlockRuleWithExpiry?.let { callback ->
+                    { pattern, label, expiresAtMillis ->
+                        val res = callback(pattern, label, expiresAtMillis)
+                        if (res is AddRuleResult.Success) {
+                            expandedKey = null
+                        }
+                        res
+                    }
+                },
             )
         }
     }
@@ -632,6 +655,7 @@ fun RecentsScreen(
                 onConfirm = { category, alsoBlock ->
                     onReportSpam(entry.number, category, alsoBlock)
                     reportingSpamEntry = null
+                    expandedKey = null
                 },
                 defaultCountryIso = defaultCountryIso,
                 callTimestampMillis = entry.timestampMillis,
@@ -1097,6 +1121,7 @@ private fun RecentCallRow(
     onShareVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onDelete: () -> Unit,
+    onUnblock: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val entry = item.primaryEntry
@@ -1376,6 +1401,14 @@ private fun RecentCallRow(
                             }
                             if (entry.cachedName.isNullOrBlank()) {
                                 ActionChip(Icons.Rounded.PersonAdd, "Add contact", onCreateContact)
+                            }
+                            if (onUnblock != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.CheckCircle,
+                                    label = "Unblock",
+                                    onClick = onUnblock,
+                                    modifier = Modifier.testTag("recent_action_unblock_${entry.id}"),
+                                )
                             }
                             ActionChip(Icons.Rounded.Block, "Block / Pattern", onBlockPattern)
                             if (!entry.isSpamEntry && onReportSpam != null) {

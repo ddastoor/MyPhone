@@ -691,6 +691,7 @@ fun MainPhoneScreen(
                         contacts = contacts,
                         defaultCountryIso = defaultCountryIso,
                         onAddBlockRule = viewModel::addBlockRule,
+                        onUnblockNumber = viewModel::unblockNumber,
                         onSaveCallNote = viewModel::saveCallLogNote,
                         onDeleteCallNote = viewModel::deleteCallLogNote,
                         onReportSpam = viewModel::reportSpam,
@@ -1317,6 +1318,7 @@ fun MainPhoneScreen(
                                             contacts = contacts,
                                             defaultCountryIso = defaultCountryIso,
                                             onAddBlockRule = viewModel::addBlockRule,
+                                            onUnblockNumber = viewModel::unblockNumber,
                                             onSaveCallNote = viewModel::saveCallLogNote,
                                             onDeleteCallNote = viewModel::deleteCallLogNote,
                                             onReportSpam = viewModel::reportSpam,
@@ -1571,11 +1573,11 @@ fun MainPhoneScreen(
                 showCreateContactDialog = true
             },
             onBlockOrUnblock = {
-                val primary = freshContact.primaryNumber
+                val phones = freshContact.phones.map { it.number.trim() }.filter { it.isNotEmpty() }.distinct()
                 if (isBlocked) {
-                    viewModel.unblockNumber(primary)
-                } else if (primary.isNotBlank()) {
-                    viewModel.addBlockRule(primary, freshContact.displayName)
+                    phones.forEach { viewModel.unblockNumber(it) }
+                } else {
+                    phones.forEach { viewModel.addBlockRule(it, freshContact.displayName) }
                 }
             },
             onDelete = {

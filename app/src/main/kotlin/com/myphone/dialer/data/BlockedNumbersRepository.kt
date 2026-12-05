@@ -17,6 +17,8 @@ import com.myphone.dialer.domain.blocking.PatternValidationResult
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.blocking.RuleKind
 import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
+import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.spam.RecentCallSignal
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamProtectionEngine
@@ -113,6 +115,42 @@ class BlockedNumbersRepository(
 
         val existing = findRuleByNormalizedPattern(valid.normalizedPattern)
         if (existing != null) {
+            val isExpired = existing.expiresAtMillis != null && existing.expiresAtMillis <= createdAtMillis
+            if (enabled && (!existing.enabled || isExpired)) {
+                val db = dbHelper.writableDatabase
+                val effectiveLabel = label.trim().ifEmpty { existing.label }
+                val values = ContentValues().apply {
+                    put("raw_pattern", rawPattern.trim())
+                    put("normalized_pattern", valid.normalizedPattern)
+                    put("kind", valid.kind.name)
+                    put("label", effectiveLabel)
+                    put("enabled", if (enabled) 1 else 0)
+                    if (expiresAtMillis != null) {
+                        put("expires_at_millis", expiresAtMillis)
+                    } else {
+                        putNull("expires_at_millis")
+                    }
+                }
+                db.update(
+                    AppDatabaseHelper.TABLE_BLOCK_RULES,
+                    values,
+                    "id = ?",
+                    arrayOf(existing.id.toString()),
+                )
+                if (valid.kind == RuleKind.EXACT) {
+                    syncExactNumberToSystem(valid.normalizedPattern, block = enabled)
+                }
+                refresh()
+                val reactivated = findRuleById(existing.id) ?: existing.copy(
+                    rawPattern = rawPattern.trim(),
+                    normalizedPattern = valid.normalizedPattern,
+                    kind = valid.kind,
+                    label = effectiveLabel,
+                    enabled = enabled,
+                    expiresAtMillis = expiresAtMillis,
+                )
+                return AddRuleResult.Success(reactivated, valid.warningMessage)
+            }
             return AddRuleResult.Duplicate(existing)
         }
 
@@ -227,28 +265,208 @@ class BlockedNumbersRepository(
         refresh()
     }
 
-    fun unblockExactNumber(rawNumber: String) {
+    fun unblockExactNumber(rawNumber: String): List<Long> {
         val normalized = PhoneNumberNormalizer.normalizeForExactComparison(rawNumber)
-        if (normalized.isEmpty()) return
+        val defaultCountryIso = settingsRepository.resolveDefaultCountryIso()
+        if (normalized.isEmpty()) return emptyList()
+        val matchingRules = getRulesSnapshot().filter { rule ->
+            rule.kind == RuleKind.EXACT && (
+                rule.normalizedPattern == normalized ||
+                    rule.normalizedPattern.removePrefix("+") == normalized.removePrefix("+") ||
+                    WildcardPhoneMatcher.matchesNormalizedPattern(
+                        normalizedPattern = rule.normalizedPattern,
+                        rawIncoming = rawNumber,
+                        defaultCountryIso = defaultCountryIso,
+                    )
+                )
+        }
         val db = dbHelper.writableDatabase
-        db.delete(
-            AppDatabaseHelper.TABLE_BLOCK_RULES,
-            "normalized_pattern = ?",
-            arrayOf(normalized),
-        )
-        syncExactNumberToSystem(normalized, block = false)
+        matchingRules.forEach { rule ->
+            db.delete(
+                AppDatabaseHelper.TABLE_BLOCK_RULES,
+                "id = ?",
+                arrayOf(rule.id.toString()),
+            )
+            syncExactNumberToSystem(rule.normalizedPattern, block = false)
+        }
+        if (matchingRules.isEmpty()) {
+            db.delete(
+                AppDatabaseHelper.TABLE_BLOCK_RULES,
+                "normalized_pattern = ?",
+                arrayOf(normalized),
+            )
+            syncExactNumberToSystem(normalized, block = false)
+        }
         refresh()
+        return matchingRules.map { it.id }
     }
 
     fun isExactNumberBlocked(rawNumber: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
         val normalized = PhoneNumberNormalizer.normalizeForExactComparison(rawNumber)
+        val defaultCountryIso = settingsRepository.resolveDefaultCountryIso()
         if (normalized.isEmpty()) return false
         return getRulesSnapshot().any {
             it.enabled && it.kind == RuleKind.EXACT &&
                 (it.expiresAtMillis == null || nowMillis < it.expiresAtMillis) &&
                 (it.normalizedPattern == normalized ||
-                    it.normalizedPattern.removePrefix("+") == normalized.removePrefix("+"))
+                    it.normalizedPattern.removePrefix("+") == normalized.removePrefix("+") ||
+                    WildcardPhoneMatcher.matchesNormalizedPattern(
+                        normalizedPattern = it.normalizedPattern,
+                        rawIncoming = rawNumber,
+                        defaultCountryIso = defaultCountryIso,
+                    ))
         }
+    }
+
+    fun findMatchingActiveRuleForCall(
+        rawNumber: String?,
+        isKnownContact: Boolean,
+        activeRules: List<BlockRule>,
+        allowContactsBypassPatterns: Boolean,
+        defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
+    ): BlockRule? {
+        val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
+        if (sanitized.isEmpty() || PhoneNumberNormalizer.isEmergencyNumber(rawNumber)) return null
+        for (rule in activeRules) {
+            if (rule.kind == RuleKind.EXACT &&
+                WildcardPhoneMatcher.matchesNormalizedPattern(rule.normalizedPattern, rawNumber, defaultCountryIso)
+            ) {
+                return rule
+            }
+        }
+        if (!(isKnownContact && allowContactsBypassPatterns)) {
+            for (rule in activeRules) {
+                if (rule.kind == RuleKind.WILDCARD &&
+                    WildcardPhoneMatcher.matchesNormalizedPattern(rule.normalizedPattern, rawNumber, defaultCountryIso)
+                ) {
+                    return rule
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Retroactively logs existing incoming/missed/rejected/voicemail calls matching a newly added,
+     * re-enabled, or updated rule into [AppDatabaseHelper.TABLE_BLOCKED_LOGS] without duplicating
+     * entries or blocking outgoing calls.
+     */
+    fun applyRuleToHistoricalIncomingCalls(
+        rule: BlockRule,
+        candidateCalls: List<CallLogEntry>,
+        defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
+        allowContactsBypassPatterns: Boolean = settingsRepository.currentSettings.allowContactsBypassPatterns,
+    ): Int {
+        if (!rule.enabled) return 0
+        val nowMillis = System.currentTimeMillis()
+        if (rule.expiresAtMillis != null && rule.expiresAtMillis <= nowMillis) return 0
+
+        val matchingEntries = candidateCalls.filter { entry ->
+            entry.type in RETROACTIVE_INCOMING_TYPES &&
+                findMatchingActiveRuleForCall(
+                    rawNumber = entry.number,
+                    isKnownContact = entry.isKnownContact,
+                    activeRules = listOf(rule),
+                    allowContactsBypassPatterns = allowContactsBypassPatterns,
+                    defaultCountryIso = defaultCountryIso,
+                ) != null
+        }
+        if (matchingEntries.isEmpty()) return 0
+
+        val existingBlocked = getBlockedLogsSnapshot()
+        val insertedPairs = mutableListOf<Pair<String, Long>>()
+        var insertedCount = 0
+        val reason = if (rule.kind == RuleKind.EXACT) BlockReason.EXACT_RULE else BlockReason.WILDCARD_PATTERN
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            for (entry in matchingEntries) {
+                val alreadyLogged = existingBlocked.any { blk ->
+                    kotlin.math.abs(blk.timestampMillis - entry.timestampMillis) <= 5_000L &&
+                        PhoneNumberNormalizer.numbersMatch(blk.rawNumber, entry.number, defaultCountryIso)
+                } || insertedPairs.any { (num, ts) ->
+                    kotlin.math.abs(ts - entry.timestampMillis) <= 5_000L &&
+                        PhoneNumberNormalizer.numbersMatch(num, entry.number, defaultCountryIso)
+                }
+                if (alreadyLogged) continue
+
+                val displayRaw = entry.number.trim().ifEmpty { "Unknown / Private" }
+                val normalized = PhoneNumberNormalizer.sanitizeIncomingHandle(entry.number)
+                val values = ContentValues().apply {
+                    put("raw_number", displayRaw)
+                    put("normalized_number", normalized)
+                    if (rule.id > 0L) {
+                        put("matched_rule_id", rule.id)
+                    } else {
+                        putNull("matched_rule_id")
+                    }
+                    put("matched_pattern", rule.rawPattern)
+                    put("reason", reason.name)
+                    put("timestamp_millis", entry.timestampMillis)
+                }
+                db.insert(AppDatabaseHelper.TABLE_BLOCKED_LOGS, null, values)
+                insertedPairs.add(displayRaw to entry.timestampMillis)
+                insertedCount++
+            }
+            if (insertedCount > 0 && rule.id > 0L) {
+                db.execSQL(
+                    "UPDATE ${AppDatabaseHelper.TABLE_BLOCK_RULES} SET match_count = match_count + ? WHERE id = ?",
+                    arrayOf<Any>(insertedCount, rule.id),
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (insertedCount > 0) {
+            refresh()
+        }
+        return insertedCount
+    }
+
+    /**
+     * Removes retroactively-generated [TABLE_BLOCKED_LOGS] entries associated with disabled/deleted/
+     * unblocked rules when the underlying incoming call still exists in call history.
+     */
+    fun pruneRetroactiveBlockedLogs(
+        ruleIds: Collection<Long>,
+        rawIncomingCalls: List<CallLogEntry>,
+        defaultCountryIso: String = settingsRepository.resolveDefaultCountryIso(),
+    ) {
+        if (ruleIds.isEmpty()) return
+        val ruleIdSet = ruleIds.toSet()
+        val incomingCandidates = rawIncomingCalls.filter { it.type in RETROACTIVE_INCOMING_TYPES }
+        if (incomingCandidates.isEmpty()) return
+
+        val logsToDelete = getBlockedLogsSnapshot().filter { log ->
+            val matchedId = log.matchedRuleId ?: return@filter false
+            matchedId in ruleIdSet && incomingCandidates.any { entry ->
+                kotlin.math.abs(log.timestampMillis - entry.timestampMillis) <= 5_000L &&
+                    PhoneNumberNormalizer.numbersMatch(log.rawNumber, entry.number, defaultCountryIso)
+            }
+        }
+        if (logsToDelete.isEmpty()) return
+
+        val removedByRule = logsToDelete.groupingBy { it.matchedRuleId }.eachCount()
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            logsToDelete.forEach { log ->
+                db.delete(AppDatabaseHelper.TABLE_BLOCKED_LOGS, "id = ?", arrayOf(log.id.toString()))
+            }
+            removedByRule.forEach { (ruleId, count) ->
+                if (ruleId != null && count > 0) {
+                    db.execSQL(
+                        "UPDATE ${AppDatabaseHelper.TABLE_BLOCK_RULES} SET match_count = MAX(0, match_count - ?) WHERE id = ?",
+                        arrayOf<Any>(count, ruleId),
+                    )
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        refresh()
     }
 
     fun recordBlockedCall(
@@ -711,6 +929,12 @@ class BlockedNumbersRepository(
     companion object {
         const val DEFAULT_EXPORT_FILENAME = "myphone-block-rules.json"
         const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
+        private val RETROACTIVE_INCOMING_TYPES = setOf(
+            CallDirectionType.INCOMING,
+            CallDirectionType.MISSED,
+            CallDirectionType.REJECTED,
+            CallDirectionType.VOICEMAIL,
+        )
     }
 
     private fun syncExactNumberToSystem(normalizedNumber: String, block: Boolean) {

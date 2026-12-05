@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.myphone.dialer.data.db.AppDatabaseHelper
 import com.myphone.dialer.domain.blocking.BlockReason
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.blocking.RuleKind
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.spam.RecentCallSignal
@@ -123,8 +124,105 @@ class CallLogRepository(
             }
         }
 
+        val baseEntries = deduplicateSystemAndLocal(
+            systemEntries = filteredSystem,
+            localEntries = localEntries,
+            defaultCountryIso = defaultCountryIso,
+        )
+
+        val nowMillis = System.currentTimeMillis()
+        val activeRules = blockedNumbersRepository.getRulesSnapshot().filter {
+            it.enabled && (it.expiresAtMillis == null || nowMillis < it.expiresAtMillis)
+        }
+        val allowContactsBypass = settingsRepository?.currentSettings?.allowContactsBypassPatterns ?: true
+
+        // Retroactively reclassify incoming/missed/rejected/voicemail calls matching active rules so
+        // blocking a number routes its existing entries to the Blocked/Spam section immediately.
+        val reclassifiedBase = if (activeRules.isEmpty()) {
+            baseEntries
+        } else {
+            baseEntries.map { entry ->
+                if (entry.type == CallDirectionType.OUTGOING || entry.type == CallDirectionType.BLOCKED) {
+                    entry
+                } else {
+                    val matchedRule = blockedNumbersRepository.findMatchingActiveRuleForCall(
+                        rawNumber = entry.number,
+                        isKnownContact = entry.isKnownContact,
+                        activeRules = activeRules,
+                        allowContactsBypassPatterns = allowContactsBypass,
+                        defaultCountryIso = defaultCountryIso,
+                    )
+                    if (matchedRule != null) {
+                        val hasSpamLabel = matchedRule.label.contains("spam", ignoreCase = true)
+                        val reasonLabel = when (matchedRule.kind) {
+                            RuleKind.EXACT ->
+                                if (hasSpamLabel) "Blocked (${matchedRule.label})" else "Blocked number"
+                            RuleKind.WILDCARD ->
+                                if (hasSpamLabel) {
+                                    "Blocked by spam pattern ${matchedRule.rawPattern}"
+                                } else {
+                                    "Blocked by pattern ${matchedRule.rawPattern}"
+                                }
+                        }
+                        entry.copy(
+                            type = CallDirectionType.BLOCKED,
+                            blockReasonLabel = reasonLabel,
+                        )
+                    } else {
+                        entry
+                    }
+                }
+            }
+        }
+
+        val dedupedBlockedEntries = blockedEntries.filterNot { blk ->
+            reclassifiedBase.any { base ->
+                base.type == CallDirectionType.BLOCKED &&
+                    kotlin.math.abs(blk.timestampMillis - base.timestampMillis) <= 5_000L &&
+                    (PhoneNumberNormalizer.numbersMatch(blk.number, base.number, defaultCountryIso) ||
+                        (blk.number.any { it.isDigit() } &&
+                            blk.number.filter { it.isDigit() } == base.number.filter { it.isDigit() }))
+            }
+        }
+
+        val combined = (reclassifiedBase + dedupedBlockedEntries)
+            .sortedByDescending { it.timestampMillis }
+        val notesByEntry = callNotesRepository?.resolveNotesByCallEntry(combined).orEmpty()
+        val withNotes = if (notesByEntry.isEmpty()) {
+            combined
+        } else {
+            combined.map { entry ->
+                val noteText = notesByEntry[entry.id]?.noteText
+                if (noteText != null) entry.copy(note = noteText) else entry
+            }
+        }
+        _callLogs.value = enrichWithSpam(withNotes, defaultCountryIso)
+    }
+
+    fun readRawIncomingCandidates(): List<CallLogEntry> {
+        val defaultCountryIso = settingsRepository?.resolveDefaultCountryIso() ?: "US"
+        val systemEntries = if (hasReadCallLogPermission()) querySystemCallLogs() else emptyList()
+        val localEntries = readLocalCallLogs()
+        val deduped = deduplicateSystemAndLocal(
+            systemEntries = systemEntries,
+            localEntries = localEntries,
+            defaultCountryIso = defaultCountryIso,
+        )
+        return deduped.filter {
+            it.type == CallDirectionType.INCOMING ||
+                it.type == CallDirectionType.MISSED ||
+                it.type == CallDirectionType.REJECTED ||
+                it.type == CallDirectionType.VOICEMAIL
+        }
+    }
+
+    private fun deduplicateSystemAndLocal(
+        systemEntries: List<CallLogEntry>,
+        localEntries: List<CallLogEntry>,
+        defaultCountryIso: String,
+    ): List<CallLogEntry> {
         // Bidirectional 1-to-1 deduplication between local_call_logs and system CallLog.Calls
-        val mutableSystem = filteredSystem.toMutableList()
+        val mutableSystem = systemEntries.toMutableList()
         val matchedSystemIndices = HashSet<Int>()
         val remainingLocal = mutableListOf<CallLogEntry>()
         val incomingCompatTypes = setOf(
@@ -165,19 +263,7 @@ class CallLogRepository(
                 remainingLocal.add(local)
             }
         }
-
-        val combined = (mutableSystem + remainingLocal + blockedEntries)
-            .sortedByDescending { it.timestampMillis }
-        val notesByEntry = callNotesRepository?.resolveNotesByCallEntry(combined).orEmpty()
-        val withNotes = if (notesByEntry.isEmpty()) {
-            combined
-        } else {
-            combined.map { entry ->
-                val noteText = notesByEntry[entry.id]?.noteText
-                if (noteText != null) entry.copy(note = noteText) else entry
-            }
-        }
-        _callLogs.value = enrichWithSpam(withNotes, defaultCountryIso)
+        return mutableSystem + remainingLocal
     }
 
     fun recordCompletedCall(
