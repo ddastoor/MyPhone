@@ -14,9 +14,17 @@ tags:
 - inputText: "Khushnaz E2E"
 - tapOn: "Phone number"
 - inputText: "+919811122233"
+- tapOn: "Email (optional)"
+- inputText: "khushnaz@example.com"
 - hideKeyboard
 
-# Scroll inside dialog form to fill Birthday (--MM-DD = today)
+# Scroll inside dialog form to fill Address & Birthday (--MM-DD = today)
+- scrollUntilVisible:
+    element: "Address (optional)"
+    direction: DOWN
+- tapOn: "Address (optional)"
+- inputText: "MG Road Pune"
+- hideKeyboard
 - scrollUntilVisible:
     element: "Birthday.*"
     direction: DOWN
@@ -25,8 +33,35 @@ tags:
 - hideKeyboard
 - tapOn: "Save"
 
-# Verify contact saved and appears in Contacts
+# Open Contact Detail Sheet and verify Email & Address persisted in real Android ContactsProvider
 - assertVisible: "Khushnaz E2E"
+- tapOn: "Khushnaz E2E"
+- assertVisible: "khushnaz@example.com"
+- assertVisible: "MG Road Pune"
+
+# Edit contact to add Notes, save, then reopen Edit to prove Notes + Email + Address survive system contact update
+- tapOn: "Edit contact"
+- assertVisible: "Edit contact"
+- scrollUntilVisible:
+    element: "Notes (optional)"
+    direction: DOWN
+- tapOn: "Notes (optional)"
+- inputText: "VIP E2E client"
+- hideKeyboard
+- tapOn: "Save"
+
+# Re-open ContactDetailSheet -> Edit contact to prove Notes + Email + Address survive system contact update
+- assertVisible: "Khushnaz E2E"
+- tapOn: "Khushnaz E2E"
+- assertVisible: "khushnaz@example.com"
+- assertVisible: "MG Road Pune"
+- tapOn: "Edit contact"
+- assertVisible: "khushnaz@example.com"
+- scrollUntilVisible:
+    element: "VIP E2E client"
+    direction: DOWN
+- assertVisible: "VIP E2E client"
+- tapOn: "Cancel"
 
 # Verify All-Contacts Birthday Today nudge banner renders in Recents & Favorites
 - tapOn:

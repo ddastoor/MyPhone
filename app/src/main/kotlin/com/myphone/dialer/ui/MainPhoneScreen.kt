@@ -703,6 +703,14 @@ fun MainPhoneScreen(
                         onSendTraiDndReport = { _, _, smsBody, simLabel ->
                             viewModel.sendTraiDndReport(smsBody, simLabel)
                         },
+                        isDeliveryPassActive = settings.isDeliveryPassActive(),
+                        deliveryPassRemainingMinutes = settings.deliveryPassRemainingMinutes(),
+                        onActivateDeliveryPass = { durationMs ->
+                            viewModel.setDeliveryPass(enabled = true, durationMillis = durationMs)
+                        },
+                        onCancelDeliveryPass = { viewModel.setDeliveryPass(enabled = false) },
+                        dismissedOccasionKeys = dismissedOccasionKeys,
+                        onDismissOccasion = viewModel::dismissOccasion,
                     )
                 }
                 if (confirmClearAll) {
@@ -1683,6 +1691,25 @@ fun MainPhoneScreen(
                 editingContact = null
                 createContactScannedCard = null
             },
+            onSaveFull = { name, phone, label, isFav, email, upiId, expiresAtMillis, birthday, anniversary, postalAddress, notes ->
+                viewModel.saveContactWithUpi(
+                    displayName = name,
+                    phoneNumber = phone,
+                    numberType = label,
+                    isFavorite = isFav,
+                    email = email,
+                    notes = notes,
+                    existing = editingContact,
+                    expiresAtMillis = expiresAtMillis,
+                    postalAddress = postalAddress,
+                    upiId = upiId,
+                    birthday = birthday,
+                    anniversary = anniversary,
+                )
+                showCreateContactDialog = false
+                editingContact = null
+                createContactScannedCard = null
+            },
         )
     }
 
@@ -1943,15 +1970,6 @@ private fun GooglePhoneSearchBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "Search contacts & places",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 BasicTextField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -1960,7 +1978,23 @@ private fun GooglePhoneSearchBar(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("main_search_input"),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Search contacts & places",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
                 )
             }
             if (query.isNotEmpty()) {

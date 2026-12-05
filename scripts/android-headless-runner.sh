@@ -49,6 +49,34 @@ STARTED_EMULATOR=0
 EMU_PID=""
 SERIAL=""
 
+LOCK_FILE="/tmp/android-headless-runner.lock"
+exec 9>"$LOCK_FILE"
+if command -v flock >/dev/null 2>&1; then
+  echo "==> Waiting for exclusive emulator runner lock ($LOCK_FILE)..."
+  flock -w 600 9 || {
+    echo "ERROR: Timed out waiting for $LOCK_FILE" >&2
+    exit 1
+  }
+fi
+
+# Wait if any other session's unlocked foreign AVD is currently running so Maestro TCP 7001 does not collide
+FOREIGN_DEADLINE=$((SECONDS + 180))
+while [[ $SECONDS -lt $FOREIGN_DEADLINE ]]; do
+  FOREIGN_FOUND=""
+  for candidate in $(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ { print $1 }'); do
+    CAND_AVD="$(adb -s "$candidate" emu avd name 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
+    if [[ "$CAND_AVD" != "$AVD" ]]; then
+      FOREIGN_FOUND="$candidate ($CAND_AVD)"
+      break
+    fi
+  done
+  if [[ -z "$FOREIGN_FOUND" ]]; then
+    break
+  fi
+  echo "==> Waiting for active foreign emulator $FOREIGN_FOUND to finish..."
+  sleep 5
+done
+
 cleanup() {
   local exit_code=$?
   if [[ "$STARTED_EMULATOR" -eq 1 ]]; then
@@ -71,16 +99,24 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Check if an emulator is already online
-EXISTING_SERIAL="$(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
+# Check if the requested AVD is already online and fully booted
+EXISTING_SERIAL=""
+for candidate in $(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" { print $1 }'); do
+  CAND_AVD="$(adb -s "$candidate" emu avd name 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
+  CAND_BOOT="$(adb -s "$candidate" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
+  if [[ "$CAND_AVD" == "$AVD" && "$CAND_BOOT" == "1" ]]; then
+    EXISTING_SERIAL="$candidate"
+    break
+  fi
+done
 if [[ -n "$EXISTING_SERIAL" ]]; then
   SERIAL="$EXISTING_SERIAL"
-  echo "==> Reusing running emulator: $SERIAL"
+  echo "==> Reusing running emulator ($AVD): $SERIAL"
 else
-  # Free idle Gradle daemon RAM on 15 GiB hosts before booting QEMU/KVM
+  # Free idle Gradle/Kotlin daemon RAM on 15 GiB hosts before booting QEMU/KVM
   MEM_AVAIL_MIB="$(awk '/^MemAvailable:/ { printf "%d", $2 / 1024 }' /proc/meminfo 2>/dev/null || echo 0)"
-  if [[ "$MEM_AVAIL_MIB" -lt 5000 ]]; then
-    echo "==> Available RAM is ${MEM_AVAIL_MIB} MiB (< 5000 MiB); stopping idle Gradle daemons..."
+  if [[ "$MEM_AVAIL_MIB" -lt 6000 ]]; then
+    echo "==> Available RAM is ${MEM_AVAIL_MIB} MiB (< 6000 MiB); stopping idle Gradle daemons..."
     if [[ -x ./gradlew ]]; then
       ./gradlew --stop >/dev/null 2>&1 || true
     fi
@@ -94,13 +130,15 @@ else
     -no-window \
     -no-audio \
     -no-boot-anim \
+    -no-snapshot-save \
     -gpu swiftshader_indirect \
     -memory 2048 \
     >"$LOG_FILE" 2>&1 &
   EMU_PID=$!
   STARTED_EMULATOR=1
 
-  # Wait up to 150s for emulator registration & full Android boot
+  # Wait up to 150s for OUR emulator's ADB serial & full Android boot
+  EXISTING_BEFORE="$(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ { print $1 }')"
   DEADLINE=$((SECONDS + 150))
   while [[ $SECONDS -lt $DEADLINE ]]; do
     if ! kill -0 "$EMU_PID" >/dev/null 2>&1; then
@@ -110,7 +148,15 @@ else
     fi
 
     if [[ -z "$SERIAL" ]]; then
-      SERIAL="$(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
+      for candidate in $(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" { print $1 }'); do
+        if ! printf '%s\n' "$EXISTING_BEFORE" | grep -qx "$candidate"; then
+          CAND_AVD="$(adb -s "$candidate" emu avd name 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
+          if [[ -z "$CAND_AVD" || "$CAND_AVD" == "$AVD" ]]; then
+            SERIAL="$candidate"
+            break
+          fi
+        fi
+      done
     fi
 
     if [[ -n "$SERIAL" ]]; then

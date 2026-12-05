@@ -301,11 +301,16 @@ class BlockedNumbersRepository(
         refresh()
     }
 
-    fun wasRecentlyBlocked(rawNumber: String?, windowMillis: Long = 4_000L): Boolean {
+    fun wasRecentlyBlocked(rawNumber: String?, windowMillis: Long = 15_000L): Boolean {
         val normalized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
+        if (normalized.isEmpty()) return false
+        val defaultCountryIso = settingsRepository.resolveDefaultCountryIso()
         val cutoff = System.currentTimeMillis() - windowMillis
         return getBlockedLogsSnapshot().any {
-            it.timestampMillis >= cutoff && it.normalizedNumber == normalized
+            it.timestampMillis >= cutoff && (
+                it.normalizedNumber == normalized ||
+                    PhoneNumberNormalizer.numbersMatch(it.rawNumber, rawNumber, defaultCountryIso)
+                )
         }
     }
 

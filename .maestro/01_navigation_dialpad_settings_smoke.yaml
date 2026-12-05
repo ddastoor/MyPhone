@@ -6,6 +6,7 @@ tags:
 - launchApp
 - assertVisible:
     id: "search_bar_lens_button"
+- assertVisible: "Search contacts & places"
 - assertVisible: "v1\\..*"
 
 # Verify bottom navigation tabs switch cleanly using deterministic tab tags
@@ -43,6 +44,17 @@ tags:
 - assertVisible: "Google Lens Scan & Import"
 - tapOn: "Close"
 - assertNotVisible: "Google Lens Scan & Import"
+
+# Verify Overflow -> Receive UPI QR & Helplines & IVR dialogs open and close cleanly
+- tapOn: "More options"
+- tapOn: "Receive UPI QR"
+- assertVisible: ".*UPI.*"
+- tapOn: "Close"
+
+- tapOn: "More options"
+- tapOn: "Helplines & IVR"
+- assertVisible: ".*Helpline.*"
+- tapOn: "Close"
 
 # Verify Overflow -> Settings -> VIP & About sections
 - tapOn: "More options"

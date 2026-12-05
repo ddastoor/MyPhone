@@ -1,0 +1,51 @@
+appId: com.myphone.dialer
+tags:
+  - lens
+  - reminders
+  - regression
+---
+- launchApp
+- tapOn:
+    id: "search_bar_lens_button"
+- assertVisible: "Google Lens Scan & Import"
+- tapOn:
+    id: "lens_hub_paste_input"
+- inputText: "Rohan Desai +919823456789 rohan@acme.in rohan@okicici"
+- hideKeyboard
+- tapOn:
+    id: "lens_hub_parse_button"
+- assertVisible: "Import Scanned Contact"
+- assertVisible: "Rohan Desai"
+- assertVisible: "rohan@okicici"
+- tapOn:
+    id: "shared_import_save_button"
+
+# Verify Rohan Desai saved in Contacts, open Contact Detail Sheet, and set a Callback Reminder (without Calendar)
+- tapOn:
+    id: "nav_tab_contacts"
+- scrollUntilVisible:
+    element: "Rohan Desai"
+    direction: DOWN
+- tapOn: "Rohan Desai"
+- scrollUntilVisible:
+    element:
+      id: "contact_remind_button"
+    direction: DOWN
+- tapOn:
+    id: "contact_remind_button"
+- tapOn: "Remind me to call back"
+- tapOn:
+    id: "callback_preset_1h"
+- tapOn:
+    id: "callback_reminder_note_input"
+- inputText: "Follow up E2E"
+- hideKeyboard
+- tapOn:
+    id: "callback_reminder_save_button"
+
+# Dismiss Contact Detail sheet and verify active Callback Reminder renders in Recents
+- pressKey: back
+- tapOn:
+    id: "nav_tab_recents"
+- assertVisible: "Callback reminders \\(1\\)"
+- assertVisible: "Rohan Desai"

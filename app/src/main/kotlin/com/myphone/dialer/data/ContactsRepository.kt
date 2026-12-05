@@ -201,37 +201,24 @@ class ContactsRepository(
     fun lookupContactByNumber(rawNumber: String?, nowMillis: Long = nowProvider()): PhoneContact? {
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
         if (sanitized.isEmpty()) return null
-        val queryCandidates = PhoneNumberNormalizer.expandMatchCandidates(
-            raw = sanitized,
-            patternStartsWithPlus = false,
-        ).toSet()
 
         readLocalContacts(nowMillis = nowMillis, includeExpired = false).firstOrNull { contact ->
             contact.phones.any { phone ->
-                PhoneNumberNormalizer.expandMatchCandidates(
-                    raw = phone.number,
-                    patternStartsWithPlus = false,
-                ).any { it in queryCandidates }
+                PhoneNumberNormalizer.numbersMatch(phone.number, sanitized)
             }
         }?.let { return it }
 
         _contacts.value.firstOrNull { contact ->
             (contact.expiresAtMillis == null || nowMillis < contact.expiresAtMillis) &&
                 contact.phones.any { phone ->
-                    PhoneNumberNormalizer.expandMatchCandidates(
-                        raw = phone.number,
-                        patternStartsWithPlus = false,
-                    ).any { it in queryCandidates }
+                    PhoneNumberNormalizer.numbersMatch(phone.number, sanitized)
                 }
         }?.let { return it }
 
         if (!hasReadContactsPermission()) return null
         return querySystemContacts().firstOrNull { contact ->
             contact.phones.any { phone ->
-                PhoneNumberNormalizer.expandMatchCandidates(
-                    raw = phone.number,
-                    patternStartsWithPlus = false,
-                ).any { it in queryCandidates }
+                PhoneNumberNormalizer.numbersMatch(phone.number, sanitized)
             }
         }
     }
@@ -242,16 +229,17 @@ class ContactsRepository(
         numberType: String = "Mobile",
         isFavorite: Boolean = false,
         email: String = "",
-        notes: String = "",
+        notes: String? = null,
         existingContact: PhoneContact? = null,
         expiresAtMillis: Long? = null,
-        postalAddress: String = "",
+        postalAddress: String = existingContact?.postalAddress.orEmpty(),
         birthday: String? = existingContact?.birthday,
         anniversary: String? = existingContact?.anniversary,
     ): Boolean {
         val cleanName = displayName.trim()
         val cleanPhone = phoneNumber.trim()
         if (cleanName.isEmpty() || cleanPhone.isEmpty()) return false
+        val resolvedNotes = (notes ?: existingContact?.notes.orEmpty()).trim()
 
         val forceLocalForTtl = expiresAtMillis != null || existingContact?.isLocalOnly == true
 
@@ -260,7 +248,11 @@ class ContactsRepository(
                 contactId = existingContact.id,
                 name = cleanName,
                 phone = cleanPhone,
+                numberType = numberType,
                 isFavorite = isFavorite,
+                email = email.trim(),
+                postalAddress = postalAddress.trim(),
+                notes = resolvedNotes,
                 birthday = birthday,
                 anniversary = anniversary,
             )
@@ -274,10 +266,11 @@ class ContactsRepository(
             val inserted = insertSystemContact(
                 name = cleanName,
                 phone = cleanPhone,
+                numberType = numberType,
                 email = email.trim(),
                 isFavorite = isFavorite,
                 postalAddress = postalAddress.trim(),
-                notes = notes.trim(),
+                notes = resolvedNotes,
                 birthday = birthday?.trim().orEmpty(),
                 anniversary = anniversary?.trim().orEmpty(),
             )
@@ -295,7 +288,7 @@ class ContactsRepository(
             put("number_type", numberType.trim().ifEmpty { "Mobile" })
             put("is_favorite", if (isFavorite) 1 else 0)
             put("email", email.trim())
-            put("notes", notes.trim())
+            put("notes", resolvedNotes)
             put("postal_address", postalAddress.trim())
             val cleanBirthday = birthday?.trim()?.takeIf { it.isNotEmpty() }
             if (cleanBirthday != null) {
@@ -517,7 +510,18 @@ class ContactsRepository(
                 arrayOf(localId.toString()),
             )
         } else if (hasWriteContactsPermission() && targetNumber.isNotEmpty()) {
-            updateSystemContact(primary.id, primary.displayName, targetNumber, mergedFavorite)
+            updateSystemContact(
+                contactId = primary.id,
+                name = primary.displayName,
+                phone = targetNumber,
+                numberType = primary.phones.firstOrNull()?.label ?: "Mobile",
+                isFavorite = mergedFavorite,
+                email = mergedEmail,
+                postalAddress = mergedAddress,
+                notes = mergedNotes,
+                birthday = mergedBirthday,
+                anniversary = mergedAnniversary,
+            )
         }
 
         duplicates.forEach { dup ->
@@ -628,6 +632,50 @@ class ContactsRepository(
             }
             if (map.isNotEmpty()) {
                 runCatching {
+                    val emailProjection = arrayOf(
+                        ContactsContract.CommonDataKinds.Email.CONTACT_ID,
+                        ContactsContract.CommonDataKinds.Email.ADDRESS,
+                    )
+                    context.contentResolver.query(
+                        ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                        emailProjection,
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val contactId = cursor.getLong(0)
+                            val addr = cursor.getString(1)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                            val builder = map[contactId]
+                            if (builder != null && builder.email.isBlank()) {
+                                builder.email = addr
+                            }
+                        }
+                    }
+                }
+                runCatching {
+                    val noteProjection = arrayOf(
+                        ContactsContract.CommonDataKinds.Note.CONTACT_ID,
+                        ContactsContract.CommonDataKinds.Note.NOTE,
+                    )
+                    context.contentResolver.query(
+                        ContactsContract.Data.CONTENT_URI,
+                        noteProjection,
+                        "${ContactsContract.Data.MIMETYPE} = ?",
+                        arrayOf(ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE),
+                        null,
+                    )?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val contactId = cursor.getLong(0)
+                            val note = cursor.getString(1)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                            val builder = map[contactId]
+                            if (builder != null && builder.notes.isBlank()) {
+                                builder.notes = note
+                            }
+                        }
+                    }
+                }
+                runCatching {
                     val postalProjection = arrayOf(
                         ContactsContract.CommonDataKinds.StructuredPostal.CONTACT_ID,
                         ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
@@ -685,6 +733,7 @@ class ContactsRepository(
     private fun insertSystemContact(
         name: String,
         phone: String,
+        numberType: String = "Mobile",
         email: String,
         isFavorite: Boolean,
         postalAddress: String = "",
@@ -692,6 +741,7 @@ class ContactsRepository(
         birthday: String = "",
         anniversary: String = "",
     ): Boolean {
+        val (phoneTypeInt, phoneCustomLabel) = mapPhoneTypeAndLabel(numberType)
         return runCatching {
             val ops = ArrayList<ContentProviderOperation>()
             ops.add(
@@ -711,20 +761,18 @@ class ContactsRepository(
                     .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
                     .build()
             )
-            ops.add(
-                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                    .withValue(
-                        ContactsContract.Data.MIMETYPE,
-                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
-                    )
-                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
-                    .withValue(
-                        ContactsContract.CommonDataKinds.Phone.TYPE,
-                        ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
-                    )
-                    .build()
-            )
+            val phoneOp = ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
+                )
+                .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, phoneTypeInt)
+            if (phoneCustomLabel != null) {
+                phoneOp.withValue(ContactsContract.CommonDataKinds.Phone.LABEL, phoneCustomLabel)
+            }
+            ops.add(phoneOp.build())
             if (email.isNotEmpty()) {
                 ops.add(
                     ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
@@ -810,10 +858,15 @@ class ContactsRepository(
         contactId: Long,
         name: String,
         phone: String,
+        numberType: String = "Mobile",
         isFavorite: Boolean,
+        email: String? = null,
+        postalAddress: String? = null,
+        notes: String? = null,
         birthday: String? = null,
         anniversary: String? = null,
     ): Boolean {
+        val (phoneTypeInt, phoneCustomLabel) = mapPhoneTypeAndLabel(numberType)
         return runCatching {
             val contactUri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
             context.contentResolver.update(
@@ -839,6 +892,12 @@ class ContactsRepository(
                 ContactsContract.Data.CONTENT_URI,
                 ContentValues().apply {
                     put(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                    put(ContactsContract.CommonDataKinds.Phone.TYPE, phoneTypeInt)
+                    if (phoneCustomLabel != null) {
+                        put(ContactsContract.CommonDataKinds.Phone.LABEL, phoneCustomLabel)
+                    } else {
+                        putNull(ContactsContract.CommonDataKinds.Phone.LABEL)
+                    }
                 },
                 "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
                 arrayOf(
@@ -846,10 +905,94 @@ class ContactsRepository(
                     ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
                 ),
             )
+            upsertSystemSingleDataRow(
+                contactId = contactId,
+                mimeType = ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE,
+                valueColumn = ContactsContract.CommonDataKinds.Email.ADDRESS,
+                rawValue = email,
+            ) {
+                put(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_HOME)
+            }
+            upsertSystemSingleDataRow(
+                contactId = contactId,
+                mimeType = ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE,
+                valueColumn = ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
+                rawValue = postalAddress,
+            ) {
+                put(
+                    ContactsContract.CommonDataKinds.StructuredPostal.TYPE,
+                    ContactsContract.CommonDataKinds.StructuredPostal.TYPE_HOME,
+                )
+            }
+            upsertSystemSingleDataRow(
+                contactId = contactId,
+                mimeType = ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE,
+                valueColumn = ContactsContract.CommonDataKinds.Note.NOTE,
+                rawValue = notes,
+            )
             upsertSystemEventDate(contactId, ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY, birthday)
             upsertSystemEventDate(contactId, ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY, anniversary)
             true
         }.getOrDefault(false)
+    }
+
+    private fun mapPhoneTypeAndLabel(rawLabel: String): Pair<Int, String?> {
+        val trimmed = rawLabel.trim()
+        return when (trimmed.lowercase(Locale.ROOT)) {
+            "", "mobile" -> ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE to null
+            "work" -> ContactsContract.CommonDataKinds.Phone.TYPE_WORK to null
+            "home" -> ContactsContract.CommonDataKinds.Phone.TYPE_HOME to null
+            "main" -> ContactsContract.CommonDataKinds.Phone.TYPE_MAIN to null
+            else -> ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM to trimmed
+        }
+    }
+
+    private fun upsertSystemSingleDataRow(
+        contactId: Long,
+        mimeType: String,
+        valueColumn: String,
+        rawValue: String?,
+        extraInsertValues: (ContentValues.() -> Unit)? = null,
+    ) {
+        if (rawValue == null) return
+        val clean = rawValue.trim()
+        val where = "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?"
+        val args = arrayOf(contactId.toString(), mimeType)
+        if (clean.isEmpty()) {
+            runCatching { context.contentResolver.delete(ContactsContract.Data.CONTENT_URI, where, args) }
+            return
+        }
+        val updatedRows = runCatching {
+            context.contentResolver.update(
+                ContactsContract.Data.CONTENT_URI,
+                ContentValues().apply { put(valueColumn, clean) },
+                where,
+                args,
+            )
+        }.getOrDefault(0)
+        if (updatedRows > 0) return
+
+        val rawContactId = runCatching {
+            context.contentResolver.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(ContactsContract.RawContacts._ID),
+                "${ContactsContract.RawContacts.CONTACT_ID} = ?",
+                arrayOf(contactId.toString()),
+                null,
+            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        }.getOrNull() ?: return
+
+        runCatching {
+            context.contentResolver.insert(
+                ContactsContract.Data.CONTENT_URI,
+                ContentValues().apply {
+                    put(ContactsContract.Data.RAW_CONTACT_ID, rawContactId)
+                    put(ContactsContract.Data.MIMETYPE, mimeType)
+                    put(valueColumn, clean)
+                    extraInsertValues?.invoke(this)
+                },
+            )
+        }
     }
 
     private fun upsertSystemEventDate(
@@ -958,6 +1101,8 @@ class ContactsRepository(
         val photoUri: String?,
         val lookupKey: String?,
         val phones: MutableList<ContactPhone> = mutableListOf(),
+        var email: String = "",
+        var notes: String = "",
         var postalAddress: String? = null,
         var birthday: String? = null,
         var anniversary: String? = null,
@@ -969,6 +1114,8 @@ class ContactsRepository(
             isFavorite = isFavorite,
             photoUri = photoUri,
             lookupKey = lookupKey,
+            email = email,
+            notes = notes,
             isLocalOnly = false,
             postalAddress = postalAddress,
             birthday = birthday,

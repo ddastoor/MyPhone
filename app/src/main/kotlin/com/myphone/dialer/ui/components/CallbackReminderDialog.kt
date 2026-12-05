@@ -33,9 +33,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -92,7 +95,7 @@ object CallbackPresetCalculator {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun CallbackReminderDialog(
     phoneNumber: String,
@@ -130,6 +133,7 @@ fun CallbackReminderDialog(
         shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
         title = { Text("Remind me to call back") },

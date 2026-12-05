@@ -29,9 +29,18 @@ object PhoneNumberNormalizer {
         "VN" to "84", "MM" to "95", "KH" to "855", "AU" to "61", "NZ" to "64",
         // Middle East & Africa
         "AE" to "971", "SA" to "966", "QA" to "974", "KW" to "965", "OM" to "968",
-        "BH" to "973", "JO" to "962", "IL" to "972", "EG" to "20", "MA" to "212",
-        "ZA" to "27", "NG" to "234", "KE" to "254", "GH" to "233", "TZ" to "255",
-        "ET" to "251",
+        "BH" to "973", "JO" to "962", "IL" to "972", "LB" to "961", "IQ" to "964",
+        "IR" to "98", "AF" to "93", "EG" to "20", "MA" to "212", "DZ" to "213",
+        "TN" to "216", "LY" to "218", "SD" to "249", "ZA" to "27", "NG" to "234",
+        "KE" to "254", "GH" to "233", "TZ" to "255", "ET" to "251", "UG" to "256",
+        "RW" to "250", "ZM" to "260", "ZW" to "263", "BW" to "267", "NA" to "264",
+        "MU" to "230", "SN" to "221", "CI" to "225", "CM" to "237",
+        // Caucasus, Central Asia, Eastern & Mediterranean Europe, Americas & Pacific
+        "UZ" to "998", "KZ" to "7", "GE" to "995", "AM" to "374", "AZ" to "994",
+        "BY" to "375", "MD" to "373", "AL" to "355", "MK" to "389", "BA" to "387",
+        "ME" to "382", "CY" to "357", "MT" to "356", "HN" to "504", "SV" to "503",
+        "NI" to "505", "CU" to "53", "FJ" to "679", "PG" to "675", "LA" to "856",
+        "BN" to "673", "MV" to "960", "BT" to "975", "MN" to "976",
     )
 
     private val EMERGENCY_NUMBERS: Set<String> = setOf(
@@ -98,6 +107,12 @@ object PhoneNumberNormalizer {
         val s2 = sanitizeIncomingHandle(second)
         if (s1.isEmpty() || s2.isEmpty()) return false
         if (s1 == s2) return true
+        if (s1.startsWith("+") && s2.startsWith("+")) {
+            val split1 = splitCountryCode(s1) ?: return false
+            val split2 = splitCountryCode(s2) ?: return false
+            return split1.first == split2.first &&
+                split1.second.trimStart('0') == split2.second.trimStart('0')
+        }
         val key1 = normalizeLookupKey(s1, defaultCountryIso)
         val key2 = normalizeLookupKey(s2, defaultCountryIso)
         if (key1.isNotEmpty() && key1 == key2) return true
@@ -214,6 +229,16 @@ object PhoneNumberNormalizer {
                         if (national.length >= 6) {
                             out.add(national)
                             out.add("0$national")
+                        }
+                    }
+                    splitCountryCode(sanitized)?.let { (_, rawNational) ->
+                        val national = rawNational.trimStart('0').ifEmpty { rawNational }
+                        if (national.length >= 6) {
+                            out.add(national)
+                            out.add("0$national")
+                            if (rawNational != national) {
+                                out.add(rawNational)
+                            }
                         }
                     }
                 }

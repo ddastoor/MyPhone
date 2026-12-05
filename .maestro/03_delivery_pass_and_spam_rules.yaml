@@ -32,7 +32,18 @@ tags:
     id: "recents_delivery_pass_banner"
 - assertVisible: "Relock now"
 
-# Navigate to Blocked numbers & patterns and verify 140* wildcard rule creation
+# Verify Overflow -> Call history also shows Delivery Pass banner (Bug 5 fix)
+- tapOn: "More options"
+- tapOn: "Call history"
+- assertVisible: "Call history"
+- assertVisible:
+    id: "recents_delivery_pass_banner"
+- tapOn: "Back"
+
+# Relock Delivery Pass cleanly, then add 140* wildcard rule and test +911409998888 live in Blocked Numbers
+- tapOn: "Relock now"
+- assertNotVisible: "Relock now"
+
 - tapOn: "More options"
 - tapOn: "Blocked numbers & patterns"
 - assertVisible: "Blocked numbers"
@@ -46,9 +57,15 @@ tags:
 - tapOn: "Block"
 - assertVisible: "140*"
 
-# Return to Recents and relock Delivery Pass cleanly so blocked rule applies
+# Scroll to interactive Test a Number verifier and confirm 140* blocks +911409998888
+- scrollUntilVisible:
+    element: "Test a phone number"
+    direction: DOWN
+- tapOn: "Test a phone number"
+- inputText: "+911409998888"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "BLOCKED.*140\\*.*"
+    direction: DOWN
+- assertVisible: "BLOCKED.*140\\*.*"
 - tapOn: "Back"
-- tapOn:
-    id: "nav_tab_recents"
-- tapOn: "Relock now"
-- assertNotVisible: "Relock now"

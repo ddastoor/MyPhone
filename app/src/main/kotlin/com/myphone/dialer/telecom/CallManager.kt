@@ -851,23 +851,35 @@ object CallManager {
             val matchedContact = runCatching {
                 app.container.contactsRepository.lookupContactByNumber(session.number)
             }.getOrNull()
-            val latestNote = runCatching {
-                app.container.callNotesRepository.getNotesSnapshot()
-                    .firstOrNull { it.sessionKey == session.id }
-                    ?.noteText
-                    ?.takeIf { it.isNotBlank() }
-            }.getOrNull()
-            _lastCompletedCall.value = CompletedCallFollowUp(
-                number = session.number,
-                displayName = matchedContact?.displayName
-                    ?: app.container.contactsRepository.lookupDisplayName(session.number),
-                direction = directionType,
-                durationSeconds = durationSeconds,
-                endedAtMillis = System.currentTimeMillis(),
-                latestNote = latestNote,
-                contactEmail = matchedContact?.email?.takeIf { it.isNotBlank() },
-                holdDurationSeconds = holdDurationSeconds,
-            )
+            val isSpamCall = session.spamAssessment?.isSpam == true ||
+                (session.wasIncoming && runCatching {
+                    app.container.blockedNumbersRepository.evaluateIncomingWithSpam(
+                        rawNumber = session.number,
+                        isSavedContact = matchedContact != null,
+                    ).second.isSpam
+                }.getOrDefault(false))
+            if (!isSpamCall &&
+                directionType != CallDirectionType.BLOCKED &&
+                directionType != CallDirectionType.REJECTED
+            ) {
+                val latestNote = runCatching {
+                    app.container.callNotesRepository.getNotesSnapshot()
+                        .firstOrNull { it.sessionKey == session.id }
+                        ?.noteText
+                        ?.takeIf { it.isNotBlank() }
+                }.getOrNull()
+                _lastCompletedCall.value = CompletedCallFollowUp(
+                    number = session.number,
+                    displayName = matchedContact?.displayName
+                        ?: app.container.contactsRepository.lookupDisplayName(session.number),
+                    direction = directionType,
+                    durationSeconds = durationSeconds,
+                    endedAtMillis = System.currentTimeMillis(),
+                    latestNote = latestNote,
+                    contactEmail = matchedContact?.email?.takeIf { it.isNotBlank() },
+                    holdDurationSeconds = holdDurationSeconds,
+                )
+            }
         }
     }
 

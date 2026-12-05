@@ -511,10 +511,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         numberType: String = "Mobile",
         isFavorite: Boolean = false,
         email: String = "",
-        notes: String = "",
+        notes: String? = null,
         existing: PhoneContact? = null,
         expiresAtMillis: Long? = null,
-        postalAddress: String = "",
+        postalAddress: String = existing?.postalAddress.orEmpty(),
         birthday: String? = existing?.birthday,
         anniversary: String? = existing?.anniversary,
     ): Boolean {
@@ -541,10 +541,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         numberType: String = "Mobile",
         isFavorite: Boolean = false,
         email: String = "",
-        notes: String = "",
+        notes: String? = null,
         existing: PhoneContact? = null,
         expiresAtMillis: Long? = null,
-        postalAddress: String = "",
+        postalAddress: String = existing?.postalAddress.orEmpty(),
         upiId: String = "",
         birthday: String? = existing?.birthday,
         anniversary: String? = existing?.anniversary,
@@ -897,11 +897,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return runCatching {
             val sm = app.getSystemService(android.telephony.SubscriptionManager::class.java)
             @Suppress("DEPRECATION")
-            sm?.activeSubscriptionInfoList?.firstOrNull {
-                it.displayName?.toString().equals(simLabel, ignoreCase = true) ||
-                    it.carrierName?.toString().equals(simLabel, ignoreCase = true) ||
-                    it.simSlotIndex == match.index - 1
-            }?.subscriptionId
+            val subs = sm?.activeSubscriptionInfoList.orEmpty()
+            selectSubscriptionIdForSimOption(simLabel, match, subs)
         }.getOrNull()
     }
 
@@ -1142,5 +1139,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         reminderWatcherScope.cancel()
         voiceNoteRecorderController.release()
         super.onCleared()
+    }
+
+    companion object {
+        internal fun selectSubscriptionIdForSimOption(
+            simLabel: String,
+            simOption: com.myphone.dialer.telecom.SimAccountOption,
+            subscriptions: List<android.telephony.SubscriptionInfo>,
+        ): Int? {
+            return subscriptions.firstOrNull {
+                it.displayName?.toString().equals(simLabel, ignoreCase = true) ||
+                    it.carrierName?.toString().equals(simLabel, ignoreCase = true) ||
+                    it.simSlotIndex == simOption.index
+            }?.subscriptionId
+        }
     }
 }

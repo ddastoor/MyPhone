@@ -34,10 +34,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -46,6 +49,7 @@ import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun GoogleLensScanDialog(
     detectedClipCard: ParsedBusinessCard?,
@@ -66,6 +70,7 @@ fun GoogleLensScanDialog(
         shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
         title = { Text("Google Lens Scan & Import") },

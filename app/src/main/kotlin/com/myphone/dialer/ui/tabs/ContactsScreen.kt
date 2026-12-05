@@ -87,6 +87,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -94,6 +95,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -366,7 +369,7 @@ fun ContactsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun ContactDetailSheet(
     contact: PhoneContact,
@@ -483,6 +486,7 @@ fun ContactDetailSheet(
     ) {
         Column(
             modifier = Modifier
+                .semantics { testTagsAsResourceId = true }
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
@@ -561,7 +565,9 @@ fun ContactDetailSheet(
                     }
                     FilledTonalIconButton(
                         onClick = onEdit,
-                        modifier = Modifier.size(38.dp),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("contact_detail_edit_button"),
                     ) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit contact", modifier = Modifier.size(19.dp))
                     }
@@ -1827,7 +1833,7 @@ fun ContactDetailSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun CreateEditContactDialog(
     initialNumber: String = "",
@@ -1840,6 +1846,7 @@ fun CreateEditContactDialog(
     onSaveWithUpi: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?) -> Unit)? = null,
     scannedCard: ParsedBusinessCard? = null,
     onSaveWithOccasions: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?, birthday: String?, anniversary: String?) -> Unit)? = null,
+    onSaveFull: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?, birthday: String?, anniversary: String?, postalAddress: String, notes: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(existingContact?.displayName ?: "") }
@@ -1848,6 +1855,8 @@ fun CreateEditContactDialog(
     var isFavorite by remember { mutableStateOf(existingContact?.isFavorite ?: false) }
     var email by remember { mutableStateOf(existingContact?.email ?: "") }
     var upiId by remember(initialUpiId) { mutableStateOf(initialUpiId) }
+    var postalAddress by remember(existingContact) { mutableStateOf(existingContact?.postalAddress ?: "") }
+    var notes by remember(existingContact) { mutableStateOf(existingContact?.notes ?: "") }
     var birthday by remember(existingContact) { mutableStateOf(existingContact?.birthday ?: "") }
     var anniversary by remember(existingContact) { mutableStateOf(existingContact?.anniversary ?: "") }
 
@@ -1857,6 +1866,8 @@ fun CreateEditContactDialog(
             if (scannedCard.primaryPhone.isNotBlank()) phone = scannedCard.primaryPhone
             if (scannedCard.email.isNotBlank()) email = scannedCard.email
             if (scannedCard.upiId.isNotBlank()) upiId = scannedCard.upiId
+            if (scannedCard.postalAddress.isNotBlank()) postalAddress = scannedCard.postalAddress
+            if (scannedCard.notes.isNotBlank()) notes = scannedCard.notes
         }
     }
     var selectedTtlHours by remember(existingContact) {
@@ -1877,6 +1888,7 @@ fun CreateEditContactDialog(
         shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
         title = { Text(if (existingContact == null) "Create contact" else "Edit contact") },
@@ -1922,6 +1934,26 @@ fun CreateEditContactDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("contact_dialog_upi_id_field"),
+                )
+                OutlinedTextField(
+                    value = postalAddress,
+                    onValueChange = { postalAddress = it },
+                    label = { Text("Address (optional)") },
+                    minLines = 1,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_edit_address_input"),
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (optional)") },
+                    minLines = 1,
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_edit_notes_input"),
                 )
                 OutlinedTextField(
                     value = birthday,
@@ -1997,7 +2029,21 @@ fun CreateEditContactDialog(
                     val expiresAt = selectedTtlHours?.let { hours ->
                         System.currentTimeMillis() + hours * 3_600_000L
                     }
-                    if (onSaveWithOccasions != null) {
+                    if (onSaveFull != null) {
+                        onSaveFull(
+                            name,
+                            phone,
+                            label,
+                            isFavorite,
+                            email,
+                            upiId.trim(),
+                            expiresAt,
+                            birthday.trim().takeIf { it.isNotEmpty() },
+                            anniversary.trim().takeIf { it.isNotEmpty() },
+                            postalAddress.trim(),
+                            notes.trim(),
+                        )
+                    } else if (onSaveWithOccasions != null) {
                         onSaveWithOccasions(
                             name,
                             phone,
