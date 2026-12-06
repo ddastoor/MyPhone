@@ -8,9 +8,12 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -834,6 +838,7 @@ fun SmartNoteActionChipsRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GuestDialerOverlayScreen(
     onPlaceCall: (String) -> Unit,
@@ -855,139 +860,157 @@ fun GuestDialerOverlayScreen(
             .testTag("guest_dialer_overlay"),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .navigationBarsPadding(),
         ) {
-            TonalSurfaceCard(
-                shape = RoundedCornerShape(16.dp),
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.fillMaxWidth(),
+            val compact = maxHeight < 680.dp
+            val keySize = if (compact) 58.dp else 68.dp
+            val rowVerticalPadding = if (compact) 4.dp else 6.dp
+            val callButtonSize = if (compact) 58.dp else 64.dp
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = if (compact) 10.dp else 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                TonalSurfaceCard(
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Guest Dialer Mode",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "Recents, Contacts, Notes & Ledger are hidden",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-                        )
-                    }
-                    TextButton(
-                        onClick = onRequestUnlock,
-                        modifier = Modifier.testTag("guest_dialer_unlock_button"),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Unlock")
-                    }
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = if (digits.isEmpty()) "Enter number" else digits,
-                    style = MaterialTheme.typography.headlineMedium.withTabularNumerals(),
-                    color = if (digits.isEmpty()) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).testTag("guest_dialer_digits"),
-                )
-                if (digits.isNotEmpty()) {
-                    IconButton(
-                        onClick = { digits = digits.dropLast(1) },
-                        modifier = Modifier.testTag("guest_dialer_backspace"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Delete digit")
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            rows.forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    row.forEach { (key, letters) ->
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clickable { digits += key }
-                                .testTag("guest_dialer_key_$key"),
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Guest Dialer Mode",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Recents, Contacts, Notes & Ledger are hidden",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
+                        TextButton(
+                            onClick = onRequestUnlock,
+                            modifier = Modifier.testTag("guest_dialer_unlock_button"),
                         ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    text = key,
-                                    style = MaterialTheme.typography.headlineSmall.withTabularNumerals(),
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                if (letters.isNotEmpty()) {
-                                    Text(
-                                        text = letters,
-                                        style = TabularLabelStyle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Text("Unlock")
+                        }
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = if (digits.isEmpty()) "Enter number" else digits,
+                        style = MaterialTheme.typography.headlineMedium.withTabularNumerals(),
+                        color = if (digits.isEmpty()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).testTag("guest_dialer_digits"),
+                    )
+                    if (digits.isNotEmpty()) {
+                        IconButton(
+                            onClick = { digits = digits.dropLast(1) },
+                            modifier = Modifier.testTag("guest_dialer_backspace"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Delete digit")
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(if (compact) 12.dp else 20.dp))
+
+                rows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = rowVerticalPadding),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        row.forEach { (key, letters) ->
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .size(keySize)
+                                    .combinedClickable(
+                                        onClick = { digits += key },
+                                        onLongClick = {
+                                            if (key == "0") {
+                                                digits += "+"
+                                            }
+                                        },
                                     )
+                                    .testTag("guest_dialer_key_$key"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = key,
+                                        style = MaterialTheme.typography.headlineSmall.withTabularNumerals(),
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    if (letters.isNotEmpty()) {
+                                        Text(
+                                            text = letters,
+                                            style = TabularLabelStyle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+
+                Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
+
+                FloatingActionButton(
+                    onClick = {
+                        if (digits.isNotBlank()) {
+                            onPlaceCall(digits)
+                        }
+                    },
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(callButtonSize).testTag("guest_dialer_call_button"),
+                ) {
+                    Icon(Icons.Rounded.Call, contentDescription = "Call", modifier = Modifier.size(28.dp))
+                }
+
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            FloatingActionButton(
-                onClick = {
-                    if (digits.isNotBlank()) {
-                        onPlaceCall(digits)
-                    }
-                },
-                shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(64.dp).testTag("guest_dialer_call_button"),
-            ) {
-                Icon(Icons.Rounded.Call, contentDescription = "Call", modifier = Modifier.size(28.dp))
-            }
-
-            Spacer(Modifier.height(16.dp))
         }
     }
 }

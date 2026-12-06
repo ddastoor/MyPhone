@@ -309,8 +309,58 @@ fun MainPhoneScreen(
     var talkingPointsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var contactCallPrefsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
+    var pendingDeviceCredentialAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val deviceCredentialFallbackLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val action = pendingDeviceCredentialAction
+        pendingDeviceCredentialAction = null
+        if (result.resultCode == Activity.RESULT_OK) {
+            action?.invoke()
+        } else {
+            Toast.makeText(context, "Authentication cancelled", Toast.LENGTH_SHORT).show()
+        }
+    }
     var followUpActedNoteKey by remember { mutableStateOf<String?>(null) }
     var pendingCalendarAction by remember { mutableStateOf<CallCalendarActionRequest?>(null) }
+
+    fun authenticateWithFallback(
+        title: String,
+        subtitle: String,
+        onVerified: () -> Unit,
+    ) {
+        if (!BiometricPrivacyHelper.isDeviceAuthenticationAvailable(context)) {
+            onVerified()
+            Toast.makeText(
+                context,
+                "No device lock screen set — unlocked automatically",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        BiometricPrivacyHelper.authenticate(
+            context = context,
+            title = title,
+            subtitle = subtitle,
+            onSuccess = onVerified,
+            onLaunchDeviceCredentialFallback = { fallbackIntent ->
+                pendingDeviceCredentialAction = onVerified
+                runCatching {
+                    deviceCredentialFallbackLauncher.launch(fallbackIntent)
+                }.onFailure {
+                    pendingDeviceCredentialAction = null
+                    Toast.makeText(
+                        context,
+                        "Unable to open device lock screen verification",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            onFailure = { msg ->
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
 
     fun openProtectedHub(
         hub: BiometricHub,
@@ -322,26 +372,30 @@ fun MainPhoneScreen(
             onAllowed()
             return
         }
-        BiometricPrivacyHelper.authenticate(
-            context = context,
+        authenticateWithFallback(
             title = title,
             subtitle = "Verify fingerprint or device PIN to continue",
-            onSuccess = {
+            onVerified = {
                 unlockedBiometricHubs = unlockedBiometricHubs + hub
                 onAllowed()
-            },
-            onFailure = { msg ->
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             },
         )
     }
     var pendingDictateEntry by remember { mutableStateOf<com.myphone.dialer.domain.calllog.CallLogEntry?>(null) }
     var pendingDictateFollowUp by remember { mutableStateOf<com.myphone.dialer.telecom.CompletedCallFollowUp?>(null) }
 
-    LaunchedEffect(openVoiceMemosRequested) {
+    LaunchedEffect(openVoiceMemosRequested, settings.guestDialerModeEnabled) {
         if (openVoiceMemosRequested) {
-            showVoiceMemosDialog = true
             viewModel.consumeOpenVoiceMemosRequest()
+            if (!settings.guestDialerModeEnabled) {
+                openProtectedHub(
+                    hub = BiometricHub.VOICE_MEMOS,
+                    isLocked = settings.biometricLockVoiceMemos,
+                    title = "Unlock Voice Memos",
+                ) {
+                    showVoiceMemosDialog = true
+                }
+            }
         }
     }
     var pendingVoiceNoteTarget by remember { mutableStateOf<Triple<String, Long?, Long?>?>(null) }
@@ -787,24 +841,11 @@ fun MainPhoneScreen(
             GuestDialerOverlayScreen(
                 onPlaceCall = ::placeCall,
                 onRequestUnlock = {
-                    if (BiometricPrivacyHelper.isDeviceAuthenticationAvailable(context)) {
-                        BiometricPrivacyHelper.authenticate(
-                            context = context,
-                            title = "Unlock MyPhone",
-                            subtitle = "Exit Guest Dialer Mode",
-                            onSuccess = { viewModel.setGuestDialerModeEnabled(false) },
-                            onFailure = { msg ->
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                    } else {
-                        viewModel.setGuestDialerModeEnabled(false)
-                        Toast.makeText(
-                            context,
-                            "Guest Dialer Mode unlocked (set a device PIN/fingerprint for biometric lock)",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
+                    authenticateWithFallback(
+                        title = "Unlock MyPhone",
+                        subtitle = "Exit Guest Dialer Mode",
+                        onVerified = { viewModel.setGuestDialerModeEnabled(false) },
+                    )
                 },
             )
         }
