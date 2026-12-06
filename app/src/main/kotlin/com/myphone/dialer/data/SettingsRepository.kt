@@ -77,6 +77,28 @@ enum class VipUrgentRingMode(
     OFF("Off", "Follow normal phone ringer and vibrate mode for VIP calls"),
 }
 
+enum class CallDurationNudgeMode(
+    val displayName: String,
+    val description: String,
+    val thresholdsMinutes: List<Int>,
+) {
+    OFF(
+        "Off",
+        "Never vibrate at call-duration milestones",
+        emptyList(),
+    ),
+    THIRTY_AND_FIFTY_FIVE(
+        "30m & 55m",
+        "Gentle single pulse at 30 minutes and 55 minutes",
+        listOf(30, 55),
+    ),
+    FIFTEEN_THIRTY_FIFTY_FIVE(
+        "15m, 30m & 55m",
+        "Gentle single pulse at 15, 30, and 55 minutes",
+        listOf(15, 30, 55),
+    ),
+}
+
 data class AppSettings(
     val blockUnknownPrivate: Boolean = false,
     val allowContactsBypassPatterns: Boolean = true,
@@ -116,6 +138,20 @@ data class AppSettings(
     val deliveryPassUntilMillis: Long = 0L,
     val vipUrgentRingMode: VipUrgentRingMode = VipUrgentRingMode.SECOND_CALL_WITHIN_2M,
     val autoSilenceUnknownDuringMeetings: Boolean = false,
+    val whisperPinnedNoteOnHeadset: Boolean = false,
+    val callDurationNudgeMode: CallDurationNudgeMode = CallDurationNudgeMode.THIRTY_AND_FIFTY_FIVE,
+    val myCardPhone: String = "",
+    val myCardEmail: String = "",
+    val myCardHomeAddress: String = "",
+    val myCardOfficeAddress: String = "",
+    val myCardMapLink: String = "",
+    val workSimAccountId: String = "",
+    val workSimLabel: String = "",
+    val workSimQuietManualEnabled: Boolean = false,
+    val workSimQuietScheduleEnabled: Boolean = false,
+    val workSimQuietStartMinute: Int = 19 * 60,
+    val workSimQuietEndMinute: Int = 9 * 60,
+    val workSimQuietWeekends: Boolean = true,
 ) {
     fun isStrictFocusShieldActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         strictFocusShieldEnabled && (strictFocusShieldUntilMillis == 0L || nowMillis < strictFocusShieldUntilMillis)
@@ -367,6 +403,61 @@ class SettingsRepository(
         updatePreference { it[KEY_AUTO_SILENCE_DURING_MEETINGS] = enabled }
     }
 
+    suspend fun setWhisperPinnedNoteOnHeadset(enabled: Boolean) {
+        updatePreference { it[KEY_WHISPER_PINNED_NOTE_HEADSET] = enabled }
+    }
+
+    suspend fun setCallDurationNudgeMode(mode: CallDurationNudgeMode) {
+        updatePreference { it[KEY_CALL_DURATION_NUDGE_MODE] = mode.name }
+    }
+
+    suspend fun setMyCard(
+        name: String,
+        phone: String,
+        email: String,
+        homeAddress: String,
+        officeAddress: String,
+        mapLink: String,
+        upiId: String,
+    ) {
+        updatePreference { prefs ->
+            prefs[KEY_PERSONAL_UPI_NAME] = name.trim()
+            prefs[KEY_MY_CARD_PHONE] = phone.trim()
+            prefs[KEY_MY_CARD_EMAIL] = email.trim()
+            prefs[KEY_MY_CARD_HOME_ADDRESS] = homeAddress.trim()
+            prefs[KEY_MY_CARD_OFFICE_ADDRESS] = officeAddress.trim()
+            prefs[KEY_MY_CARD_MAP_LINK] = mapLink.trim()
+            prefs[KEY_PERSONAL_UPI_ID] = upiId.trim()
+        }
+    }
+
+    suspend fun setWorkSim(accountId: String, label: String) {
+        updatePreference { prefs ->
+            prefs[KEY_WORK_SIM_ACCOUNT_ID] = accountId.trim()
+            prefs[KEY_WORK_SIM_LABEL] = label.trim()
+        }
+    }
+
+    suspend fun setWorkSimQuietManualEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_WORK_SIM_QUIET_MANUAL] = enabled }
+    }
+
+    suspend fun setWorkSimQuietSchedule(
+        enabled: Boolean,
+        startMinute: Int,
+        endMinute: Int,
+        weekends: Boolean,
+    ) {
+        val normStart = ((startMinute % 1440) + 1440) % 1440
+        val normEnd = ((endMinute % 1440) + 1440) % 1440
+        updatePreference { prefs ->
+            prefs[KEY_WORK_SIM_QUIET_SCHEDULE] = enabled
+            prefs[KEY_WORK_SIM_QUIET_START] = normStart
+            prefs[KEY_WORK_SIM_QUIET_END] = normEnd
+            prefs[KEY_WORK_SIM_QUIET_WEEKENDS] = weekends
+        }
+    }
+
     suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
         val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
         val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
@@ -389,6 +480,10 @@ class SettingsRepository(
             .ifEmpty { AppSettings.DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE }
         val vipUrgentMode = VipUrgentRingMode.entries.firstOrNull { it.name == dto.vipUrgentRingMode }
             ?: VipUrgentRingMode.SECOND_CALL_WITHIN_2M
+        val durationNudgeMode = CallDurationNudgeMode.entries.firstOrNull { it.name == dto.callDurationNudgeMode }
+            ?: CallDurationNudgeMode.THIRTY_AND_FIFTY_FIVE
+        val normWorkStart = ((dto.workSimQuietStartMinute % 1440) + 1440) % 1440
+        val normWorkEnd = ((dto.workSimQuietEndMinute % 1440) + 1440) % 1440
 
         updatePreference { prefs ->
             prefs[KEY_BLOCK_UNKNOWN_PRIVATE] = dto.blockUnknownPrivate
@@ -429,6 +524,20 @@ class SettingsRepository(
             prefs[KEY_DELIVERY_PASS_UNTIL] = dto.deliveryPassUntilMillis
             prefs[KEY_VIP_URGENT_RING_MODE] = vipUrgentMode.name
             prefs[KEY_AUTO_SILENCE_DURING_MEETINGS] = dto.autoSilenceUnknownDuringMeetings
+            prefs[KEY_WHISPER_PINNED_NOTE_HEADSET] = dto.whisperPinnedNoteOnHeadset
+            prefs[KEY_CALL_DURATION_NUDGE_MODE] = durationNudgeMode.name
+            prefs[KEY_MY_CARD_PHONE] = dto.myCardPhone.trim()
+            prefs[KEY_MY_CARD_EMAIL] = dto.myCardEmail.trim()
+            prefs[KEY_MY_CARD_HOME_ADDRESS] = dto.myCardHomeAddress.trim()
+            prefs[KEY_MY_CARD_OFFICE_ADDRESS] = dto.myCardOfficeAddress.trim()
+            prefs[KEY_MY_CARD_MAP_LINK] = dto.myCardMapLink.trim()
+            prefs[KEY_WORK_SIM_ACCOUNT_ID] = dto.workSimAccountId.trim()
+            prefs[KEY_WORK_SIM_LABEL] = dto.workSimLabel.trim()
+            prefs[KEY_WORK_SIM_QUIET_MANUAL] = dto.workSimQuietManualEnabled
+            prefs[KEY_WORK_SIM_QUIET_SCHEDULE] = dto.workSimQuietScheduleEnabled
+            prefs[KEY_WORK_SIM_QUIET_START] = normWorkStart
+            prefs[KEY_WORK_SIM_QUIET_END] = normWorkEnd
+            prefs[KEY_WORK_SIM_QUIET_WEEKENDS] = dto.workSimQuietWeekends
         }
     }
 
@@ -478,6 +587,10 @@ class SettingsRepository(
             VipUrgentRingMode.entries.firstOrNull { it.name == name }
         } ?: VipUrgentRingMode.SECOND_CALL_WITHIN_2M
 
+        val durationNudgeMode = prefs[KEY_CALL_DURATION_NUDGE_MODE]?.let { name ->
+            CallDurationNudgeMode.entries.firstOrNull { it.name == name }
+        } ?: CallDurationNudgeMode.THIRTY_AND_FIFTY_FIVE
+
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
             allowContactsBypassPatterns = prefs[KEY_ALLOW_CONTACTS_BYPASS] ?: true,
@@ -519,6 +632,20 @@ class SettingsRepository(
             deliveryPassUntilMillis = prefs[KEY_DELIVERY_PASS_UNTIL] ?: 0L,
             vipUrgentRingMode = vipUrgentMode,
             autoSilenceUnknownDuringMeetings = prefs[KEY_AUTO_SILENCE_DURING_MEETINGS] ?: false,
+            whisperPinnedNoteOnHeadset = prefs[KEY_WHISPER_PINNED_NOTE_HEADSET] ?: false,
+            callDurationNudgeMode = durationNudgeMode,
+            myCardPhone = prefs[KEY_MY_CARD_PHONE] ?: "",
+            myCardEmail = prefs[KEY_MY_CARD_EMAIL] ?: "",
+            myCardHomeAddress = prefs[KEY_MY_CARD_HOME_ADDRESS] ?: "",
+            myCardOfficeAddress = prefs[KEY_MY_CARD_OFFICE_ADDRESS] ?: "",
+            myCardMapLink = prefs[KEY_MY_CARD_MAP_LINK] ?: "",
+            workSimAccountId = prefs[KEY_WORK_SIM_ACCOUNT_ID] ?: "",
+            workSimLabel = prefs[KEY_WORK_SIM_LABEL] ?: "",
+            workSimQuietManualEnabled = prefs[KEY_WORK_SIM_QUIET_MANUAL] ?: false,
+            workSimQuietScheduleEnabled = prefs[KEY_WORK_SIM_QUIET_SCHEDULE] ?: false,
+            workSimQuietStartMinute = prefs[KEY_WORK_SIM_QUIET_START] ?: (19 * 60),
+            workSimQuietEndMinute = prefs[KEY_WORK_SIM_QUIET_END] ?: (9 * 60),
+            workSimQuietWeekends = prefs[KEY_WORK_SIM_QUIET_WEEKENDS] ?: true,
         )
     }
 
@@ -561,5 +688,19 @@ class SettingsRepository(
         private val KEY_DELIVERY_PASS_UNTIL = longPreferencesKey("delivery_pass_until_millis")
         private val KEY_VIP_URGENT_RING_MODE = stringPreferencesKey("vip_urgent_ring_mode")
         private val KEY_AUTO_SILENCE_DURING_MEETINGS = booleanPreferencesKey("auto_silence_unknown_during_meetings")
+        private val KEY_WHISPER_PINNED_NOTE_HEADSET = booleanPreferencesKey("whisper_pinned_note_on_headset")
+        private val KEY_CALL_DURATION_NUDGE_MODE = stringPreferencesKey("call_duration_nudge_mode")
+        private val KEY_MY_CARD_PHONE = stringPreferencesKey("my_card_phone")
+        private val KEY_MY_CARD_EMAIL = stringPreferencesKey("my_card_email")
+        private val KEY_MY_CARD_HOME_ADDRESS = stringPreferencesKey("my_card_home_address")
+        private val KEY_MY_CARD_OFFICE_ADDRESS = stringPreferencesKey("my_card_office_address")
+        private val KEY_MY_CARD_MAP_LINK = stringPreferencesKey("my_card_map_link")
+        private val KEY_WORK_SIM_ACCOUNT_ID = stringPreferencesKey("work_sim_account_id")
+        private val KEY_WORK_SIM_LABEL = stringPreferencesKey("work_sim_label")
+        private val KEY_WORK_SIM_QUIET_MANUAL = booleanPreferencesKey("work_sim_quiet_manual_enabled")
+        private val KEY_WORK_SIM_QUIET_SCHEDULE = booleanPreferencesKey("work_sim_quiet_schedule_enabled")
+        private val KEY_WORK_SIM_QUIET_START = intPreferencesKey("work_sim_quiet_start_minute")
+        private val KEY_WORK_SIM_QUIET_END = intPreferencesKey("work_sim_quiet_end_minute")
+        private val KEY_WORK_SIM_QUIET_WEEKENDS = booleanPreferencesKey("work_sim_quiet_weekends")
     }
 }

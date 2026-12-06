@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -68,6 +69,7 @@ import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.CalendarEventSnapshot
 import com.myphone.dialer.data.CalendarRepository
+import com.myphone.dialer.data.CallDurationNudgeMode
 import com.myphone.dialer.data.CallerIdAnnouncerMode
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.ContactTagsRepository
@@ -86,12 +88,15 @@ import com.myphone.dialer.domain.contacts.ContactHygieneAnalyzer
 import com.myphone.dialer.domain.contacts.ContactHygieneReport
 import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.domain.spam.SpamProtectionMode
+import com.myphone.dialer.domain.telecom.MyCardFormatter
 import com.myphone.dialer.domain.telecom.SimRoutingRule
+import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactCleanupDialog
+import com.myphone.dialer.ui.components.MyCardEditDialog
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.SimRoutingRulesDialog
@@ -163,6 +168,20 @@ fun SettingsScreen(
     onToggleVipContact: ((PhoneContact) -> Unit)? = null,
     onSetAutoSilenceDuringMeetings: (Boolean) -> Unit = {},
     onSaveVaultToDrive: (() -> Unit)? = null,
+    onSetWhisperPinnedNoteOnHeadset: (Boolean) -> Unit = {},
+    onSetCallDurationNudgeMode: (CallDurationNudgeMode) -> Unit = {},
+    onSaveMyCard: (
+        name: String,
+        phone: String,
+        email: String,
+        homeAddress: String,
+        officeAddress: String,
+        mapLink: String,
+        upiId: String,
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onSetWorkSim: (accountId: String, label: String) -> Unit = { _, _ -> },
+    onSetWorkSimQuietManual: (Boolean) -> Unit = {},
+    onSetWorkSimQuietSchedule: (enabled: Boolean, startMinute: Int, endMinute: Int, weekends: Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -185,6 +204,9 @@ fun SettingsScreen(
     var showCalendarContextDialog by remember { mutableStateOf(false) }
     var showVipUrgentRingDialog by remember { mutableStateOf(false) }
     var showVipContactsManagerDialog by remember { mutableStateOf(false) }
+    var showCallDurationNudgeDialog by remember { mutableStateOf(false) }
+    var showMyCardDialog by remember { mutableStateOf(false) }
+    var showWorkSimQuietDialog by remember { mutableStateOf(false) }
     val resolvedHygieneReport = remember(contactHygieneReport, contacts, defaultCountryIso) {
         contactHygieneReport ?: ContactHygieneAnalyzer.analyze(contacts, defaultCountryIso)
     }
@@ -525,6 +547,64 @@ fun SettingsScreen(
                         },
                         onClick = { showAnnouncerDialog = true },
                         modifier = Modifier.testTag("settings_caller_id_announcer_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Whisper pinned note on headset",
+                        subtitle = "Read caller's latest call note privately on Bluetooth/wired headset only",
+                        checked = settings.whisperPinnedNoteOnHeadset,
+                        onCheckedChange = onSetWhisperPinnedNoteOnHeadset,
+                        switchModifier = Modifier.testTag("settings_whisper_pinned_note_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Call duration haptic nudges",
+                        subtitle = settings.callDurationNudgeMode.displayName,
+                        onClick = { showCallDurationNudgeDialog = true },
+                        modifier = Modifier.testTag("settings_call_duration_nudge_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "My Card (Send My Info)",
+                        subtitle = run {
+                            val fieldsCount = MyCardFormatter.availableFields(settings).size
+                            if (fieldsCount == 0) "Set up Address, Email, Map Link & UPI ID for 2-tap sharing"
+                            else "$fieldsCount field(s) saved for 2-tap sharing"
+                        },
+                        onClick = { showMyCardDialog = true },
+                        modifier = Modifier.testTag("settings_my_card_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Work SIM quiet hours",
+                        subtitle = when {
+                            settings.workSimLabel.isBlank() && settings.workSimAccountId.isBlank() ->
+                                "Select Work SIM to silence after hours & weekends"
+                            settings.workSimQuietManualEnabled ->
+                                "${settings.workSimLabel.ifBlank { "Work SIM" }} • Silenced manually"
+                            settings.workSimQuietScheduleEnabled ->
+                                "${settings.workSimLabel.ifBlank { "Work SIM" }} • ${WorkSimQuietEvaluator.formatMinuteOfDay(settings.workSimQuietStartMinute)}–${WorkSimQuietEvaluator.formatMinuteOfDay(settings.workSimQuietEndMinute)}${if (settings.workSimQuietWeekends) " + Weekends" else ""}"
+                            else ->
+                                "${settings.workSimLabel.ifBlank { "Work SIM" }} • Off (tile ready)"
+                        },
+                        onClick = { showWorkSimQuietDialog = true },
+                        modifier = Modifier.testTag("settings_work_sim_quiet_row"),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -1602,6 +1682,174 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showVipContactsManagerDialog = false }) { Text("Done") }
+            },
+        )
+    }
+
+    if (showCallDurationNudgeDialog) {
+        AlertDialog(
+            onDismissRequest = { showCallDurationNudgeDialog = false },
+            shape = MaterialTheme.shapes.large,
+            title = { Text("Call duration haptic nudges") },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("settings_call_duration_nudge_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CallDurationNudgeMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSetCallDurationNudgeMode(mode)
+                                    showCallDurationNudgeDialog = false
+                                }
+                                .padding(vertical = 4.dp)
+                                .testTag("duration_nudge_option_${mode.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.callDurationNudgeMode == mode,
+                                onClick = {
+                                    onSetCallDurationNudgeMode(mode)
+                                    showCallDurationNudgeDialog = false
+                                },
+                            )
+                            Column {
+                                Text(mode.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCallDurationNudgeDialog = false }) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+
+    if (showMyCardDialog) {
+        MyCardEditDialog(
+            settings = settings,
+            onDismiss = { showMyCardDialog = false },
+            onSave = onSaveMyCard,
+        )
+    }
+
+    if (showWorkSimQuietDialog) {
+        var manualQuiet by remember(settings) { mutableStateOf(settings.workSimQuietManualEnabled) }
+        var scheduleEnabled by remember(settings) { mutableStateOf(settings.workSimQuietScheduleEnabled) }
+        var weekendsEnabled by remember(settings) { mutableStateOf(settings.workSimQuietWeekends) }
+        var selectedSimId by remember(settings) { mutableStateOf(settings.workSimAccountId) }
+        var selectedSimLabel by remember(settings) { mutableStateOf(settings.workSimLabel) }
+
+        AlertDialog(
+            onDismissRequest = { showWorkSimQuietDialog = false },
+            shape = MaterialTheme.shapes.large,
+            title = { Text("Work SIM quiet hours") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .testTag("work_sim_quiet_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Silences Work SIM ringtones (missed calls still log cleanly). Emergency, VIP, and Delivery Pass callers always ring through.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text("Choose Work SIM", style = MaterialTheme.typography.labelLarge)
+                    val simChoices = if (availableSims.isNotEmpty()) {
+                        availableSims.map { it.accountId to it.label }
+                    } else {
+                        listOf("sim_1" to "SIM 1", "sim_2" to "SIM 2")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        simChoices.forEach { (id, label) ->
+                            FilterChip(
+                                selected = selectedSimId == id || (selectedSimLabel.equals(label, ignoreCase = true) && selectedSimLabel.isNotBlank()),
+                                onClick = {
+                                    selectedSimId = id
+                                    selectedSimLabel = label
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("work_sim_choice_$id"),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Silence Work SIM now", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = manualQuiet,
+                            onCheckedChange = { manualQuiet = it },
+                            modifier = Modifier.testTag("work_sim_manual_switch"),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("After-hours schedule")
+                            Text(
+                                "7 PM – 9 AM",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = scheduleEnabled,
+                            onCheckedChange = { scheduleEnabled = it },
+                            modifier = Modifier.testTag("work_sim_schedule_switch"),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Silence all day on weekends", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = weekendsEnabled,
+                            onCheckedChange = { weekendsEnabled = it },
+                            modifier = Modifier.testTag("work_sim_weekends_switch"),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSetWorkSim(selectedSimId, selectedSimLabel)
+                        onSetWorkSimQuietManual(manualQuiet)
+                        onSetWorkSimQuietSchedule(
+                            scheduleEnabled,
+                            settings.workSimQuietStartMinute,
+                            settings.workSimQuietEndMinute,
+                            weekendsEnabled,
+                        )
+                        showWorkSimQuietDialog = false
+                    },
+                    modifier = Modifier.testTag("work_sim_quiet_save_button"),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkSimQuietDialog = false }) {
+                    Text("Cancel")
+                }
             },
         )
     }

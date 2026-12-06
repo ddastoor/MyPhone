@@ -26,10 +26,16 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,8 +63,11 @@ fun UpiAppPickerDialog(
     request: PaymentLaunchHelper.UpiPickerRequest,
     onDismiss: () -> Unit,
     onSelectApp: (PaymentLaunchHelper.ResolvedPaymentTarget) -> Unit,
+    onLogPayment: ((amount: String, note: String, appLabel: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    var logAmount by remember(request.copiedText) { mutableStateOf("") }
+    var logNote by remember(request.copiedText) { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -126,6 +135,33 @@ fun UpiAppPickerDialog(
                     }
                 }
 
+                if (onLogPayment != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = logAmount,
+                            onValueChange = { logAmount = it },
+                            label = { Text("Log ₹ (opt.)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier
+                                .width(116.dp)
+                                .testTag("upi_picker_log_amount_input"),
+                        )
+                        OutlinedTextField(
+                            value = logNote,
+                            onValueChange = { logNote = it },
+                            label = { Text("Note (opt.)") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("upi_picker_log_note_input"),
+                        )
+                    }
+                }
+
                 request.targets.forEach { target ->
                     val appInteraction = remember(target.packageName) { MutableInteractionSource() }
                     val appIconBitmap: ImageBitmap? = remember(target.packageName) {
@@ -145,6 +181,9 @@ fun UpiAppPickerDialog(
                                 interactionSource = appInteraction,
                                 indication = LocalIndication.current,
                             ) {
+                                if (onLogPayment != null && logAmount.isNotBlank()) {
+                                    onLogPayment(logAmount, logNote, displayLabel)
+                                }
                                 onSelectApp(target)
                             },
                     ) {

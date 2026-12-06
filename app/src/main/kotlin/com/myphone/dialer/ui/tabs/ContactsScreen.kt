@@ -109,6 +109,8 @@ import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.ContactTagsRepository
 import com.myphone.dialer.data.IvrShortcut
+import com.myphone.dialer.data.PaymentLedgerEntry
+import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.VoiceCallNote
@@ -436,6 +438,9 @@ fun ContactDetailSheet(
     onSaveVoiceNoteToDrive: ((VoiceCallNote) -> Unit)? = null,
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onSendMapPin: ((PhoneContact, String) -> Unit)? = null,
+    onSendMyInfo: ((PhoneContact) -> Unit)? = null,
+    contactPayments: List<PaymentLedgerEntry> = emptyList(),
+    onOpenContactPayments: ((PhoneContact) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1347,6 +1352,77 @@ fun ContactDetailSheet(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (onSendMyInfo != null || onOpenContactPayments != null || contactPayments.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                SectionOverlineHeader(title = "Quick Share & Vendor Payments")
+                Spacer(Modifier.height(6.dp))
+                TonalSurfaceCard(
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_payments_and_mycard_section"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (onSendMyInfo != null) {
+                                OutlinedButton(
+                                    onClick = { onSendMyInfo(contact) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("contact_send_my_info_button"),
+                                ) {
+                                    Text("Send My Info", maxLines = 1)
+                                }
+                            }
+                            if (onOpenContactPayments != null) {
+                                OutlinedButton(
+                                    onClick = { onOpenContactPayments(contact) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("contact_payment_ledger_button"),
+                                ) {
+                                    Text(
+                                        if (contactPayments.isEmpty()) "Log Payment"
+                                        else "Payments (${PaymentLedgerRepository.formatTotal(contactPayments)})",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        contactPayments.take(3).forEach { pay ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("contact_payment_row_${pay.id}"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${pay.formattedAmount()}${if (pay.note.isNotBlank()) " • ${pay.note}" else ""}",
+                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = PhoneDisplayFormatter.formatDateTime(pay.paidAtMillis),
+                                    style = TabularLabelStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }

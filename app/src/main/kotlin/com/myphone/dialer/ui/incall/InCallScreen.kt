@@ -206,6 +206,7 @@ fun InCallScreen(
     onStartTimer: ((Int) -> Unit)? = null,
     onNavigateToAddress: ((String) -> Unit)? = null,
     onDeclineViaWhatsApp: ((String) -> Unit)? = null,
+    onDeclineAndRemind: ((delayMinutes: Int, message: String, viaWhatsApp: Boolean) -> Unit)? = null,
     defaultCountryIso: String = "US",
     contactId: Long? = null,
     isDeliveryPassActive: Boolean = false,
@@ -469,6 +470,26 @@ fun InCallScreen(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
                             }
+                        }
+                    }
+
+                    state.nextMeetingWarning?.takeIf { it.isNotBlank() }?.let { meetingWarning ->
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFFFF3E0),
+                            border = myPhoneCardBorder(Color(0xFFEF6C00).copy(alpha = 0.35f)),
+                            modifier = Modifier.testTag("incall_next_meeting_warning_pill"),
+                        ) {
+                            Text(
+                                text = meetingWarning,
+                                color = Color(0xFFE65100),
+                                style = TabularLabelStyle,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
                         }
                     }
 
@@ -1182,6 +1203,54 @@ fun InCallScreen(
                             ),
                             modifier = Modifier.testTag("incall_decline_via_whatsapp_switch"),
                         )
+                    }
+                    if (onDeclineAndRemind != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("incall_decline_and_remind_section"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Decline & set callback reminder",
+                                color = InCallOnBackgroundSecondary,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    Triple(15, "15m", "Can't talk right now, I'll call you back in 15 mins."),
+                                    Triple(30, "30m", "Can't talk right now, I'll call you back in 30 mins."),
+                                    Triple(60, "1h", "Can't talk right now, I'll call you back in 1 hour."),
+                                ).forEach { (mins, chipLabel, msg) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = GoogleBluePrimaryContainerLight,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                showQuickReplies = false
+                                                onDeclineAndRemind(mins, msg, sendViaWhatsApp)
+                                            }
+                                            .testTag("incall_decline_remind_${mins}m"),
+                                    ) {
+                                        Text(
+                                            text = chipLabel,
+                                            color = GoogleBlueOnPrimaryContainerLight,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 10.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     state.busyDeclineMessage?.takeIf { it.isNotBlank() }?.let { busyReply ->
                         Surface(

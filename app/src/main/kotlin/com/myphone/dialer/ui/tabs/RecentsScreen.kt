@@ -35,7 +35,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.ContactPhone
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -48,10 +50,13 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Voicemail
@@ -89,12 +94,15 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.StarredCallRecord
+import com.myphone.dialer.data.StarredCallsRepository
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoiceNotesRepository
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
+import com.myphone.dialer.domain.calllog.FrequentUnsavedCallerEvaluator
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
@@ -194,6 +202,12 @@ fun RecentsScreen(
     onDictateNoteForEntry: ((CallLogEntry) -> Unit)? = null,
     onEmailCallRecap: ((CallLogEntry, VoiceCallNote?) -> Unit)? = null,
     onSaveVoiceNoteToDrive: ((VoiceCallNote, String?) -> Unit)? = null,
+    starredCalls: List<StarredCallRecord> = emptyList(),
+    onToggleStarCall: ((CallLogEntry) -> Unit)? = null,
+    onRequestAutoRedial: ((number: String, displayName: String) -> Unit)? = null,
+    onSendMyInfo: ((number: String, displayName: String) -> Unit)? = null,
+    dismissedUnsavedNudgeKeys: Set<String> = emptySet(),
+    onDismissUnsavedNudge: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var actionModalKey by remember { mutableStateOf<String?>(null) }
@@ -250,6 +264,7 @@ fun RecentsScreen(
                     RecentsFilter.SPAM -> "Spam" to "recents_filter_chip_spam"
                     RecentsFilter.NON_SPAM -> "Non-spam" to "recents_filter_chip_non_spam"
                     RecentsFilter.BLOCKED -> "Blocked" to "recents_filter_chip_blocked"
+                    RecentsFilter.STARRED -> "Starred" to "recents_filter_chip_starred"
                 }
                 RefinedFilterChip(
                     selected = activeFilter == filter,
@@ -354,6 +369,7 @@ fun RecentsScreen(
                 title = when (activeFilter) {
                     RecentsFilter.BLOCKED -> "No blocked calls yet"
                     RecentsFilter.SPAM -> "No spam calls yet"
+                    RecentsFilter.STARRED -> "No starred calls yet"
                     else -> "No recent calls"
                 },
                 subtitle = "Your recent incoming, outgoing, missed, and blocked calls appear here.",
@@ -373,6 +389,13 @@ fun RecentsScreen(
                 VoiceNotesRepository.resolveNotesByRecentsRow(
                     groupedCalls = groupedCalls,
                     voiceNotes = voiceNotes,
+                    defaultCountryIso = defaultCountryIso,
+                )
+            }
+            val frequentUnsavedCounts = remember(allCallLogs, dismissedUnsavedNudgeKeys, defaultCountryIso) {
+                FrequentUnsavedCallerEvaluator.evaluateCountsByPhoneKey(
+                    callLogs = allCallLogs,
+                    dismissedKeys = dismissedUnsavedNudgeKeys,
                     defaultCountryIso = defaultCountryIso,
                 )
             }
@@ -402,6 +425,16 @@ fun RecentsScreen(
                         items(sectionItems, key = { it.key }) { item ->
                             val rowVoiceNotes = voiceNotesByRowKey[item.key].orEmpty()
                             val isRecordingRow = isRecordingForGroup(item)
+                            val isStarredRow = StarredCallsRepository.isAnyEntryStarred(
+                                starred = starredCalls,
+                                entries = item.entries,
+                                defaultCountryIso = defaultCountryIso,
+                            )
+                            val frequentUnsavedCount = FrequentUnsavedCallerEvaluator.frequentCountForEntry(
+                                entry = item.primaryEntry,
+                                countsByKey = frequentUnsavedCounts,
+                                defaultCountryIso = defaultCountryIso,
+                            )
                             RecentCallRow(
                                 item = item,
                                 selected = actionModalKey == item.key,
@@ -411,6 +444,12 @@ fun RecentsScreen(
                                 playingVoiceNoteId = playingVoiceNoteId,
                                 isRecordingThisRow = isRecordingRow,
                                 recordingVoiceSeconds = recordingVoiceSeconds,
+                                isStarred = isStarredRow,
+                                frequentUnsavedCount = frequentUnsavedCount,
+                                onSaveFrequentUnsaved = { onCreateContact(item.primaryEntry.number) },
+                                onDismissFrequentUnsaved = onDismissUnsavedNudge?.let { cb ->
+                                    { cb(item.primaryEntry.number) }
+                                },
                                 onToggleRecordVoiceNote = when {
                                     item.primaryEntry.number.isBlank() -> null
                                     onToggleRecordVoiceNoteForEntry != null -> {
@@ -511,6 +550,19 @@ fun RecentsScreen(
                                 label = "Add contact",
                                 icon = Icons.Rounded.PersonAdd,
                                 onClick = { onCreateContact(entry.number) },
+                            ),
+                        )
+                    }
+                    if (onRequestAutoRedial != null &&
+                        entry.number.isNotBlank() &&
+                        !PhoneNumberNormalizer.isEmergencyNumber(entry.number)
+                    ) {
+                        add(
+                            ActionPopupItem(
+                                label = "Auto-Redial",
+                                icon = Icons.Rounded.PhoneCallback,
+                                onClick = { onRequestAutoRedial(entry.number, entry.cachedName.orEmpty()) },
+                                testTag = "recent_action_auto_redial_${entry.id}",
                             ),
                         )
                     }
@@ -651,6 +703,31 @@ fun RecentsScreen(
                                     }
                                 },
                                 testTag = "recent_action_gemini_scam_check",
+                            ),
+                        )
+                    }
+                    if (onSendMyInfo != null && entry.number.isNotBlank()) {
+                        add(
+                            ActionPopupItem(
+                                label = "Send My Info",
+                                icon = Icons.Rounded.ContactPhone,
+                                onClick = { onSendMyInfo(entry.number, entry.cachedName.orEmpty()) },
+                                testTag = "recent_action_send_my_info_${entry.id}",
+                            ),
+                        )
+                    }
+                    if (onToggleStarCall != null) {
+                        val isStarredModal = StarredCallsRepository.isAnyEntryStarred(
+                            starred = starredCalls,
+                            entries = activeActionGroup.entries,
+                            defaultCountryIso = defaultCountryIso,
+                        )
+                        add(
+                            ActionPopupItem(
+                                label = if (isStarredModal) "Unstar call" else "Star call",
+                                icon = if (isStarredModal) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                onClick = { onToggleStarCall(entry) },
+                                testTag = "recent_action_star_${entry.id}",
                             ),
                         )
                     }
@@ -1416,6 +1493,10 @@ private fun RecentCallRow(
     playingVoiceNoteId: Long? = null,
     isRecordingThisRow: Boolean = false,
     recordingVoiceSeconds: Int = 0,
+    isStarred: Boolean = false,
+    frequentUnsavedCount: Int = 0,
+    onSaveFrequentUnsaved: (() -> Unit)? = null,
+    onDismissFrequentUnsaved: (() -> Unit)? = null,
     onToggleRecordVoiceNote: (() -> Unit)? = null,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
 ) {
@@ -1468,18 +1549,32 @@ private fun RecentCallRow(
                 )
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "$title$countSuffix",
-                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
-                        fontWeight = if (isMissed) FontWeight.SemiBold else FontWeight.Medium,
-                        color = when {
-                            isMissed -> missedColor
-                            isBlocked -> blockedColor
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "$title$countSuffix",
+                            style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                            fontWeight = if (isMissed) FontWeight.SemiBold else FontWeight.Medium,
+                            color = when {
+                                isMissed -> missedColor
+                                isBlocked -> blockedColor
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isStarred) {
+                            Spacer(Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = "Starred call",
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .testTag("recent_starred_badge_${entry.id}"),
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val dirIcon = when (entry.type) {
@@ -1594,6 +1689,57 @@ private fun RecentCallRow(
                                     style = TabularLabelStyle.withTabularNumerals(),
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
+                            }
+                        }
+                    }
+                    if (frequentUnsavedCount >= FrequentUnsavedCallerEvaluator.DEFAULT_MIN_CALLS &&
+                        onSaveFrequentUnsaved != null
+                    ) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onSaveFrequentUnsaved)
+                                    .testTag("recent_frequent_unsaved_nudge_${entry.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PersonAdd,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "Called ${frequentUnsavedCount}x this week • Save?",
+                                        style = TabularLabelStyle.withTabularNumerals(),
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    )
+                                }
+                            }
+                            if (onDismissFrequentUnsaved != null) {
+                                IconButton(
+                                    onClick = onDismissFrequentUnsaved,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .testTag("recent_frequent_unsaved_dismiss_${entry.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss save suggestion",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                             }
                         }
                     }

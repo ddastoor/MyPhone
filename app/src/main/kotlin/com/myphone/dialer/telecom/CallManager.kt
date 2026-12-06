@@ -18,6 +18,7 @@ import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.AutoRedialController
 import com.myphone.dialer.domain.telecom.SimRoutingEvaluator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +91,7 @@ data class InCallUiState(
     val elapsedSeconds: Long = 0L,
     val callContext: CallContextSummary? = null,
     val busyDeclineMessage: String? = null,
+    val nextMeetingWarning: String? = null,
 ) {
     val hasActiveOrRingingCall: Boolean
         get() = primaryCall != null
@@ -266,6 +268,13 @@ object CallManager {
                         if (session.activeEnteredAtMillis == 0L) {
                             session.activeEnteredAtMillis = nowStateMillis
                         }
+                        if (state == Call.STATE_ACTIVE) {
+                            val defaultIso = (context.applicationContext as? MyPhoneApplication)
+                                ?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "IN"
+                            if (AutoRedialController.onCallConnected(session.number, defaultIso)) {
+                                setAudioRoute(AudioRouteOption.SPEAKER)
+                            }
+                        }
                     }
                     val dtConnect = call.details?.connectTimeMillis ?: 0L
                     if (dtConnect > 0L) {
@@ -319,8 +328,18 @@ object CallManager {
     }
 
     fun onCallRemoved(call: Call, context: Context) {
-        finalizeAndRecordCall(call, context)
         val id = callIdFor(call)
+        val removedSession = callSessions[id]
+        finalizeAndRecordCall(call, context)
+        if (removedSession != null) {
+            val defaultIso = (context.applicationContext as? MyPhoneApplication)
+                ?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "IN"
+            AutoRedialController.onCallDisconnected(
+                disconnectedNumber = removedSession.number,
+                wasEverConnected = removedSession.wasAnswered,
+                defaultCountryIso = defaultIso,
+            )
+        }
         callCallbacks.remove(id)?.let { cb -> runCatching { call.unregisterCallback(cb) } }
         trackedCalls.remove(id)
         callAddedTimes.remove(id)
@@ -517,6 +536,7 @@ object CallManager {
                 elapsedSeconds = 0L,
                 callContext = null,
                 busyDeclineMessage = null,
+                nextMeetingWarning = null,
             )
             (inCallService as? PhoneInCallService)?.onAllCallsEnded()
             return
@@ -551,6 +571,7 @@ object CallManager {
         val isRinging = primary.state == Call.STATE_RINGING || primary.state == Call.STATE_SIMULATED_RINGING
         var calendarContext: String? = null
         var busyDeclineMessage: String? = null
+        var nextMeetingWarning: String? = null
         if (app != null && app.container.calendarRepository.hasReadCalendarPermission()) {
             val events = runCatching {
                 app.container.calendarRepository.queryTodayAndUpcomingEvents()
@@ -568,6 +589,7 @@ object CallManager {
                         CalendarRepository.buildBusySmartDeclineMessage(it)
                     }
                 }
+                nextMeetingWarning = CalendarRepository.findImminentMeetingWarningLabel(events)
             }
         }
 
@@ -611,6 +633,7 @@ object CallManager {
             elapsedSeconds = elapsed,
             callContext = callContext,
             busyDeclineMessage = busyDeclineMessage,
+            nextMeetingWarning = nextMeetingWarning,
         )
 
         if (primary.state == Call.STATE_ACTIVE) {
@@ -726,6 +749,10 @@ object CallManager {
             while (isActive) {
                 val secs = ((System.currentTimeMillis() - base) / 1000L).coerceAtLeast(0L)
                 _uiState.value = _uiState.value.copy(elapsedSeconds = secs)
+                val activeId = _uiState.value.primaryCall?.id
+                if (activeId != null) {
+                    (inCallService as? PhoneInCallService)?.onCallDurationTick(activeId, secs)
+                }
                 delay(1000L)
             }
         }

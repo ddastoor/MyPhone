@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SupportAgent
@@ -142,6 +143,7 @@ fun DialpadSheet(
     onLaunchDirectChatWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
     onOpenHelplines: (() -> Unit)? = null,
     onPayNumber: ((number: String, payeeName: String?) -> Unit)? = null,
+    onRequestAutoRedial: ((number: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -646,6 +648,23 @@ fun DialpadSheet(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Chat,
                             contentDescription = "Direct chat",
+                        )
+                    }
+                }
+                if (input.isNotBlank() &&
+                    onRequestAutoRedial != null &&
+                    !PhoneNumberNormalizer.isEmergencyNumber(input)
+                ) {
+                    FilledTonalIconButton(
+                        onClick = { onRequestAutoRedial(input) },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(callButtonHeight)
+                            .testTag("dialpad_auto_redial_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneCallback,
+                            contentDescription = "Auto-Redial",
                         )
                     }
                 }

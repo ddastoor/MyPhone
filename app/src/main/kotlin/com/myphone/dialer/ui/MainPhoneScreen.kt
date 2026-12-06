@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContactPhone
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dialpad
@@ -67,6 +68,7 @@ import androidx.compose.material.icons.rounded.KeyboardVoice
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
@@ -146,9 +148,13 @@ import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.DialerCallController
+import com.myphone.dialer.data.PaymentLedgerEntry
+import com.myphone.dialer.data.PaymentLedgerRepository
+import com.myphone.dialer.domain.search.UniversalSearchResults
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ActionPopupCardDialog
 import com.myphone.dialer.ui.components.ActionPopupItem
+import com.myphone.dialer.ui.components.AutoRedialDialog
 import com.myphone.dialer.ui.components.CallCalendarActionDialog
 import com.myphone.dialer.ui.components.CallCalendarActionRequest
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -157,9 +163,12 @@ import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.ui.components.GoogleLensScanDialog
 import com.myphone.dialer.ui.components.HelplineIvrDialog
+import com.myphone.dialer.ui.components.MyCardEditDialog
+import com.myphone.dialer.ui.components.PaymentLedgerDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
 import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.SendMyInfoDialog
 import com.myphone.dialer.ui.components.SharedContactImportDialog
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
@@ -221,6 +230,11 @@ fun MainPhoneScreen(
     val t9Matches by viewModel.t9DialpadMatches.collectAsState()
     val searchMatches by viewModel.textSearchContacts.collectAsState()
     val searchCallNotes by viewModel.textSearchCallNotes.collectAsState()
+    val universalSearch by viewModel.universalSearchResults.collectAsState()
+    val starredCalls by viewModel.starredCallsFlow.collectAsState()
+    val paymentLedger by viewModel.paymentLedgerFlow.collectAsState()
+    val dismissedUnsavedNudges by viewModel.dismissedUnsavedNudgesFlow.collectAsState()
+    val autoRedialState by viewModel.autoRedialStateFlow.collectAsState()
     val frequentContacts by viewModel.frequentContacts.collectAsState()
     val ivrShortcuts by viewModel.ivrShortcutsFlow.collectAsState()
     val speedDials by viewModel.speedDialsFlow.collectAsState()
@@ -258,6 +272,11 @@ fun MainPhoneScreen(
     var showReceiveUpiQrDialog by remember { mutableStateOf(false) }
     var showHelplinesDialog by remember { mutableStateOf(false) }
     var showVoiceMemosDialog by remember { mutableStateOf(false) }
+    var autoRedialTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var sendMyInfoTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showMyCardEditorDialog by remember { mutableStateOf(false) }
+    var paymentLedgerDialogPrefill by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showPaymentLedgerDialog by remember { mutableStateOf(false) }
     var pendingCalendarAction by remember { mutableStateOf<CallCalendarActionRequest?>(null) }
     var pendingDictateEntry by remember { mutableStateOf<com.myphone.dialer.domain.calllog.CallLogEntry?>(null) }
     var pendingDictateFollowUp by remember { mutableStateOf<com.myphone.dialer.telecom.CompletedCallFollowUp?>(null) }
@@ -823,6 +842,12 @@ fun MainPhoneScreen(
                         val json = viewModel.buildVaultBackupJson()
                         DocumentShareHelper.launchSaveVaultToDrive(context, json)
                     },
+                    onSetWhisperPinnedNoteOnHeadset = viewModel::setWhisperPinnedNoteOnHeadset,
+                    onSetCallDurationNudgeMode = viewModel::setCallDurationNudgeMode,
+                    onSaveMyCard = viewModel::saveMyCard,
+                    onSetWorkSim = viewModel::setWorkSim,
+                    onSetWorkSimQuietManual = viewModel::setWorkSimQuietManualEnabled,
+                    onSetWorkSimQuietSchedule = viewModel::setWorkSimQuietSchedule,
                 )
             }
 
@@ -993,7 +1018,61 @@ fun MainPhoneScreen(
                                     onOpenReceiveUpiQr = { showReceiveUpiQrDialog = true },
                                     onOpenHelplines = { showHelplinesDialog = true },
                                     onOpenVoiceMemos = { showVoiceMemosDialog = true },
+                                    onOpenPaymentLedger = {
+                                        paymentLedgerDialogPrefill = null
+                                        showPaymentLedgerDialog = true
+                                    },
                                 )
+
+                                autoRedialState?.let { redial ->
+                                    TonalSurfaceCard(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                            .testTag("auto_redial_active_banner"),
+                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        shape = RoundedCornerShape(18.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PhoneCallback,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Auto-Redial: ${redial.displayName} (${redial.currentAttempt}/${redial.maxAttempts})",
+                                                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = if (redial.isDialing) {
+                                                        "Dialing now..."
+                                                    } else {
+                                                        "Next retry in ${redial.secondsUntilNextAttempt}s"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = viewModel::cancelAutoRedial,
+                                                modifier = Modifier.testTag("auto_redial_cancel_button"),
+                                            ) {
+                                                Text("Stop", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    }
+                                }
 
                                 if (inCallState.hasActiveOrRingingCall) {
                                     Surface(
@@ -1432,6 +1511,16 @@ fun MainPhoneScreen(
                                                     )
                                                     add(
                                                         ActionPopupItem(
+                                                            label = "Send My Info",
+                                                            icon = Icons.Rounded.ContactPhone,
+                                                            onClick = {
+                                                                sendMyInfoTarget = followUp.number to who
+                                                            },
+                                                            testTag = "followup_action_send_my_info",
+                                                        ),
+                                                    )
+                                                    add(
+                                                        ActionPopupItem(
                                                             label = "Draft with Gemini",
                                                             icon = Icons.Rounded.AutoAwesome,
                                                             onClick = {
@@ -1584,10 +1673,18 @@ fun MainPhoneScreen(
                             if (searchQuery.isNotBlank()) {
                                 SearchResultsOverlay(
                                     query = searchQuery,
-                                    matches = searchMatches,
+                                    matches = universalSearch.contacts.ifEmpty { searchMatches },
                                     noteMatches = searchCallNotes,
+                                    universalResults = universalSearch,
+                                    contacts = contacts,
+                                    playingVoiceNoteId = playingVoiceNoteId,
                                     onCallNumber = ::placeCall,
                                     onOpenContact = { selectedContactForDetail = it },
+                                    onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
+                                    onOpenPaymentLedger = {
+                                        paymentLedgerDialogPrefill = null
+                                        showPaymentLedgerDialog = true
+                                    },
                                 )
                             } else {
                                 Crossfade(
@@ -1703,6 +1800,16 @@ fun MainPhoneScreen(
                                             onCalendarAction = ::openCalendarForEntry,
                                             onDictateNoteForEntry = ::startDictateForEntry,
                                             onEmailCallRecap = ::emailCallRecapForEntry,
+                                            starredCalls = starredCalls,
+                                            onToggleStarCall = { entry -> viewModel.toggleStarCall(entry) },
+                                            onRequestAutoRedial = { number, name ->
+                                                autoRedialTarget = number to name
+                                            },
+                                            onSendMyInfo = { number, name ->
+                                                sendMyInfoTarget = number to name
+                                            },
+                                            dismissedUnsavedNudgeKeys = dismissedUnsavedNudges,
+                                            onDismissUnsavedNudge = viewModel::dismissUnsavedCallerNudge,
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -1807,6 +1914,10 @@ fun MainPhoneScreen(
                             },
                             onOpenHelplines = { showHelplinesDialog = true },
                             onPayNumber = ::requestPayNumber,
+                            onRequestAutoRedial = { num ->
+                                viewModel.closeDialpad()
+                                autoRedialTarget = num to ""
+                            },
                         )
                     }
                 }
@@ -2090,6 +2201,21 @@ fun MainPhoneScreen(
                     )
                 }
             },
+            onSendMyInfo = { c ->
+                sendMyInfoTarget = c.primaryNumber to c.displayName
+            },
+            contactPayments = remember(paymentLedger, freshContact, defaultCountryIso) {
+                paymentLedger.filter { pay ->
+                    freshContact.phones.any { p ->
+                        PhoneNumberNormalizer.numbersMatch(pay.phoneKey, p.number, defaultCountryIso) ||
+                            PhoneNumberNormalizer.numbersMatch(pay.rawNumber, p.number, defaultCountryIso)
+                    }
+                }
+            },
+            onOpenContactPayments = { c ->
+                paymentLedgerDialogPrefill = c.displayName to c.primaryNumber
+                showPaymentLedgerDialog = true
+            },
         )
     }
 
@@ -2312,6 +2438,117 @@ fun MainPhoneScreen(
                     copiedText = request.copiedText,
                 )
             },
+            onLogPayment = { amount, note, appLabel ->
+                viewModel.addPaymentLedgerEntry(
+                    rawNumber = request.copiedText,
+                    displayName = request.payeeName.orEmpty(),
+                    amountRaw = amount,
+                    note = note,
+                    upiAppLabel = appLabel,
+                )
+            },
+        )
+    }
+
+    autoRedialTarget?.let { (number, name) ->
+        AutoRedialDialog(
+            targetNumber = number,
+            displayName = name,
+            onDismiss = { autoRedialTarget = null },
+            onStart = { maxAttempts, intervalSeconds, autoSpeaker ->
+                autoRedialTarget = null
+                viewModel.startAutoRedial(
+                    rawNumber = number,
+                    displayName = name,
+                    maxAttempts = maxAttempts,
+                    intervalSeconds = intervalSeconds,
+                    autoSpeakerOnConnect = autoSpeaker,
+                    onDial = ::placeCall,
+                )
+            },
+        )
+    }
+
+    sendMyInfoTarget?.let { (number, label) ->
+        SendMyInfoDialog(
+            recipientLabel = label,
+            recipientNumber = number,
+            settings = settings,
+            onDismiss = { sendMyInfoTarget = null },
+            onSendWhatsApp = { text ->
+                if (number.isNotBlank()) {
+                    DirectChatHelper.launchWhatsAppWithMessage(
+                        context = context,
+                        rawNumber = number,
+                        message = text,
+                        defaultCountryIso = defaultCountryIso,
+                    )
+                }
+            },
+            onSendSms = { text ->
+                if (number.isNotBlank()) {
+                    DirectChatHelper.launchDirectChat(
+                        context = context,
+                        rawNumber = number,
+                        platform = DirectChatPlatform.SMS,
+                        defaultCountryIso = defaultCountryIso,
+                        initialMessage = text,
+                    )
+                }
+            },
+            onCopy = { text ->
+                val cm = context.getSystemService(ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("My Card", text))
+            },
+            onOpenMyCardEditor = { showMyCardEditorDialog = true },
+        )
+    }
+
+    if (showMyCardEditorDialog) {
+        MyCardEditDialog(
+            settings = settings,
+            onDismiss = { showMyCardEditorDialog = false },
+            onSave = viewModel::saveMyCard,
+        )
+    }
+
+    if (showPaymentLedgerDialog) {
+        val prefill = paymentLedgerDialogPrefill
+        val filteredEntries = remember(paymentLedger, prefill, defaultCountryIso) {
+            if (prefill == null || prefill.second.isBlank()) {
+                paymentLedger
+            } else {
+                paymentLedger.filter { pay ->
+                    PhoneNumberNormalizer.numbersMatch(pay.phoneKey, prefill.second, defaultCountryIso) ||
+                        PhoneNumberNormalizer.numbersMatch(pay.rawNumber, prefill.second, defaultCountryIso)
+                }
+            }
+        }
+        PaymentLedgerDialog(
+            entries = filteredEntries,
+            prefillPayeeName = prefill?.first.orEmpty(),
+            prefillPhone = prefill?.second.orEmpty(),
+            onDismiss = { showPaymentLedgerDialog = false },
+            onAddPayment = { payee, phone, amount, note ->
+                viewModel.addPaymentLedgerEntry(
+                    rawNumber = phone,
+                    displayName = payee,
+                    amountRaw = amount,
+                    note = note,
+                )
+            },
+            onDeletePayment = viewModel::deletePaymentLedgerEntry,
+            onExportCsv = { list ->
+                val csv = PaymentLedgerRepository.exportToCsv(list)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(Intent.EXTRA_SUBJECT, "MyPhone Vendor Payment Ledger")
+                    putExtra(Intent.EXTRA_TEXT, csv)
+                }
+                runCatching {
+                    context.startActivity(Intent.createChooser(shareIntent, "Export Payment Ledger CSV"))
+                }
+            },
         )
     }
 
@@ -2473,6 +2710,7 @@ private fun GooglePhoneSearchBar(
     onOpenReceiveUpiQr: (() -> Unit)? = null,
     onOpenHelplines: (() -> Unit)? = null,
     onOpenVoiceMemos: (() -> Unit)? = null,
+    onOpenPaymentLedger: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
@@ -2639,6 +2877,17 @@ private fun GooglePhoneSearchBar(
                             },
                         )
                     }
+                    if (onOpenPaymentLedger != null) {
+                        DropdownMenuItem(
+                            text = { Text("Payment ledger") },
+                            leadingIcon = { Icon(Icons.Rounded.Payments, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_payment_ledger"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenPaymentLedger()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Settings") },
                         leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
@@ -2658,14 +2907,24 @@ private fun SearchResultsOverlay(
     query: String,
     matches: List<PhoneContact>,
     noteMatches: List<CallNoteSearchResult> = emptyList(),
+    universalResults: UniversalSearchResults = UniversalSearchResults(),
+    contacts: List<PhoneContact> = emptyList(),
+    playingVoiceNoteId: Long? = null,
     onCallNumber: (String) -> Unit,
     onOpenContact: (PhoneContact) -> Unit,
+    onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onOpenPaymentLedger: (() -> Unit)? = null,
 ) {
-    if (matches.isEmpty() && noteMatches.isEmpty() && query.none { it.isDigit() }) {
+    val hasAnyResults = matches.isNotEmpty() ||
+        noteMatches.isNotEmpty() ||
+        universalResults.voiceMemos.isNotEmpty() ||
+        universalResults.recentCalls.isNotEmpty() ||
+        universalResults.payments.isNotEmpty()
+    if (!hasAnyResults && query.none { it.isDigit() }) {
         EmptyStatePlaceholder(
             icon = Icons.Rounded.Search,
             title = "No matching results",
-            subtitle = "No contacts or call notes matched \"$query\".",
+            subtitle = "No contacts, notes, voice memos, recents, or payments matched \"$query\".",
         )
     } else {
         LazyColumn(
@@ -2780,6 +3039,143 @@ private fun SearchResultsOverlay(
                                     contentDescription = "Call",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+            if (universalResults.voiceMemos.isNotEmpty()) {
+                item {
+                    SectionOverlineHeader(
+                        title = "Voice memos",
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("search_voice_memos_section"),
+                    )
+                }
+                items(universalResults.voiceMemos, key = { "vm_${it.id}" }) { memo ->
+                    val isPlaying = playingVoiceNoteId == memo.id
+                    val ownerName = contacts.firstOrNull { c ->
+                        c.phones.any { it.number.filter { ch -> ch.isDigit() }.takeLast(10) == memo.normalizedNumber.filter { ch -> ch.isDigit() }.takeLast(10) }
+                    }?.displayName
+                    TonalSurfaceCard(
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onTogglePlayVoiceNote?.invoke(memo) }
+                            .testTag("search_voice_memo_${memo.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Stop" else "Play",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ownerName ?: PhoneDisplayFormatter.formatNumberForDisplay(memo.normalizedNumber),
+                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                )
+                                Text(
+                                    text = "Voice memo (${memo.durationSeconds}s) • ${PhoneDisplayFormatter.formatDateTime(memo.createdAtMillis)}",
+                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (universalResults.payments.isNotEmpty()) {
+                item {
+                    SectionOverlineHeader(
+                        title = "Vendor payments",
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("search_payments_section"),
+                    )
+                }
+                items(universalResults.payments, key = { "pay_${it.id}" }) { payment ->
+                    TonalSurfaceCard(
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onOpenPaymentLedger?.invoke() }
+                            .testTag("search_payment_${payment.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Payments,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${payment.formattedAmount()} • ${payment.displayName.ifBlank { payment.rawNumber }}",
+                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                )
+                                Text(
+                                    text = listOf(
+                                        PhoneDisplayFormatter.formatDateTime(payment.paidAtMillis),
+                                        payment.note,
+                                    ).filter { it.isNotBlank() }.joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (universalResults.recentCalls.isNotEmpty()) {
+                item {
+                    SectionOverlineHeader(
+                        title = "Recent calls",
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("search_recent_calls_section"),
+                    )
+                }
+                items(universalResults.recentCalls, key = { "rec_${it.id}_${it.timestampMillis}" }) { call ->
+                    TonalSurfaceCard(
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onCallNumber(call.number) }
+                            .testTag("search_recent_call_${call.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = call.cachedName?.takeIf { it.isNotBlank() }
+                                        ?: PhoneDisplayFormatter.formatNumberForDisplay(call.number),
+                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                )
+                                Text(
+                                    text = PhoneDisplayFormatter.formatDateTime(call.timestampMillis),
+                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { onCallNumber(call.number) }) {
+                                Icon(Icons.Rounded.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }

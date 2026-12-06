@@ -269,6 +269,53 @@ class AppDatabaseHelper(
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_STARRED_CALLS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                call_log_id INTEGER,
+                normalized_number TEXT NOT NULL,
+                call_timestamp_millis INTEGER NOT NULL,
+                created_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_starred_calls_call_id ON $TABLE_STARRED_CALLS(call_log_id)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_starred_calls_num_ts ON $TABLE_STARRED_CALLS(normalized_number, call_timestamp_millis DESC)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_PAYMENT_LEDGER (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone_key TEXT NOT NULL,
+                display_name TEXT NOT NULL DEFAULT '',
+                raw_number TEXT NOT NULL DEFAULT '',
+                amount_text TEXT NOT NULL,
+                amount_value REAL NOT NULL DEFAULT 0.0,
+                currency_symbol TEXT NOT NULL DEFAULT '₹',
+                note TEXT NOT NULL DEFAULT '',
+                upi_app_label TEXT NOT NULL DEFAULT '',
+                paid_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_payment_ledger_phone ON $TABLE_PAYMENT_LEDGER(phone_key, paid_at_millis DESC)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_DISMISSED_UNSAVED_NUDGES (
+                phone_key TEXT PRIMARY KEY,
+                dismissed_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -320,7 +367,7 @@ class AppDatabaseHelper(
 
     companion object {
         const val DEFAULT_DB_NAME = "myphone_dialer.db"
-        const val DATABASE_VERSION = 6
+        const val DATABASE_VERSION = 7
 
         const val TABLE_BLOCK_RULES = "block_rules"
         const val TABLE_BLOCKED_LOGS = "blocked_call_logs"
@@ -337,5 +384,8 @@ class AppDatabaseHelper(
         const val TABLE_CONTACT_UPI_IDS = "contact_upi_ids"
         const val TABLE_CONTACT_TAGS = "contact_tags"
         const val TABLE_VOICE_CALL_NOTES = "voice_call_notes"
+        const val TABLE_STARRED_CALLS = "starred_calls"
+        const val TABLE_PAYMENT_LEDGER = "payment_ledger"
+        const val TABLE_DISMISSED_UNSAVED_NUDGES = "dismissed_unsaved_nudges"
     }
 }

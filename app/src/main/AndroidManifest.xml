@@ -393,6 +393,17 @@
         </service>
 
         <service
+            android:name=".system.WorkSimQuietTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_shield_tile"
+            android:label="@string/tile_work_sim_quiet_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".telecom.WhatsAppCallAccessibilityService"
             android:exported="true"
             android:label="@string/whatsapp_accessibility_service_label"

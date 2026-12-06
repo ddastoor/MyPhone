@@ -23,6 +23,7 @@ enum class RecentsFilter {
     SPAM,
     NON_SPAM,
     BLOCKED,
+    STARRED,
 }
 
 enum class DayBucket {
@@ -75,6 +76,7 @@ object CallLogGrouper {
         entries: List<CallLogEntry>,
         filter: RecentsFilter,
         hideBlockedAndSpamInAll: Boolean = false,
+        isStarred: (CallLogEntry) -> Boolean = { false },
     ): List<CallLogEntry> {
         return when (filter) {
             RecentsFilter.ALL -> if (hideBlockedAndSpamInAll) {
@@ -82,6 +84,7 @@ object CallLogGrouper {
             } else {
                 entries
             }
+            RecentsFilter.STARRED -> entries.filter(isStarred)
             RecentsFilter.MISSED -> entries.filter { it.type == CallDirectionType.MISSED }
             RecentsFilter.CONTACTS -> entries.filter {
                 it.type != CallDirectionType.BLOCKED && (it.isKnownContact || !it.cachedName.isNullOrBlank())

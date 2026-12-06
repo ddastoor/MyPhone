@@ -59,6 +59,20 @@ data class VaultAppSettingsDto(
     val deliveryPassUntilMillis: Long = 0L,
     val vipUrgentRingMode: String = VipUrgentRingMode.SECOND_CALL_WITHIN_2M.name,
     val autoSilenceUnknownDuringMeetings: Boolean = false,
+    val whisperPinnedNoteOnHeadset: Boolean = false,
+    val callDurationNudgeMode: String = CallDurationNudgeMode.THIRTY_AND_FIFTY_FIVE.name,
+    val myCardPhone: String = "",
+    val myCardEmail: String = "",
+    val myCardHomeAddress: String = "",
+    val myCardOfficeAddress: String = "",
+    val myCardMapLink: String = "",
+    val workSimAccountId: String = "",
+    val workSimLabel: String = "",
+    val workSimQuietManualEnabled: Boolean = false,
+    val workSimQuietScheduleEnabled: Boolean = false,
+    val workSimQuietStartMinute: Int = 19 * 60,
+    val workSimQuietEndMinute: Int = 9 * 60,
+    val workSimQuietWeekends: Boolean = true,
 )
 
 @Serializable
@@ -169,6 +183,26 @@ data class VaultContactTagDto(
 )
 
 @Serializable
+data class VaultStarredCallDto(
+    val callLogId: Long? = null,
+    val normalizedNumber: String,
+    val callTimestampMillis: Long,
+    val createdAtMillis: Long = 0L,
+)
+
+@Serializable
+data class VaultPaymentLedgerDto(
+    val phoneKey: String = "",
+    val displayName: String = "",
+    val rawNumber: String = "",
+    val amountText: String,
+    val currencySymbol: String = "₹",
+    val note: String = "",
+    val upiAppLabel: String = "",
+    val paidAtMillis: Long = 0L,
+)
+
+@Serializable
 data class MyPhoneVaultPayload(
     val version: Int,
     val exportedAtMillis: Long,
@@ -184,6 +218,8 @@ data class MyPhoneVaultPayload(
     val localContacts: List<VaultLocalContactDto> = emptyList(),
     val contactUpiIds: List<VaultContactUpiDto> = emptyList(),
     val contactTags: List<VaultContactTagDto> = emptyList(),
+    val starredCalls: List<VaultStarredCallDto> = emptyList(),
+    val paymentLedger: List<VaultPaymentLedgerDto> = emptyList(),
 )
 
 data class VaultExportSummary(
@@ -198,11 +234,14 @@ data class VaultExportSummary(
     val localContactsCount: Int,
     val contactUpiIdsCount: Int = 0,
     val contactTagsCount: Int = 0,
+    val starredCallsCount: Int = 0,
+    val paymentLedgerCount: Int = 0,
 ) {
     val totalRecords: Int
         get() = blockRulesCount + ivrShortcutsCount + callNotesCount + speedDialsCount +
             preferredSimsCount + spamReputationsCount + stayInTouchCount +
-            callbackRemindersCount + localContactsCount + contactUpiIdsCount + contactTagsCount
+            callbackRemindersCount + localContactsCount + contactUpiIdsCount + contactTagsCount +
+            starredCallsCount + paymentLedgerCount
 }
 
 data class VaultImportSummary(
@@ -217,11 +256,14 @@ data class VaultImportSummary(
     val localContactsRestored: Int,
     val contactUpiIdsRestored: Int = 0,
     val contactTagsRestored: Int = 0,
+    val starredCallsRestored: Int = 0,
+    val paymentLedgerRestored: Int = 0,
 ) {
     val totalRestored: Int
         get() = blockRulesRestored + ivrShortcutsRestored + callNotesRestored + speedDialsRestored +
             preferredSimsRestored + spamReputationsRestored + stayInTouchRestored +
-            callbackRemindersRestored + localContactsRestored + contactUpiIdsRestored + contactTagsRestored
+            callbackRemindersRestored + localContactsRestored + contactUpiIdsRestored + contactTagsRestored +
+            starredCallsRestored + paymentLedgerRestored
 }
 
 class VaultBackupRepository(
@@ -237,6 +279,8 @@ class VaultBackupRepository(
     private val contactsRepository: ContactsRepository,
     private val contactUpiRepository: ContactUpiRepository? = null,
     private val contactTagsRepository: ContactTagsRepository? = null,
+    private val starredCallsRepository: StarredCallsRepository? = null,
+    private val paymentLedgerRepository: PaymentLedgerRepository? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -360,6 +404,26 @@ class VaultBackupRepository(
                     createdAtMillis = rec.createdAtMillis,
                 )
             },
+            starredCalls = starredCallsRepository?.readAll().orEmpty().map { rec ->
+                VaultStarredCallDto(
+                    callLogId = rec.callLogId,
+                    normalizedNumber = rec.normalizedNumber,
+                    callTimestampMillis = rec.callTimestampMillis,
+                    createdAtMillis = rec.createdAtMillis,
+                )
+            },
+            paymentLedger = paymentLedgerRepository?.readAll().orEmpty().map { rec ->
+                VaultPaymentLedgerDto(
+                    phoneKey = rec.phoneKey,
+                    displayName = rec.displayName,
+                    rawNumber = rec.rawNumber,
+                    amountText = rec.amountText,
+                    currencySymbol = rec.currencySymbol,
+                    note = rec.note,
+                    upiAppLabel = rec.upiAppLabel,
+                    paidAtMillis = rec.paidAtMillis,
+                )
+            },
         )
         return json.encodeToString(payload)
     }
@@ -384,6 +448,8 @@ class VaultBackupRepository(
             ).size,
             contactUpiIdsCount = contactUpiRepository?.snapshot()?.size ?: 0,
             contactTagsCount = contactTagsRepository?.snapshot()?.size ?: 0,
+            starredCallsCount = starredCallsRepository?.readAll()?.size ?: 0,
+            paymentLedgerCount = paymentLedgerRepository?.readAll()?.size ?: 0,
         )
     }
 
@@ -558,6 +624,37 @@ class VaultBackupRepository(
                     )
                 }
             ) ?: 0
+            var starredCallsRestored = 0
+            starredCallsRepository?.let { repo ->
+                payload.starredCalls.forEach { dto ->
+                    if (dto.normalizedNumber.isNotBlank()) {
+                        repo.upsertRecord(
+                            callLogId = dto.callLogId,
+                            normalizedNumber = dto.normalizedNumber,
+                            callTimestampMillis = dto.callTimestampMillis,
+                            createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
+                        )
+                        starredCallsRestored++
+                    }
+                }
+            }
+            var paymentLedgerRestored = 0
+            paymentLedgerRepository?.let { repo ->
+                val defaultIso = settingsRepository.resolveDefaultCountryIso()
+                payload.paymentLedger.forEach { dto ->
+                    val added = repo.addPayment(
+                        rawNumber = dto.rawNumber.ifBlank { dto.phoneKey },
+                        displayName = dto.displayName,
+                        amountRaw = dto.amountText,
+                        note = dto.note,
+                        upiAppLabel = dto.upiAppLabel,
+                        currencySymbol = dto.currencySymbol,
+                        defaultCountryIso = defaultIso,
+                        paidAtMillis = dto.paidAtMillis.takeIf { it > 0L } ?: nowMillis,
+                    )
+                    if (added != null) paymentLedgerRestored++
+                }
+            }
 
             VaultImportSummary(
                 blockRulesRestored = rulesRes.imported,
@@ -571,6 +668,8 @@ class VaultBackupRepository(
                 localContactsRestored = localContactsCount,
                 contactUpiIdsRestored = contactUpiIdsRestored,
                 contactTagsRestored = contactTagsRestored,
+                starredCallsRestored = starredCallsRestored,
+                paymentLedgerRestored = paymentLedgerRestored,
             )
         }
     }
@@ -667,6 +766,20 @@ class VaultBackupRepository(
         deliveryPassUntilMillis = deliveryPassUntilMillis,
         vipUrgentRingMode = vipUrgentRingMode.name,
         autoSilenceUnknownDuringMeetings = autoSilenceUnknownDuringMeetings,
+        whisperPinnedNoteOnHeadset = whisperPinnedNoteOnHeadset,
+        callDurationNudgeMode = callDurationNudgeMode.name,
+        myCardPhone = myCardPhone,
+        myCardEmail = myCardEmail,
+        myCardHomeAddress = myCardHomeAddress,
+        myCardOfficeAddress = myCardOfficeAddress,
+        myCardMapLink = myCardMapLink,
+        workSimAccountId = workSimAccountId,
+        workSimLabel = workSimLabel,
+        workSimQuietManualEnabled = workSimQuietManualEnabled,
+        workSimQuietScheduleEnabled = workSimQuietScheduleEnabled,
+        workSimQuietStartMinute = workSimQuietStartMinute,
+        workSimQuietEndMinute = workSimQuietEndMinute,
+        workSimQuietWeekends = workSimQuietWeekends,
     )
 
     companion object {

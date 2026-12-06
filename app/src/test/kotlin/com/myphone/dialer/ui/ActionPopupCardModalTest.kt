@@ -297,6 +297,7 @@ class ActionPopupCardModalTest {
                 "Email",
                 "Pay Number",
                 "Save to Keep",
+                "Send My Info",
                 "Try on WhatsApp",
                 "Voice Memo",
             )

@@ -9,6 +9,7 @@ import com.myphone.dialer.domain.blocking.CallBlockingEvaluator
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
 
 /**
  * Screens incoming calls against exact numbers, `*` and `?` wildcard rules,
@@ -19,11 +20,13 @@ class PhoneCallScreeningService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
         val rawHandle = callDetails.handle?.schemeSpecificPart ?: callDetails.handle?.toString()
         val isIncoming = CallBlockingEvaluator.isIncomingDirection(callDetails.callDirection)
+        val accountId = runCatching { callDetails.accountHandle?.id }.getOrNull()
         val (_, response) = screenCallValues(
             rawHandle = rawHandle,
             isIncoming = isIncoming,
             presentation = callDetails.handlePresentation,
             verificationStatus = callDetails.callerNumberVerificationStatus,
+            incomingAccountId = accountId,
         )
         respondToCall(callDetails, response)
     }
@@ -33,6 +36,8 @@ class PhoneCallScreeningService : CallScreeningService() {
         isIncoming: Boolean,
         presentation: Int,
         verificationStatus: Int,
+        incomingAccountId: String? = null,
+        incomingSimLabel: String? = null,
     ): Pair<BlockDecision, CallResponse> {
         if (!isIncoming) {
             return BlockDecision.Allowed to allowResponse()
@@ -114,7 +119,17 @@ class PhoneCallScreeningService : CallScreeningService() {
                 } else {
                     false
                 }
-                decision to allowResponse(silenceCall = silenceSpam || shieldSilenced || meetingSilenced)
+                val workSimQuietSilenced = WorkSimQuietEvaluator.shouldSilenceIncomingCall(
+                    settings = settings,
+                    incomingAccountId = incomingAccountId,
+                    incomingSimLabel = incomingSimLabel,
+                    isEmergencyNumber = PhoneNumberNormalizer.isEmergencyNumber(rawHandle),
+                    isVipContact = isVip,
+                    deliveryPassActive = deliveryPassActive,
+                )
+                decision to allowResponse(
+                    silenceCall = silenceSpam || shieldSilenced || meetingSilenced || workSimQuietSilenced,
+                )
             }
         }
     }

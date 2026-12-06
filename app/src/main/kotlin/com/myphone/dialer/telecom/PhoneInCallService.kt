@@ -14,8 +14,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.domain.blocking.BlockDecision
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
 import com.myphone.dialer.ui.incall.InCallActivity
 
 /**
@@ -35,6 +37,7 @@ class PhoneInCallService : InCallService() {
     private var vipUrgentRingerController: VipUrgentRingerController? = null
     private val trackedCallStates = mutableMapOf<String, Int>()
     private val focusShieldNotifiedCallIds = mutableSetOf<String>()
+    private val durationNudgedMilestones = mutableSetOf<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -195,6 +198,29 @@ class PhoneInCallService : InCallService() {
             return
         }
 
+        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
+        val matchedContact = app?.container?.contactsRepository?.lookupContactByNumber(primaryCall.number)
+        val isSavedContact = matchedContact != null ||
+            (app?.container?.contactsRepository?.isSavedPhoneNumber(primaryCall.number) == true)
+        val isVip = app?.container?.contactTagsRepository?.isVipNumber(primaryCall.number, defaultIso) == true
+
+        val workSimSilenced = WorkSimQuietEvaluator.shouldSilenceIncomingCall(
+            settings = settings,
+            incomingAccountId = null,
+            incomingSimLabel = primaryCall.simLabel,
+            isEmergencyNumber = PhoneNumberNormalizer.isEmergencyNumber(primaryCall.number),
+            isVipContact = isVip,
+            deliveryPassActive = deliveryPassActive,
+        )
+        if (workSimSilenced) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                getSystemService(TelecomManager::class.java)?.silenceRinger()
+            }
+            stopRingingHelpers()
+            return
+        }
+
         if (settings.flipToSilenceEnabled) {
             flipToSilenceDetector?.start {
                 runCatching {
@@ -213,13 +239,10 @@ class PhoneInCallService : InCallService() {
             number = primaryCall.number,
             mode = settings.callerIdAnnouncerMode,
             audioRoute = CallManager.uiState.value.audioRoute,
+            pinnedNote = CallManager.uiState.value.callContext?.latestNoteText,
+            whisperPinnedNoteOnHeadset = settings.whisperPinnedNoteOnHeadset,
         )
 
-        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val matchedContact = app?.container?.contactsRepository?.lookupContactByNumber(primaryCall.number)
-        val isSavedContact = matchedContact != null ||
-            (app?.container?.contactsRepository?.isSavedPhoneNumber(primaryCall.number) == true)
-        val isVip = app?.container?.contactTagsRepository?.isVipNumber(primaryCall.number, defaultIso) == true
         val isRepeatWithin2Min = if (isVip) {
             app?.container?.blockedNumbersRepository?.isRecentRepeatCaller(
                 rawNumber = primaryCall.number,
@@ -377,9 +400,25 @@ class PhoneInCallService : InCallService() {
         handleRingingHelpers(primaryCall)
     }
 
+    fun onCallDurationTick(callId: String, elapsedSeconds: Long) {
+        val settings = (application as? MyPhoneApplication)
+            ?.container?.settingsRepository?.readSnapshotBlocking()
+            ?: return
+        val thresholds = settings.callDurationNudgeMode.thresholdsMinutes
+        if (thresholds.isEmpty()) return
+        thresholds.forEach { mins ->
+            val milestoneSec = mins * 60L
+            val key = "$callId:$mins"
+            if (elapsedSeconds >= milestoneSec && durationNudgedMilestones.add(key)) {
+                CallHapticTransitionEvaluator.triggerPulse(this, CallHapticPulse.CONNECTED)
+            }
+        }
+    }
+
     fun onAllCallsEnded() {
         lastAutoLaunchedKey = null
         trackedCallStates.clear()
+        durationNudgedMilestones.clear()
         stopRingingHelpers()
         deskAutoSpeakerDetector?.stop()
         raiseToEarDetector?.stop()

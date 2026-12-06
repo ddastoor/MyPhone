@@ -34,6 +34,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.myphone.dialer.MyPhoneApplication
@@ -218,7 +219,7 @@ class V116FeaturesSuiteTest {
             }
         }
 
-        composeRule.onNodeWithTag("recents_delivery_pass_chip").performClick()
+        composeRule.onNodeWithTag("recents_delivery_pass_chip").performScrollTo().performClick()
         composeRule.onNodeWithTag("delivery_pass_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("delivery_pass_preset_30m").performClick()
         assertEquals(30L * 60_000L, activatedDuration)

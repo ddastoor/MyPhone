@@ -10,11 +10,14 @@ import com.myphone.dialer.data.ContactTagsRepository
 import com.myphone.dialer.data.ContactUpiRepository
 import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.IvrShortcutsRepository
+import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PreferredSimRepository
 import com.myphone.dialer.data.SettingsRepository
 import com.myphone.dialer.data.SpamReputationRepository
 import com.myphone.dialer.data.SpeedDialRepository
+import com.myphone.dialer.data.StarredCallsRepository
 import com.myphone.dialer.data.StayInTouchRepository
+import com.myphone.dialer.data.UnsavedNudgeRepository
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VoiceNotesRepository
 import com.myphone.dialer.data.VoicemailRepository
@@ -68,6 +71,9 @@ class AppContainer(application: Application) {
     )
     val callbackRemindersRepository = CallbackRemindersRepository(databaseHelper)
     val stayInTouchRepository = StayInTouchRepository(databaseHelper)
+    val starredCallsRepository = StarredCallsRepository(databaseHelper)
+    val paymentLedgerRepository = PaymentLedgerRepository(databaseHelper)
+    val unsavedNudgeRepository = UnsavedNudgeRepository(databaseHelper)
     val vaultBackupRepository = VaultBackupRepository(
         settingsRepository = settingsRepository,
         blockedNumbersRepository = blockedNumbersRepository,
@@ -81,6 +87,8 @@ class AppContainer(application: Application) {
         contactsRepository = contactsRepository,
         contactUpiRepository = contactUpiRepository,
         contactTagsRepository = contactTagsRepository,
+        starredCallsRepository = starredCallsRepository,
+        paymentLedgerRepository = paymentLedgerRepository,
     )
 }
 

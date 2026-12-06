@@ -32,6 +32,8 @@ class CallerIdAnnouncer(
         number: String?,
         mode: CallerIdAnnouncerMode,
         audioRoute: AudioRouteOption,
+        pinnedNote: String? = null,
+        whisperPinnedNoteOnHeadset: Boolean = false,
     ) {
         if (mode == CallerIdAnnouncerMode.NEVER) return
         if (announcedCallId == callId) return
@@ -45,7 +47,13 @@ class CallerIdAnnouncer(
         }
 
         announcedCallId = callId
-        val text = buildAnnouncementText(displayName, number)
+        val text = buildAnnouncementText(
+            displayName = displayName,
+            number = number,
+            pinnedNote = pinnedNote,
+            whisperPinnedNoteOnHeadset = whisperPinnedNoteOnHeadset,
+            hasHeadsetConnected = hasHeadset,
+        )
 
         val currentBackend = backend
         if (currentBackend != null) {
@@ -184,11 +192,33 @@ class CallerIdAnnouncer(
             }
         }
 
-        fun buildAnnouncementText(displayName: String?, number: String?): String {
+        const val MAX_WHISPER_NOTE_CHARS = 120
+
+        fun buildAnnouncementText(
+            displayName: String?,
+            number: String?,
+            pinnedNote: String? = null,
+            whisperPinnedNoteOnHeadset: Boolean = false,
+            hasHeadsetConnected: Boolean = false,
+        ): String {
             val target = displayName?.trim()?.takeIf { it.isNotEmpty() }
                 ?: number?.trim()?.takeIf { it.isNotEmpty() }
                 ?: "unknown caller"
-            return "Incoming call from $target"
+            val base = "Incoming call from $target"
+            if (!whisperPinnedNoteOnHeadset || !hasHeadsetConnected) {
+                return base
+            }
+            val cleanNote = pinnedNote
+                ?.replace(Regex("\\s+"), " ")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: return base
+            val truncated = if (cleanNote.length > MAX_WHISPER_NOTE_CHARS) {
+                cleanNote.take(MAX_WHISPER_NOTE_CHARS).trimEnd()
+            } else {
+                cleanNote
+            }
+            return "$base. Note: $truncated"
         }
     }
 }

@@ -232,6 +232,23 @@ class CalendarRepository(
             return "In a meeting until $endTimeText — I'll call you right back."
         }
 
+        fun findImminentMeetingWarningLabel(
+            events: List<CalendarEventSnapshot>,
+            nowMillis: Long = System.currentTimeMillis(),
+            withinMinutes: Int = 10,
+        ): String? {
+            val maxStart = nowMillis + withinMinutes * 60_000L
+            val next = events
+                .asSequence()
+                .filter { !it.isAllDay && it.title.isNotBlank() }
+                .filter { it.beginMillis > nowMillis && it.beginMillis <= maxStart }
+                .minByOrNull { it.beginMillis }
+                ?: return null
+            val mins = (((next.beginMillis - nowMillis) + 59_999L) / 60_000L).toInt().coerceIn(1, withinMinutes)
+            val title = next.title.trim().take(28)
+            return "Next: $title in ${mins}m"
+        }
+
         fun findNextMeetingDialIn(
             events: List<CalendarEventSnapshot>,
             nowMillis: Long = System.currentTimeMillis(),

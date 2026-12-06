@@ -12,6 +12,7 @@ import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedCallLog
 import com.myphone.dialer.data.BlockedNumbersRepository
+import com.myphone.dialer.data.CallDurationNudgeMode
 import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.CalendarEventSnapshot
 import com.myphone.dialer.data.CallbackReminder
@@ -23,9 +24,12 @@ import com.myphone.dialer.data.ContactUpiRecord
 import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.NameDisplayFormat
+import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.PreferredSimRecord
 import com.myphone.dialer.data.SpeedDialEntry
+import com.myphone.dialer.data.StarredCallRecord
+import com.myphone.dialer.data.StarredCallsRepository
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchRecord
 import com.myphone.dialer.data.StayInTouchStatus
@@ -54,10 +58,14 @@ import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.domain.search.T9DialerSearchEngine
 import com.myphone.dialer.domain.search.T9MatchResult
+import com.myphone.dialer.domain.search.UniversalSearchEngine
+import com.myphone.dialer.domain.search.UniversalSearchResults
 import com.myphone.dialer.domain.spam.SpamAssessment
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamReputationRecord
+import com.myphone.dialer.domain.telecom.AutoRedialController
+import com.myphone.dialer.domain.telecom.AutoRedialState
 import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.system.AppShortcutsPublisher
@@ -127,6 +135,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.spamReputationRepository.reputationFlow
     val callbackRemindersFlow: StateFlow<List<CallbackReminder>> =
         container.callbackRemindersRepository.remindersFlow
+    val starredCallsFlow: StateFlow<List<StarredCallRecord>> =
+        container.starredCallsRepository.starredCallsFlow
+    val paymentLedgerFlow: StateFlow<List<PaymentLedgerEntry>> =
+        container.paymentLedgerRepository.paymentsFlow
+    val dismissedUnsavedNudgesFlow: StateFlow<Set<String>> =
+        container.unsavedNudgeRepository.dismissedKeysFlow
+    val autoRedialStateFlow: StateFlow<AutoRedialState?> = AutoRedialController.state
     val activeReminders: StateFlow<List<CallbackReminder>> = callbackRemindersFlow
         .map { list ->
             list.filter { it.status == CallbackReminderStatus.PENDING }
@@ -256,12 +271,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         callLogsFlow,
         _recentsFilter,
         settingsFlow,
-    ) { logs, filter, settings ->
+        starredCallsFlow,
+    ) { logs, filter, settings, starred ->
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
         CallLogGrouper.group(
             CallLogGrouper.filterEntries(
                 entries = logs,
                 filter = filter,
                 hideBlockedAndSpamInAll = settings.hideBlockedAndSpamInAllRecents,
+                isStarred = { entry ->
+                    starred.any { rec -> StarredCallsRepository.matchesEntry(rec, entry, iso) }
+                },
             )
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -311,6 +331,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val universalSearchResults: StateFlow<UniversalSearchResults> = combine(
+        _searchQuery,
+        combine(contactsFlow, container.contactTagsRepository.tagsByPhoneKeyFlow, callNotesFlow) { c, t, n -> Triple(c, t, n) },
+        combine(container.voiceNotesRepository.notesFlow, callLogsFlow, paymentLedgerFlow) { v, l, p -> Triple(v, l, p) },
+    ) { query, first, second ->
+        if (query.isBlank()) {
+            UniversalSearchResults()
+        } else {
+            UniversalSearchEngine.search(
+                query = query,
+                contacts = first.first,
+                contactTagsByPhoneKey = first.second,
+                callNotes = first.third,
+                voiceMemos = second.first,
+                callLogs = second.second,
+                payments = second.third,
+                defaultCountryIso = container.settingsRepository.resolveDefaultCountryIso(),
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UniversalSearchResults())
 
     val frequentContacts: StateFlow<List<PhoneContact>> = combine(
         contactsFlow,
@@ -380,6 +421,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.callbackRemindersRepository.refresh()
         CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
         container.stayInTouchRepository.refresh()
+        container.starredCallsRepository.refresh()
+        container.paymentLedgerRepository.refresh()
+        container.unsavedNudgeRepository.refresh()
         container.callLogRepository.refresh()
         container.voicemailRepository.refresh()
         refreshCalendarContext()
@@ -1267,6 +1311,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             voiceNoteRecorderController.stopPlayback()
         }
         container.voiceNotesRepository.deleteVoiceNote(note.id)
+    }
+
+    fun toggleStarCall(entry: CallLogEntry): Boolean {
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
+        return container.starredCallsRepository.toggleStar(entry, defaultCountryIso = iso)
+    }
+
+    fun addPaymentLedgerEntry(
+        rawNumber: String,
+        displayName: String,
+        amountRaw: String,
+        note: String = "",
+        upiAppLabel: String = "",
+    ): PaymentLedgerEntry? {
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
+        return container.paymentLedgerRepository.addPayment(
+            rawNumber = rawNumber,
+            displayName = displayName,
+            amountRaw = amountRaw,
+            note = note,
+            upiAppLabel = upiAppLabel,
+            defaultCountryIso = iso,
+        )
+    }
+
+    fun deletePaymentLedgerEntry(id: Long) {
+        container.paymentLedgerRepository.deletePayment(id)
+    }
+
+    fun dismissUnsavedCallerNudge(rawNumber: String) {
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
+        container.unsavedNudgeRepository.dismiss(rawNumber, defaultCountryIso = iso)
+    }
+
+    fun startAutoRedial(
+        rawNumber: String,
+        displayName: String,
+        maxAttempts: Int,
+        intervalSeconds: Int,
+        autoSpeakerOnConnect: Boolean,
+        onDial: (String) -> Unit,
+    ): Boolean {
+        return AutoRedialController.start(
+            rawNumber = rawNumber,
+            displayName = displayName,
+            maxAttempts = maxAttempts,
+            intervalSeconds = intervalSeconds,
+            autoSpeakerOnConnect = autoSpeakerOnConnect,
+            onDial = onDial,
+        )
+    }
+
+    fun cancelAutoRedial() {
+        AutoRedialController.cancel()
+    }
+
+    fun setWhisperPinnedNoteOnHeadset(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setWhisperPinnedNoteOnHeadset(enabled) }
+    }
+
+    fun setCallDurationNudgeMode(mode: CallDurationNudgeMode) {
+        viewModelScope.launch { container.settingsRepository.setCallDurationNudgeMode(mode) }
+    }
+
+    fun saveMyCard(
+        name: String,
+        phone: String,
+        email: String,
+        homeAddress: String,
+        officeAddress: String,
+        mapLink: String,
+        upiId: String,
+    ) {
+        viewModelScope.launch {
+            container.settingsRepository.setMyCard(
+                name = name,
+                phone = phone,
+                email = email,
+                homeAddress = homeAddress,
+                officeAddress = officeAddress,
+                mapLink = mapLink,
+                upiId = upiId,
+            )
+        }
+    }
+
+    fun setWorkSim(accountId: String, label: String) {
+        viewModelScope.launch { container.settingsRepository.setWorkSim(accountId, label) }
+    }
+
+    fun setWorkSimQuietManualEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setWorkSimQuietManualEnabled(enabled) }
+    }
+
+    fun setWorkSimQuietSchedule(enabled: Boolean, startMinute: Int, endMinute: Int, weekends: Boolean) {
+        viewModelScope.launch {
+            container.settingsRepository.setWorkSimQuietSchedule(enabled, startMinute, endMinute, weekends)
+        }
     }
 
     override fun onCleared() {

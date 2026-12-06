@@ -25,6 +25,7 @@ import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.CallManager
+import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 
 class InCallActivity : ComponentActivity() {
@@ -189,6 +190,36 @@ class InCallActivity : ComponentActivity() {
                                 message = message,
                                 defaultCountryIso = defaultIso,
                             )
+                        }
+                    },
+                    onDeclineAndRemind = { delayMinutes, message, viaWhatsApp ->
+                        val number = primaryCall?.number.orEmpty()
+                        val callerName = primaryCall?.displayName.orEmpty()
+                        if (number.isNotBlank()) {
+                            val remindAt = System.currentTimeMillis() + delayMinutes * 60_000L
+                            val saved = app.container.callbackRemindersRepository.scheduleReminder(
+                                phoneNumber = number,
+                                displayName = callerName,
+                                noteText = "Promised callback (${delayMinutes}m)",
+                                remindAtMillis = remindAt,
+                                defaultCountryIso = defaultIso,
+                            )
+                            if (saved != null) {
+                                CallbackReminderScheduler.schedule(this@InCallActivity, saved)
+                            }
+                        }
+                        if (viaWhatsApp) {
+                            CallManager.rejectPrimaryCall(null)
+                            if (number.isNotBlank()) {
+                                DirectChatHelper.launchWhatsAppWithMessage(
+                                    context = this@InCallActivity,
+                                    rawNumber = number,
+                                    message = message,
+                                    defaultCountryIso = defaultIso,
+                                )
+                            }
+                        } else {
+                            CallManager.rejectPrimaryCall(message)
                         }
                     },
                 )
