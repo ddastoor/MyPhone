@@ -45,6 +45,8 @@ class VoiceNoteRecorderController(
     private var playerBackend: VoicePlayerBackend? = null
     private var currentOutputFile: File? = null
     private var currentTargetNumber: String = ""
+    private var currentTargetCallLogId: Long? = null
+    private var currentTargetCallTimestampMillis: Long? = null
     private var recordingStartedMillis: Long = 0L
     private var recordingTickerJob: Job? = null
     private var onAutoStopCallback: ((number: String, filePath: String, durationSeconds: Int) -> Unit)? = null
@@ -55,6 +57,12 @@ class VoiceNoteRecorderController(
     private val _recordingTargetNumber = MutableStateFlow<String?>(null)
     val recordingTargetNumberFlow: StateFlow<String?> = _recordingTargetNumber.asStateFlow()
 
+    private val _recordingTargetCallLogId = MutableStateFlow<Long?>(null)
+    val recordingTargetCallLogIdFlow: StateFlow<Long?> = _recordingTargetCallLogId.asStateFlow()
+
+    private val _recordingTargetCallTimestampMillis = MutableStateFlow<Long?>(null)
+    val recordingTargetCallTimestampMillisFlow: StateFlow<Long?> = _recordingTargetCallTimestampMillis.asStateFlow()
+
     private val _recordingSeconds = MutableStateFlow(0)
     val recordingSecondsFlow: StateFlow<Int> = _recordingSeconds.asStateFlow()
 
@@ -64,6 +72,8 @@ class VoiceNoteRecorderController(
     fun startRecording(
         rawNumber: String,
         outputFile: File,
+        callLogId: Long? = null,
+        callTimestampMillis: Long? = null,
         onAutoCompleted: ((number: String, filePath: String, durationSeconds: Int) -> Unit)? = null,
     ): Boolean {
         if (_isRecording.value) return false
@@ -80,9 +90,13 @@ class VoiceNoteRecorderController(
         recorderBackend = backend
         currentOutputFile = outputFile
         currentTargetNumber = rawNumber
+        currentTargetCallLogId = callLogId
+        currentTargetCallTimestampMillis = callTimestampMillis
         recordingStartedMillis = nowProvider()
         onAutoStopCallback = onAutoCompleted
         _recordingTargetNumber.value = rawNumber
+        _recordingTargetCallLogId.value = callLogId
+        _recordingTargetCallTimestampMillis.value = callTimestampMillis
         _isRecording.value = true
         _recordingSeconds.value = 0
 
@@ -117,7 +131,11 @@ class VoiceNoteRecorderController(
 
         recorderBackend = null
         currentOutputFile = null
+        currentTargetCallLogId = null
+        currentTargetCallTimestampMillis = null
         _recordingTargetNumber.value = null
+        _recordingTargetCallLogId.value = null
+        _recordingTargetCallTimestampMillis.value = null
         _isRecording.value = false
         _recordingSeconds.value = 0
 

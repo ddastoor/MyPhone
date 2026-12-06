@@ -124,6 +124,8 @@ import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.VoiceCallNote
+import com.myphone.dialer.data.VoiceNotesRepository
+import kotlin.math.abs
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.export.CallDossierFormatter
@@ -225,6 +227,8 @@ fun MainPhoneScreen(
     val availableTags by viewModel.availableTagsFlow.collectAsState()
     val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsState()
     val recordingVoiceTargetNumber by viewModel.recordingVoiceTargetNumber.collectAsState()
+    val recordingVoiceTargetCallLogId by viewModel.recordingVoiceTargetCallLogId.collectAsState()
+    val recordingVoiceTargetCallTimestamp by viewModel.recordingVoiceTargetCallTimestampMillis.collectAsState()
     val recordingVoiceSeconds by viewModel.recordingVoiceSeconds.collectAsState()
     val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsState()
     val contactHygieneReport by viewModel.contactHygieneReport.collectAsState()
@@ -244,7 +248,7 @@ fun MainPhoneScreen(
     var showReceiveUpiQrDialog by remember { mutableStateOf(false) }
     var showHelplinesDialog by remember { mutableStateOf(false) }
     var showVoiceMemosDialog by remember { mutableStateOf(false) }
-    var pendingVoiceNoteNumber by remember { mutableStateOf<String?>(null) }
+    var pendingVoiceNoteTarget by remember { mutableStateOf<Triple<String, Long?, Long?>?>(null) }
     var pendingPreCallSms by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
     var dueReminderAlert by remember { mutableStateOf<CallbackReminder?>(null) }
     var showLensHubDialog by remember { mutableStateOf(false) }
@@ -411,10 +415,14 @@ fun MainPhoneScreen(
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val target = pendingVoiceNoteNumber
-        pendingVoiceNoteNumber = null
-        if (granted && !target.isNullOrBlank()) {
-            viewModel.toggleVoiceNoteRecording(target) { msg ->
+        val target = pendingVoiceNoteTarget
+        pendingVoiceNoteTarget = null
+        if (granted && target != null && target.first.isNotBlank()) {
+            viewModel.toggleVoiceNoteRecording(
+                rawNumber = target.first,
+                callLogId = target.second,
+                callTimestampMillis = target.third,
+            ) { msg ->
                 android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             }
         } else if (!granted) {
@@ -426,17 +434,25 @@ fun MainPhoneScreen(
         }
     }
 
-    fun handleVoiceNoteTap(rawNumber: String) {
+    fun handleVoiceNoteTap(
+        rawNumber: String,
+        callLogId: Long? = null,
+        callTimestampMillis: Long? = null,
+    ) {
         if (rawNumber.isBlank()) return
         if (isRecordingVoiceNote ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         ) {
-            viewModel.toggleVoiceNoteRecording(rawNumber) { msg ->
+            viewModel.toggleVoiceNoteRecording(
+                rawNumber = rawNumber,
+                callLogId = callLogId,
+                callTimestampMillis = callTimestampMillis,
+            ) { msg ->
                 android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             }
         } else {
-            pendingVoiceNoteNumber = rawNumber
+            pendingVoiceNoteTarget = Triple(rawNumber, callLogId, callTimestampMillis)
             runCatching {
                 recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
@@ -762,8 +778,15 @@ fun MainPhoneScreen(
                         playingVoiceNoteId = playingVoiceNoteId,
                         isRecordingVoiceNote = isRecordingVoiceNote,
                         recordingVoiceTargetNumber = recordingVoiceTargetNumber,
+                        recordingVoiceTargetCallLogId = recordingVoiceTargetCallLogId,
                         recordingVoiceSeconds = recordingVoiceSeconds,
-                        onToggleRecordVoiceNote = ::handleVoiceNoteTap,
+                        onToggleRecordVoiceNoteForEntry = { entry ->
+                            handleVoiceNoteTap(
+                                rawNumber = entry.number,
+                                callLogId = entry.id,
+                                callTimestampMillis = entry.timestampMillis,
+                            )
+                        },
                         onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
                         onShareVoiceNote = ::shareVoiceNote,
                         onDeleteVoiceNote = viewModel::deleteVoiceNote,
@@ -957,21 +980,47 @@ fun MainPhoneScreen(
                                 recentCompletedCallFollowUp?.let { followUp ->
                                     val who = followUp.displayName?.takeIf { it.isNotBlank() }
                                         ?: PhoneDisplayFormatter.formatNumberForDisplay(followUp.number)
+                                    val matchedFollowUpEntry = remember(callLogs, followUp.number, followUp.endedAtMillis, defaultCountryIso) {
+                                        callLogs
+                                            .filter { entry ->
+                                                PhoneNumberNormalizer.numbersMatch(
+                                                    entry.number,
+                                                    followUp.number,
+                                                    defaultCountryIso,
+                                                ) && abs(entry.timestampMillis - followUp.endedAtMillis) <= 10 * 60 * 1000L
+                                            }
+                                            .minByOrNull { abs(it.timestampMillis - followUp.endedAtMillis) }
+                                    }
+                                    val followUpCallTs = matchedFollowUpEntry?.timestampMillis ?: followUp.endedAtMillis
                                     val isRecordingForFollowUp = isRecordingVoiceNote &&
-                                        (recordingVoiceTargetNumber == null ||
-                                            PhoneNumberNormalizer.numbersMatch(
-                                                recordingVoiceTargetNumber,
-                                                followUp.number,
-                                                defaultCountryIso,
-                                            ))
-                                    val followUpVoiceNotes = remember(voiceNotes, followUp.number, defaultCountryIso) {
-                                        voiceNotes.filter { note ->
-                                            PhoneNumberNormalizer.numbersMatch(
-                                                note.normalizedNumber,
-                                                followUp.number,
-                                                defaultCountryIso,
-                                            )
+                                        when {
+                                            recordingVoiceTargetCallLogId != null ->
+                                                matchedFollowUpEntry != null &&
+                                                    recordingVoiceTargetCallLogId == matchedFollowUpEntry.id
+                                            recordingVoiceTargetCallTimestamp != null ->
+                                                recordingVoiceTargetCallTimestamp == followUpCallTs
+                                            recordingVoiceTargetNumber != null ->
+                                                PhoneNumberNormalizer.numbersMatch(
+                                                    recordingVoiceTargetNumber,
+                                                    followUp.number,
+                                                    defaultCountryIso,
+                                                )
+                                            else -> true
                                         }
+                                    val followUpVoiceNotes = remember(
+                                        voiceNotes,
+                                        followUp.number,
+                                        matchedFollowUpEntry?.id,
+                                        followUp.endedAtMillis,
+                                        defaultCountryIso,
+                                    ) {
+                                        VoiceNotesRepository.resolveNotesForFollowUp(
+                                            voiceNotes = voiceNotes,
+                                            followUpNumber = followUp.number,
+                                            matchedCallLogId = matchedFollowUpEntry?.id,
+                                            followUpEndedAtMillis = followUp.endedAtMillis,
+                                            defaultCountryIso = defaultCountryIso,
+                                        )
                                     }
                                     TonalSurfaceCard(
                                         modifier = Modifier
@@ -1103,7 +1152,13 @@ fun MainPhoneScreen(
                                                     modifier = Modifier.testTag("action_pay_number"),
                                                 )
                                                 AssistChip(
-                                                    onClick = { handleVoiceNoteTap(followUp.number) },
+                                                    onClick = {
+                                                        handleVoiceNoteTap(
+                                                            rawNumber = followUp.number,
+                                                            callLogId = matchedFollowUpEntry?.id,
+                                                            callTimestampMillis = followUpCallTs,
+                                                        )
+                                                    },
                                                     label = {
                                                         Text(
                                                             if (isRecordingForFollowUp) {
@@ -1384,8 +1439,15 @@ fun MainPhoneScreen(
                                             playingVoiceNoteId = playingVoiceNoteId,
                                             isRecordingVoiceNote = isRecordingVoiceNote,
                                             recordingVoiceTargetNumber = recordingVoiceTargetNumber,
+                                            recordingVoiceTargetCallLogId = recordingVoiceTargetCallLogId,
                                             recordingVoiceSeconds = recordingVoiceSeconds,
-                                            onToggleRecordVoiceNote = ::handleVoiceNoteTap,
+                                            onToggleRecordVoiceNoteForEntry = { entry ->
+                                                handleVoiceNoteTap(
+                                                    rawNumber = entry.number,
+                                                    callLogId = entry.id,
+                                                    callTimestampMillis = entry.timestampMillis,
+                                                )
+                                            },
                                             onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
                                             onShareVoiceNote = ::shareVoiceNote,
                                             onDeleteVoiceNote = viewModel::deleteVoiceNote,
@@ -1744,12 +1806,19 @@ fun MainPhoneScreen(
             voiceNotes = contactVoiceNotes,
             playingVoiceNoteId = playingVoiceNoteId,
             isRecordingVoiceNote = isRecordingVoiceNote &&
+                (recordingVoiceTargetCallLogId == VoiceNotesRepository.CONTACT_SCOPED_CALL_LOG_ID ||
+                    recordingVoiceTargetCallLogId == null) &&
                 (recordingVoiceTargetNumber == null ||
                     freshContact.phones.any { p ->
                         PhoneNumberNormalizer.numbersMatch(p.number, recordingVoiceTargetNumber, defaultCountryIso)
                     }),
             recordingVoiceSeconds = recordingVoiceSeconds,
-            onStartStopVoiceNote = { handleVoiceNoteTap(freshContact.primaryNumber) },
+            onStartStopVoiceNote = {
+                handleVoiceNoteTap(
+                    rawNumber = freshContact.primaryNumber,
+                    callLogId = VoiceNotesRepository.CONTACT_SCOPED_CALL_LOG_ID,
+                )
+            },
             onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
             onShareVoiceNote = { note -> shareVoiceNote(note, freshContact.displayName) },
             onDeleteVoiceNote = viewModel::deleteVoiceNote,

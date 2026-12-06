@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,6 +19,7 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ContactPhone
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.VoiceCallNote
+import com.myphone.dialer.data.VoiceNotesRepository
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
@@ -380,5 +382,185 @@ class VoiceMemoFeatureRegressionTest {
         assertEquals(55L, sharedNoteId)
         assertEquals(55L, deletedNoteId)
         assertEquals("+1 415 555 0888", toggledRecordNumber)
+    }
+
+    @Test
+    fun `RecentsScreen binds voice memos and recording indicator strictly per call history entry for the same contact`() {
+        val now = System.currentTimeMillis()
+        val laterCallTs = now - 5 * 60_000L // e.g. 11:03 AM
+        val earlierCallTs = now - 12 * 60_000L // e.g. 10:56 AM
+
+        val laterEntry = CallLogEntry(
+            id = 401L,
+            number = "+91 98200 11111",
+            cachedName = "Raju Car Washing Person",
+            type = CallDirectionType.INCOMING,
+            timestampMillis = laterCallTs,
+            durationSeconds = 30L,
+        )
+        val earlierEntry = CallLogEntry(
+            id = 402L,
+            number = "+91 98200 11111",
+            cachedName = "Raju Car Washing Person",
+            type = CallDirectionType.INCOMING,
+            timestampMillis = earlierCallTs,
+            durationSeconds = 20L,
+        )
+        val laterGroup = GroupedCallLogItem(
+            primaryEntry = laterEntry,
+            entries = listOf(laterEntry),
+            count = 1,
+            dayBucket = DayBucket.TODAY,
+        )
+        val earlierGroup = GroupedCallLogItem(
+            primaryEntry = earlierEntry,
+            entries = listOf(earlierEntry),
+            count = 1,
+            dayBucket = DayBucket.TODAY,
+        )
+
+        val memoForLaterCall = VoiceCallNote(
+            id = 701L,
+            normalizedNumber = "+919820011111",
+            filePath = "/data/user/0/com.myphone.dialer/files/voice_notes/vn_701.m4a",
+            durationSeconds = 6,
+            createdAtMillis = laterCallTs + 30_000L,
+            callLogId = 401L,
+            callTimestampMillis = laterCallTs,
+        )
+        val contactOnlyMemo = VoiceCallNote(
+            id = 703L,
+            normalizedNumber = "+919820011111",
+            filePath = "/data/user/0/com.myphone.dialer/files/voice_notes/vn_703.m4a",
+            durationSeconds = 9,
+            createdAtMillis = now,
+            callLogId = VoiceNotesRepository.CONTACT_SCOPED_CALL_LOG_ID,
+        )
+
+        var notesState by mutableStateOf(listOf(memoForLaterCall, contactOnlyMemo))
+        var recordingCallId by mutableStateOf<Long?>(null)
+        var recordedEntry: CallLogEntry? = null
+
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                RecentsScreen(
+                    groupedCalls = listOf(laterGroup, earlierGroup),
+                    activeFilter = RecentsFilter.ALL,
+                    onSelectFilter = {},
+                    onCallNumber = {},
+                    onMessageNumber = {},
+                    onEditBeforeCall = {},
+                    onCreateContact = {},
+                    onBlockWithPattern = {},
+                    onDeleteCallEntry = {},
+                    contacts = emptyList(),
+                    defaultCountryIso = "IN",
+                    voiceNotes = notesState,
+                    isRecordingVoiceNote = recordingCallId != null,
+                    recordingVoiceTargetNumber = if (recordingCallId != null) "+91 98200 11111" else null,
+                    recordingVoiceTargetCallLogId = recordingCallId,
+                    recordingVoiceSeconds = 3,
+                    onToggleRecordVoiceNoteForEntry = { recordedEntry = it },
+                    onTogglePlayVoiceNote = {},
+                    onShareVoiceNote = { _, _ -> },
+                    onDeleteVoiceNote = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Memo for 401L appears ONLY on 401L, NOT duplicated on 402L (same contact)
+        composeRule.onNodeWithTag("recent_voice_note_badge_401").assertIsDisplayed()
+        composeRule.onNodeWithTag("recent_voice_note_badge_402").assertDoesNotExist()
+
+        // Recording on 402L lights up recording indicator ONLY on 402L, NOT on 401L
+        recordingCallId = 402L
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("recent_voice_recording_402").assertIsDisplayed()
+        composeRule.onNodeWithTag("recent_voice_recording_401").assertDoesNotExist()
+
+        // Saving a separate 14s memo for 402L keeps each call row's memo independent
+        recordingCallId = null
+        val memoForEarlierCall = VoiceCallNote(
+            id = 702L,
+            normalizedNumber = "+919820011111",
+            filePath = "/data/user/0/com.myphone.dialer/files/voice_notes/vn_702.m4a",
+            durationSeconds = 14,
+            createdAtMillis = now,
+            callLogId = 402L,
+            callTimestampMillis = earlierCallTs,
+        )
+        notesState = listOf(memoForEarlierCall, memoForLaterCall, contactOnlyMemo)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("recent_voice_note_badge_401").assertIsDisplayed()
+        composeRule.onNodeWithTag("recent_voice_note_badge_402").assertIsDisplayed()
+        composeRule.onNodeWithText("Voice memo (6s)").assertIsDisplayed()
+        composeRule.onNodeWithText("Voice memo (14s)").assertIsDisplayed()
+
+        // Expanding 402L and tapping Voice Memo passes exact entry 402L (not just the phone number)
+        composeRule.onNodeWithTag("recent_row_402").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("recent_action_voice_memo_402").performClick()
+        composeRule.waitForIdle()
+        assertEquals(402L, recordedEntry?.id)
+        assertEquals(earlierCallTs, recordedEntry?.timestampMillis)
+    }
+
+    @Test
+    fun `Legacy voice memo without callLogId attaches to at most one closest call row and never duplicates across same contact`() {
+        val t1056 = 1_700_000_000_000L
+        val t1103 = t1056 + 7 * 60_000L
+        val laterEntry = CallLogEntry(
+            id = 501L,
+            number = "+919820011111",
+            cachedName = "Raju Car Washing Person",
+            type = CallDirectionType.INCOMING,
+            timestampMillis = t1103,
+            durationSeconds = 15L,
+        )
+        val earlierEntry = CallLogEntry(
+            id = 502L,
+            number = "+919820011111",
+            cachedName = "Raju Car Washing Person",
+            type = CallDirectionType.INCOMING,
+            timestampMillis = t1056,
+            durationSeconds = 12L,
+        )
+        val laterGroup = GroupedCallLogItem(laterEntry, listOf(laterEntry), 1, DayBucket.TODAY)
+        val earlierGroup = GroupedCallLogItem(earlierEntry, listOf(earlierEntry), 1, DayBucket.TODAY)
+
+        // Legacy pre-v1.17.1 memo recorded at 11:04 AM (no callLogId / callTimestampMillis)
+        val legacyMemo = VoiceCallNote(
+            id = 801L,
+            normalizedNumber = "+919820011111",
+            filePath = "/tmp/legacy.m4a",
+            durationSeconds = 6,
+            createdAtMillis = t1103 + 60_000L,
+            callLogId = null,
+            callTimestampMillis = null,
+        )
+
+        val resolved = VoiceNotesRepository.resolveNotesByRecentsRow(
+            groupedCalls = listOf(laterGroup, earlierGroup),
+            voiceNotes = listOf(legacyMemo),
+            defaultCountryIso = "IN",
+        )
+        assertEquals(listOf(legacyMemo), resolved[laterGroup.key])
+        assertTrue(
+            "Earlier call entry for same contact must NOT receive duplicate legacy memo",
+            resolved[earlierGroup.key].isNullOrEmpty(),
+        )
+
+        // Follow-up card for a new call much later must NOT show older call's memo
+        val muchLaterFollowUpTs = t1103 + 3 * 60 * 60_000L
+        val followUpNotes = VoiceNotesRepository.resolveNotesForFollowUp(
+            voiceNotes = listOf(legacyMemo),
+            followUpNumber = "+919820011111",
+            matchedCallLogId = 503L,
+            followUpEndedAtMillis = muchLaterFollowUpTs,
+            defaultCountryIso = "IN",
+        )
+        assertTrue("Older call's memo must NOT show on a brand-new Follow-Up card", followUpNotes.isEmpty())
     }
 }

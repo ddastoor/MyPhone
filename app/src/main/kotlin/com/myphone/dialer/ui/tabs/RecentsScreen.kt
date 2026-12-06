@@ -85,6 +85,7 @@ import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.VoiceCallNote
+import com.myphone.dialer.data.VoiceNotesRepository
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
@@ -172,8 +173,10 @@ fun RecentsScreen(
     playingVoiceNoteId: Long? = null,
     isRecordingVoiceNote: Boolean = false,
     recordingVoiceTargetNumber: String? = null,
+    recordingVoiceTargetCallLogId: Long? = null,
     recordingVoiceSeconds: Int = 0,
     onToggleRecordVoiceNote: ((String) -> Unit)? = null,
+    onToggleRecordVoiceNoteForEntry: ((CallLogEntry) -> Unit)? = null,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onShareVoiceNote: ((VoiceCallNote, String?) -> Unit)? = null,
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
@@ -354,6 +357,14 @@ fun RecentsScreen(
                 "Older" to olderItems,
             )
 
+            val voiceNotesByRowKey = remember(groupedCalls, voiceNotes, defaultCountryIso) {
+                VoiceNotesRepository.resolveNotesByRecentsRow(
+                    groupedCalls = groupedCalls,
+                    voiceNotes = voiceNotes,
+                    defaultCountryIso = defaultCountryIso,
+                )
+            }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 96.dp),
@@ -362,27 +373,20 @@ fun RecentsScreen(
                     if (sectionItems.isNotEmpty()) {
                         item(key = "header_$sectionTitle") { SectionHeader(sectionTitle) }
                         items(sectionItems, key = { it.key }) { item ->
-                            val rowVoiceNotes = remember(voiceNotes, item.primaryEntry.number, defaultCountryIso) {
-                                if (item.primaryEntry.number.isBlank()) {
-                                    emptyList()
-                                } else {
-                                    voiceNotes.filter { note ->
+                            val rowVoiceNotes = voiceNotesByRowKey[item.key].orEmpty()
+                            val isRecordingRow = isRecordingVoiceNote &&
+                                item.primaryEntry.number.isNotBlank() &&
+                                when {
+                                    recordingVoiceTargetCallLogId != null ->
+                                        item.entries.any { it.id == recordingVoiceTargetCallLogId }
+                                    recordingVoiceTargetNumber != null ->
                                         PhoneNumberNormalizer.numbersMatch(
-                                            note.normalizedNumber,
+                                            recordingVoiceTargetNumber,
                                             item.primaryEntry.number,
                                             defaultCountryIso,
                                         )
-                                    }
+                                    else -> true
                                 }
-                            }
-                            val isRecordingRow = isRecordingVoiceNote &&
-                                item.primaryEntry.number.isNotBlank() &&
-                                (recordingVoiceTargetNumber == null ||
-                                    PhoneNumberNormalizer.numbersMatch(
-                                        recordingVoiceTargetNumber,
-                                        item.primaryEntry.number,
-                                        defaultCountryIso,
-                                    ))
                             RecentCallRow(
                                 item = item,
                                 expanded = expandedKey == item.key,
@@ -449,9 +453,16 @@ fun RecentsScreen(
                                 playingVoiceNoteId = playingVoiceNoteId,
                                 isRecordingThisRow = isRecordingRow,
                                 recordingVoiceSeconds = recordingVoiceSeconds,
-                                onToggleRecordVoiceNote = onToggleRecordVoiceNote
-                                    ?.takeIf { item.primaryEntry.number.isNotBlank() }
-                                    ?.let { cb -> { cb(item.primaryEntry.number) } },
+                                onToggleRecordVoiceNote = when {
+                                    item.primaryEntry.number.isBlank() -> null
+                                    onToggleRecordVoiceNoteForEntry != null -> {
+                                        { onToggleRecordVoiceNoteForEntry(item.primaryEntry) }
+                                    }
+                                    onToggleRecordVoiceNote != null -> {
+                                        { onToggleRecordVoiceNote(item.primaryEntry.number) }
+                                    }
+                                    else -> null
+                                },
                                 onTogglePlayVoiceNote = onTogglePlayVoiceNote,
                                 onShareVoiceNote = onShareVoiceNote?.let { cb ->
                                     { note -> cb(note, item.primaryEntry.cachedName) }
@@ -1146,6 +1157,7 @@ private fun RecentCallRow(
         TonalSurfaceCard(
             modifier = Modifier
                 .fillMaxWidth()
+                .testTag("recent_row_${entry.id}")
                 .tactilePress(rowInteraction, pressedScale = 0.985f)
                 .clip(RoundedCornerShape(18.dp))
                 .clickable(

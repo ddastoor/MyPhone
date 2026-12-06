@@ -248,12 +248,19 @@ class AppDatabaseHelper(
                 normalized_number TEXT NOT NULL,
                 file_path TEXT NOT NULL,
                 duration_seconds INTEGER NOT NULL DEFAULT 0,
-                created_at_millis INTEGER NOT NULL
+                created_at_millis INTEGER NOT NULL,
+                call_log_id INTEGER,
+                call_timestamp_millis INTEGER
             )
             """.trimIndent()
         )
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_voice_call_notes_num ON $TABLE_VOICE_CALL_NOTES(normalized_number, created_at_millis DESC)"
+        )
+        ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_log_id", "INTEGER")
+        ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_timestamp_millis", "INTEGER")
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_voice_call_notes_call_id ON $TABLE_VOICE_CALL_NOTES(call_log_id)"
         )
 
         ensureColumnExists(db, TABLE_LOCAL_CALL_LOGS, "sim_label", "TEXT")
@@ -272,6 +279,11 @@ class AppDatabaseHelper(
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
+        ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_log_id", "INTEGER")
+        ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_timestamp_millis", "INTEGER")
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_voice_call_notes_call_id ON $TABLE_VOICE_CALL_NOTES(call_log_id)"
+        )
     }
 
     override fun onOpen(db: SQLiteDatabase) {
@@ -280,6 +292,8 @@ class AppDatabaseHelper(
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
+            ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_log_id", "INTEGER")
+            ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_timestamp_millis", "INTEGER")
         }
     }
 
@@ -306,7 +320,7 @@ class AppDatabaseHelper(
 
     companion object {
         const val DEFAULT_DB_NAME = "myphone_dialer.db"
-        const val DATABASE_VERSION = 5
+        const val DATABASE_VERSION = 6
 
         const val TABLE_BLOCK_RULES = "block_rules"
         const val TABLE_BLOCKED_LOGS = "blocked_call_logs"

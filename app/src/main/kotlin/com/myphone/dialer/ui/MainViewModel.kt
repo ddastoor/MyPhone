@@ -146,6 +146,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val reminderWatcherScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val isRecordingVoiceNote: StateFlow<Boolean> = voiceNoteRecorderController.isRecordingFlow
     val recordingVoiceTargetNumber: StateFlow<String?> = voiceNoteRecorderController.recordingTargetNumberFlow
+    val recordingVoiceTargetCallLogId: StateFlow<Long?> = voiceNoteRecorderController.recordingTargetCallLogIdFlow
+    val recordingVoiceTargetCallTimestampMillis: StateFlow<Long?> =
+        voiceNoteRecorderController.recordingTargetCallTimestampMillisFlow
 
     init {
         reminderWatcherScope.launch {
@@ -1178,6 +1181,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Voice Memos (Feature 8)
     fun toggleVoiceNoteRecording(
         rawNumber: String,
+        callLogId: Long? = null,
+        callTimestampMillis: Long? = null,
         onFeedback: ((String) -> Unit)? = null,
     ) {
         if (rawNumber.isBlank()) return
@@ -1186,6 +1191,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val targetToSave = voiceNoteRecorderController.recordingTargetNumberFlow.value
                 ?.takeIf { it.isNotBlank() }
                 ?: rawNumber
+            val targetCallLogId = voiceNoteRecorderController.recordingTargetCallLogIdFlow.value
+                ?: callLogId
+            val targetCallTimestamp = voiceNoteRecorderController.recordingTargetCallTimestampMillisFlow.value
+                ?: callTimestampMillis
             val result = voiceNoteRecorderController.stopRecording()
             if (result != null) {
                 container.voiceNotesRepository.saveVoiceNote(
@@ -1193,6 +1202,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     filePath = result.first.absolutePath,
                     durationSeconds = result.second,
                     defaultCountryIso = iso,
+                    callLogId = targetCallLogId,
+                    callTimestampMillis = targetCallTimestamp,
                 )
                 onFeedback?.invoke("Saved voice memo (${result.second}s)")
             } else {
@@ -1203,12 +1214,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val started = voiceNoteRecorderController.startRecording(
                 rawNumber = rawNumber,
                 outputFile = file,
+                callLogId = callLogId,
+                callTimestampMillis = callTimestampMillis,
             ) { num, path, secs ->
                 container.voiceNotesRepository.saveVoiceNote(
                     rawNumber = num,
                     filePath = path,
                     durationSeconds = secs,
                     defaultCountryIso = iso,
+                    callLogId = callLogId,
+                    callTimestampMillis = callTimestampMillis,
                 )
             }
             if (started) {

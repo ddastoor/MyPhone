@@ -206,7 +206,7 @@ class ProductivityFeaturesRepositoriesTest {
 
             AppDatabaseHelper(context, upgradeDbName).use { upgraded ->
                 val db = upgraded.readableDatabase
-                assertEquals(5, db.version)
+                assertTrue(db.version >= 6)
                 assertEquals(AppDatabaseHelper.DATABASE_VERSION, db.version)
 
                 val tables = mutableSetOf<String>()
@@ -216,6 +216,14 @@ class ProductivityFeaturesRepositoriesTest {
                 assertTrue(AppDatabaseHelper.TABLE_CONTACT_UPI_IDS in tables)
                 assertTrue(AppDatabaseHelper.TABLE_CONTACT_TAGS in tables)
                 assertTrue(AppDatabaseHelper.TABLE_VOICE_CALL_NOTES in tables)
+
+                val voiceCols = mutableSetOf<String>()
+                db.rawQuery("PRAGMA table_info(${AppDatabaseHelper.TABLE_VOICE_CALL_NOTES})", null).use { c ->
+                    val nameIdx = c.getColumnIndex("name")
+                    while (c.moveToNext()) voiceCols.add(c.getString(nameIdx))
+                }
+                assertTrue("call_log_id" in voiceCols)
+                assertTrue("call_timestamp_millis" in voiceCols)
 
                 val contactCols = mutableSetOf<String>()
                 db.rawQuery("PRAGMA table_info(${AppDatabaseHelper.TABLE_LOCAL_CONTACTS})", null).use { c ->
@@ -320,15 +328,39 @@ class ProductivityFeaturesRepositoriesTest {
             durationSeconds = 18,
             defaultCountryIso = "IN",
             createdAtMillis = 55_000L,
+            callLogId = 801L,
+            callTimestampMillis = 50_000L,
         )
         assertTrue(saved.id > 0L)
         assertEquals(18, saved.durationSeconds)
-        assertEquals(1, voiceNotesRepo.notesForNumber("09876543210", defaultCountryIso = "IN").size)
-        assertEquals(1, voiceNotesRepo.notesFlow.value.size)
+        assertEquals(801L, saved.callLogId)
+        assertEquals(50_000L, saved.callTimestampMillis)
+
+        // Second memo for the SAME contact attached to a different call entry
+        val outFile2 = voiceNotesRepo.allocateOutputFile("+91 98765 43210", nowMillis = 99_000L)
+        outFile2.writeBytes(byteArrayOf(5, 6, 7, 8))
+        val saved2 = voiceNotesRepo.saveVoiceNote(
+            rawNumber = "+91 98765 43210",
+            filePath = outFile2.absolutePath,
+            durationSeconds = 9,
+            defaultCountryIso = "IN",
+            createdAtMillis = 99_000L,
+            callLogId = 802L,
+            callTimestampMillis = 95_000L,
+        )
+        val reloaded = voiceNotesRepo.notesForNumber("09876543210", defaultCountryIso = "IN")
+        assertEquals(2, reloaded.size)
+        assertEquals(802L, reloaded.first { it.id == saved2.id }.callLogId)
+        assertEquals(95_000L, reloaded.first { it.id == saved2.id }.callTimestampMillis)
+        assertEquals(801L, reloaded.first { it.id == saved.id }.callLogId)
+        assertEquals(50_000L, reloaded.first { it.id == saved.id }.callTimestampMillis)
+        assertEquals(2, voiceNotesRepo.notesFlow.value.size)
 
         assertTrue(voiceNotesRepo.deleteVoiceNote(saved.id))
+        assertTrue(voiceNotesRepo.deleteVoiceNote(saved2.id))
         assertTrue(voiceNotesRepo.notesForNumber("+919876543210", defaultCountryIso = "IN").isEmpty())
         assertFalse(outFile.exists())
+        assertFalse(outFile2.exists())
     }
 
     @Test
