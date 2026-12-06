@@ -27,6 +27,8 @@ import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.ManagedCallUi
@@ -368,5 +370,98 @@ class V120FeaturesUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Today").assertIsDisplayed()
         composeRule.onNodeWithText("Blocked by pattern 140*", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun recentsScreen_blankNumberLabelFallsBackToMobileWithoutLeadingBullet() {
+        val now = System.currentTimeMillis()
+        val entry = CallLogEntry(
+            id = 51L,
+            number = "+919811122233",
+            cachedName = "Khushnaz E2E",
+            type = CallDirectionType.MISSED,
+            timestampMillis = now,
+            numberLabel = "",
+            isKnownContact = true,
+            simLabel = "T-Mobile",
+        )
+        composeRule.setContent {
+            MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    RecentsScreen(
+                        groupedCalls = listOf(GroupedCallLogItem(entry, listOf(entry), 1, DayBucket.TODAY)),
+                        activeFilter = RecentsFilter.ALL,
+                        onSelectFilter = {},
+                        onCallNumber = {},
+                        onMessageNumber = {},
+                        onEditBeforeCall = {},
+                        onCreateContact = {},
+                        onBlockWithPattern = {},
+                        onDeleteCallEntry = {},
+                        allCallLogs = listOf(entry),
+                        contacts = emptyList(),
+                        defaultCountryIso = "IN",
+                        occasionToday = LocalDate.of(2026, 12, 6),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Mobile • ", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("recent_sim_badge_51").assertIsDisplayed()
+    }
+
+    @Test
+    fun recentsScreen_blockedSpamRowRendersFullReadableBadgesInFlowRow() {
+        val now = System.currentTimeMillis()
+        val entry = CallLogEntry(
+            id = 52L,
+            number = "+911409998888",
+            cachedName = null,
+            type = CallDirectionType.BLOCKED,
+            timestampMillis = now,
+            blockReasonLabel = "Blocked by pattern 140*",
+            spamVerdict = SpamVerdict.HIGH_CONFIDENCE_SPAM,
+            spamCategory = SpamCategory.TELEMARKETER,
+            simLabel = "T-Mobile",
+        )
+        composeRule.setContent {
+            MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    RecentsScreen(
+                        groupedCalls = listOf(GroupedCallLogItem(entry, listOf(entry), 1, DayBucket.TODAY)),
+                        activeFilter = RecentsFilter.ALL,
+                        onSelectFilter = {},
+                        onCallNumber = {},
+                        onMessageNumber = {},
+                        onEditBeforeCall = {},
+                        onCreateContact = {},
+                        onBlockWithPattern = {},
+                        onDeleteCallEntry = {},
+                        allCallLogs = listOf(entry),
+                        contacts = emptyList(),
+                        defaultCountryIso = "IN",
+                        occasionToday = LocalDate.of(2026, 12, 6),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Blocked by pattern 140*", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Spam • Telemarketer").assertIsDisplayed()
+        composeRule.onNodeWithText("T-Mobile").assertIsDisplayed()
+    }
+
+    @Test
+    fun upiPickerRequest_preservesPayeePhoneAlongsideUpiAddress() {
+        val req = PaymentLaunchHelper.UpiPickerRequest(
+            copiedText = "rohan@okicici",
+            isUpiId = true,
+            targets = emptyList(),
+            payeeName = "Rohan Desai",
+            payeePhone = "+919823456789",
+        )
+        assertEquals("rohan@okicici", req.copiedText)
+        assertEquals("+919823456789", req.payeePhone)
     }
 }

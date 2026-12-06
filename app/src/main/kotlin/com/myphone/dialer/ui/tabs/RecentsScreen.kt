@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1498,6 +1500,7 @@ private fun SectionHeader(title: String) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecentCallRow(
     item: GroupedCallLogItem,
@@ -1591,51 +1594,56 @@ private fun RecentCallRow(
                         }
                     }
                     Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val dirIcon = when (entry.type) {
-                            CallDirectionType.OUTGOING -> Icons.AutoMirrored.Rounded.CallMade
-                            CallDirectionType.MISSED -> Icons.AutoMirrored.Rounded.CallMissed
-                            CallDirectionType.BLOCKED -> Icons.Rounded.Block
-                            CallDirectionType.VOICEMAIL -> Icons.Rounded.Voicemail
-                            CallDirectionType.INCOMING, CallDirectionType.REJECTED ->
-                                Icons.AutoMirrored.Rounded.CallReceived
-                        }
-                        val dirTint = when (entry.type) {
-                            CallDirectionType.MISSED -> missedColor
-                            CallDirectionType.BLOCKED -> blockedColor
-                            CallDirectionType.OUTGOING -> outgoingColor
-                            CallDirectionType.INCOMING -> incomingColor
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        Icon(
-                            imageVector = dirIcon,
-                            contentDescription = entry.type.name,
-                            tint = dirTint,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        val subtitle = buildString {
-                            if (!entry.blockReasonLabel.isNullOrBlank()) {
-                                append(entry.blockReasonLabel)
-                                append(" • ")
-                            } else if (!entry.cachedName.isNullOrBlank()) {
-                                append(entry.numberLabel ?: "Mobile")
-                                append(" • ")
-                            } else if (!entry.geocodedLocation.isNullOrBlank()) {
-                                append(entry.geocodedLocation)
-                                append(" • ")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val dirIcon = when (entry.type) {
+                                CallDirectionType.OUTGOING -> Icons.AutoMirrored.Rounded.CallMade
+                                CallDirectionType.MISSED -> Icons.AutoMirrored.Rounded.CallMissed
+                                CallDirectionType.BLOCKED -> Icons.Rounded.Block
+                                CallDirectionType.VOICEMAIL -> Icons.Rounded.Voicemail
+                                CallDirectionType.INCOMING, CallDirectionType.REJECTED ->
+                                    Icons.AutoMirrored.Rounded.CallReceived
                             }
-                            append(PhoneDisplayFormatter.formatRelativeTimestamp(entry.timestampMillis))
+                            val dirTint = when (entry.type) {
+                                CallDirectionType.MISSED -> missedColor
+                                CallDirectionType.BLOCKED -> blockedColor
+                                CallDirectionType.OUTGOING -> outgoingColor
+                                CallDirectionType.INCOMING -> incomingColor
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Icon(
+                                imageVector = dirIcon,
+                                contentDescription = entry.type.name,
+                                tint = dirTint,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            val subtitle = buildString {
+                                if (!entry.blockReasonLabel.isNullOrBlank()) {
+                                    append(entry.blockReasonLabel)
+                                    append(" • ")
+                                } else if (!entry.cachedName.isNullOrBlank()) {
+                                    append(entry.numberLabel?.takeIf { it.isNotBlank() } ?: "Mobile")
+                                    append(" • ")
+                                } else if (!entry.geocodedLocation.isNullOrBlank()) {
+                                    append(entry.geocodedLocation)
+                                    append(" • ")
+                                }
+                                append(PhoneDisplayFormatter.formatRelativeTimestamp(entry.timestampMillis))
+                            }
+                            Text(
+                                text = subtitle,
+                                style = TabularLabelStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Text(
-                            text = subtitle,
-                            style = TabularLabelStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                         if (entry.isSpamEntry) {
-                            Spacer(Modifier.width(6.dp))
                             val highRisk = entry.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
                                 entry.spamVerdict == SpamVerdict.USER_REPORTED_SPAM
                             val (spamBg, spamFg) = spamBadgeColors(highRisk)
@@ -1654,7 +1662,6 @@ private fun RecentCallRow(
                             )
                         }
                         if (!entry.simLabel.isNullOrBlank()) {
-                            Spacer(Modifier.width(6.dp))
                             StatusPillBadge(
                                 text = entry.simLabel,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

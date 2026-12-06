@@ -1,0 +1,137 @@
+appId: com.myphone.dialer
+tags:
+  - v120
+  - productivity
+  - regression
+---
+- launchApp
+
+# 1. Overflow -> Vendor Payment Ledger: log a ₹ payment and verify total persists
+- tapOn: "More options"
+- tapOn: "Payment ledger"
+- assertVisible:
+    id: "payment_ledger_dialog"
+- tapOn:
+    id: "ledger_payee_input"
+- inputText: "Plumber Rajesh"
+- tapOn:
+    id: "ledger_amount_input"
+- inputText: "450"
+- tapOn:
+    id: "ledger_phone_input"
+- inputText: "+919810011223"
+- tapOn:
+    id: "ledger_note_input"
+- inputText: "Tap repair"
+- hideKeyboard
+- tapOn:
+    id: "ledger_add_button"
+- assertVisible: ".*Plumber Rajesh.*"
+- assertVisible: ".*Total ₹450.*"
+- tapOn: "Close"
+
+# 2. Universal Search finds the logged Vendor Payment by note keyword
+- tapOn:
+    id: "main_search_input"
+- inputText: "Tap repair"
+- pressKey: enter
+- assertVisible:
+    id: "search_payments_section"
+- assertVisible: ".*Plumber Rajesh.*"
+- tapOn: "Clear search"
+
+# 3. Settings (in exact top-to-bottom order) -> Headset Whisper, Duration Nudges, My Card, Work SIM Quiet
+- tapOn: "More options"
+- tapOn: "Settings"
+- assertVisible: "Settings"
+- scrollUntilVisible:
+    element:
+      id: "settings_whisper_pinned_note_switch"
+    direction: DOWN
+- assertVisible:
+    id: "settings_whisper_pinned_note_switch"
+- scrollUntilVisible:
+    element:
+      id: "settings_call_duration_nudge_row"
+    direction: DOWN
+- assertVisible:
+    id: "settings_call_duration_nudge_row"
+- scrollUntilVisible:
+    element:
+      id: "settings_my_card_row"
+    direction: DOWN
+- tapOn:
+    id: "settings_my_card_row"
+- assertVisible:
+    id: "my_card_edit_dialog"
+- tapOn:
+    id: "my_card_home_input"
+- inputText: "42 MG Road Pune"
+- hideKeyboard
+- tapOn:
+    id: "my_card_save_button"
+- scrollUntilVisible:
+    element:
+      id: "settings_work_sim_quiet_row"
+    direction: DOWN
+- tapOn:
+    id: "settings_work_sim_quiet_row"
+- assertVisible:
+    id: "work_sim_quiet_dialog"
+- tapOn: "Cancel"
+- tapOn: "Back"
+
+# 4. Contacts -> Khushnaz E2E -> Send My Info shows configured My Card preview
+- tapOn:
+    id: "nav_tab_contacts"
+- scrollUntilVisible:
+    element: "Khushnaz E2E"
+    direction: DOWN
+- tapOn: "Khushnaz E2E"
+- scrollUntilVisible:
+    element:
+      id: "contact_send_my_info_button"
+    direction: DOWN
+- tapOn:
+    id: "contact_send_my_info_button"
+- assertVisible:
+    id: "send_my_info_dialog"
+- assertVisible: ".*42 MG Road Pune.*"
+- tapOn: "Close"
+- pressKey: back
+
+# 5. Return to Recents -> verify Starred filter chip is reachable and reset cleanly to All
+- tapOn:
+    id: "nav_tab_recents"
+- swipe:
+    start: "88%, 17%"
+    end: "12%, 17%"
+    duration: 400
+- runFlow:
+    when:
+      notVisible:
+        id: "recents_filter_chip_starred"
+    commands:
+      - swipe:
+          start: "88%, 17%"
+          end: "12%, 17%"
+          duration: 400
+- assertVisible:
+    id: "recents_filter_chip_starred"
+- tapOn:
+    id: "recents_filter_chip_starred"
+- swipe:
+    start: "12%, 17%"
+    end: "88%, 17%"
+    duration: 400
+- runFlow:
+    when:
+      notVisible:
+        id: "recents_filter_chip_all"
+    commands:
+      - swipe:
+          start: "12%, 17%"
+          end: "88%, 17%"
+          duration: 400
+- tapOn:
+    id: "recents_filter_chip_all"

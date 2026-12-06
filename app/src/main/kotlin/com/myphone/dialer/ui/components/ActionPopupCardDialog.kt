@@ -29,7 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -62,6 +65,7 @@ data class ActionPopupItem(
 fun sortActionPopupItemsAlphabetically(items: List<ActionPopupItem>): List<ActionPopupItem> =
     items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.sortKey })
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ActionPopupCardDialog(
     title: String,
@@ -92,6 +96,7 @@ fun ActionPopupCardDialog(
     ) {
         Surface(
             modifier = Modifier
+                .semantics { testTagsAsResourceId = true }
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 420.dp)
                 .testTag(cardTestTag),

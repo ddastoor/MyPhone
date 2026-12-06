@@ -46,6 +46,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
@@ -114,6 +116,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -122,6 +126,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.BuildConfig
@@ -199,6 +204,8 @@ fun MainPhoneScreen(
     onRequestCallScreeningRole: () -> Unit,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val settings by viewModel.settingsFlow.collectAsState()
     val contacts by viewModel.contactsFlow.collectAsState()
@@ -364,6 +371,7 @@ fun MainPhoneScreen(
                 context = context,
                 upiAddress = upiId,
                 payeeName = cleanName,
+                payeePhone = phone.trim().takeIf { it.isNotEmpty() },
             )
         } else {
             PaymentLaunchHelper.preparePayNumber(
@@ -716,7 +724,11 @@ fun MainPhoneScreen(
         when {
             subDestination != SubDestination.NONE -> viewModel.closeSubDestination()
             dialpadOpen -> viewModel.closeDialpad()
-            searchQuery.isNotEmpty() -> viewModel.setSearchQuery("")
+            searchQuery.isNotEmpty() -> {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                viewModel.setSearchQuery("")
+            }
         }
     }
 
@@ -2440,7 +2452,7 @@ fun MainPhoneScreen(
             },
             onLogPayment = { amount, note, appLabel ->
                 viewModel.addPaymentLedgerEntry(
-                    rawNumber = request.copiedText,
+                    rawNumber = request.payeePhone?.takeIf { it.isNotBlank() } ?: request.copiedText,
                     displayName = request.payeeName.orEmpty(),
                     amountRaw = amount,
                     note = note,
@@ -2528,7 +2540,10 @@ fun MainPhoneScreen(
             entries = filteredEntries,
             prefillPayeeName = prefill?.first.orEmpty(),
             prefillPhone = prefill?.second.orEmpty(),
-            onDismiss = { showPaymentLedgerDialog = false },
+            onDismiss = {
+                showPaymentLedgerDialog = false
+                paymentLedgerDialogPrefill = null
+            },
             onAddPayment = { payee, phone, amount, note ->
                 viewModel.addPaymentLedgerEntry(
                     rawNumber = phone,
@@ -2713,6 +2728,8 @@ private fun GooglePhoneSearchBar(
     onOpenPaymentLedger: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -2748,6 +2765,13 @@ private fun GooglePhoneSearchBar(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
+                    ),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
@@ -2772,7 +2796,13 @@ private fun GooglePhoneSearchBar(
                 )
             }
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                IconButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        onQueryChange("")
+                    },
+                ) {
                     Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                 }
             } else {

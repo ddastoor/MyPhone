@@ -56,9 +56,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -106,7 +109,7 @@ import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -1690,6 +1693,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showCallDurationNudgeDialog = false },
             shape = MaterialTheme.shapes.large,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
             title = { Text("Call duration haptic nudges") },
             text = {
                 Column(
@@ -1753,6 +1757,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showWorkSimQuietDialog = false },
             shape = MaterialTheme.shapes.large,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
             title = { Text("Work SIM quiet hours") },
             text = {
                 Column(

@@ -42,8 +42,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +61,7 @@ import com.myphone.dialer.domain.telecom.MyCardFormatter
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun AutoRedialDialog(
     targetNumber: String,
@@ -75,6 +79,7 @@ fun AutoRedialDialog(
         shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
         title = {
@@ -176,6 +181,7 @@ fun AutoRedialDialog(
     )
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SendMyInfoDialog(
     recipientLabel: String,
@@ -198,6 +204,7 @@ fun SendMyInfoDialog(
         shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
         title = {
@@ -360,6 +367,7 @@ fun SendMyInfoDialog(
     )
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun MyCardEditDialog(
     settings: AppSettings,
@@ -387,6 +395,7 @@ fun MyCardEditDialog(
         shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
         title = { Text("My Card (Send My Info)") },
@@ -468,6 +477,7 @@ fun MyCardEditDialog(
     )
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PaymentLedgerDialog(
     entries: List<PaymentLedgerEntry>,
@@ -488,6 +498,7 @@ fun PaymentLedgerDialog(
         shape = MaterialTheme.shapes.large,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
         title = {

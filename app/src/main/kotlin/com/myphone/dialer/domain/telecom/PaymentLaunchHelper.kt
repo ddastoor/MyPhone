@@ -60,6 +60,7 @@ object PaymentLaunchHelper {
         val isUpiId: Boolean,
         val targets: List<ResolvedPaymentTarget>,
         val payeeName: String? = null,
+        val payeePhone: String? = null,
     )
 
     val KNOWN_PAYMENT_APPS: List<KnownPaymentApp> = listOf(
@@ -363,6 +364,7 @@ object PaymentLaunchHelper {
         context: Context,
         upiAddress: String,
         payeeName: String? = null,
+        payeePhone: String? = null,
         onFeedback: ((String) -> Unit)? = null,
     ): UpiPickerRequest? {
         val cleanUpi = upiAddress.trim().lowercase()
@@ -384,6 +386,7 @@ object PaymentLaunchHelper {
             isUpiId = true,
             targets = targets,
             payeeName = payeeName?.trim()?.takeIf { it.isNotEmpty() },
+            payeePhone = payeePhone?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
