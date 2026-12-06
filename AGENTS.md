@@ -21,3 +21,7 @@ Whenever you complete a code, UI, resource, build, or behavior change in this pr
    - Create and push annotated tag `v<VERSION_NAME>` (`git tag -a v<VERSION_NAME> -m "Release v<VERSION_NAME>" && git push origin v<VERSION_NAME>`).
    - Publish the GitHub Release attaching `dist/MyPhone-v<VERSION_NAME>.apk` (`gh release create v<VERSION_NAME> dist/MyPhone-v<VERSION_NAME>.apk --repo ddastoor/MyPhone --title "Phone v<VERSION_NAME>" --notes "..."`), including release highlights and the APK SHA-256 checksum.
    - Verify the live release and uploaded APK asset with `gh release view v<VERSION_NAME> --repo ddastoor/MyPhone --json tagName,name,url,assets`.
+
+## Testing Strategy Reference
+
+- See [`docs/testing.md`](./docs/testing.md) for the complete testing pyramid, JaCoCo coverage report command, Roborazzi screenshot paths, instrumented SQLite tests, and headless Maestro E2E runner commands.

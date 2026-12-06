@@ -1,9 +1,16 @@
 import java.util.Properties
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
+  id("jacoco")
+}
+
+jacoco {
+  toolVersion = "0.8.13"
 }
 
 val versionProps = Properties().apply {
@@ -83,6 +90,10 @@ android {
           "roborazzi.test.verify",
           (project.findProperty("roborazzi.test.verify") ?: "true").toString(),
         )
+        it.extensions.configure(JacocoTaskExtension::class.java) {
+          isIncludeNoLocationClasses = true
+          excludes = listOf("jdk.internal.*")
+        }
       }
     }
   }
@@ -144,4 +155,48 @@ dependencies {
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.espresso.core)
+}
+
+tasks.register<JacocoReport>("jacocoTestDebugUnitTestReport") {
+  group = "verification"
+  description = "Generates XML and HTML JaCoCo code coverage reports for Debug unit tests."
+  dependsOn("testDebugUnitTest")
+
+  reports {
+    xml.required.set(true)
+    html.required.set(true)
+    csv.required.set(false)
+  }
+
+  val fileFilter = listOf(
+    "**/R.class",
+    "**/R$*.class",
+    "**/BuildConfig.*",
+    "**/Manifest*.*",
+    "**/*Test*.*",
+    "android/**/*.*",
+    "**/ComposableSingletons$*.class",
+  )
+
+  val buildDirFile = layout.buildDirectory.asFile.get()
+  val kotlinClasses = fileTree("$buildDirFile/tmp/kotlin-classes/debug") {
+    exclude(fileFilter)
+  }
+  val compiledClasses = fileTree("$buildDirFile/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes") {
+    exclude(fileFilter)
+  }
+  val javaClasses = fileTree("$buildDirFile/intermediates/javac/debug/compileDebugJavaWithJavac/classes") {
+    exclude(fileFilter)
+  }
+
+  classDirectories.setFrom(files(kotlinClasses, compiledClasses, javaClasses))
+  sourceDirectories.setFrom(files("src/main/kotlin", "src/main/java"))
+  executionData.setFrom(
+    fileTree(buildDirFile) {
+      include(
+        "jacoco/testDebugUnitTest.exec",
+        "outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec",
+      )
+    }
+  )
 }
