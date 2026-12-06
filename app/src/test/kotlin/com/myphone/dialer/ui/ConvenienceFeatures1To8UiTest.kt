@@ -365,7 +365,8 @@ class ConvenienceFeatures1To8UiTest {
             composeRule.onNodeWithTag("direct_chat_option_telegram").performClick()
             assertEquals(DirectChatPlatform.TELEGRAM to "9876543210", launchedChat)
 
-            // Open CallbackReminderDialog prefilled with call note & verify presets + calendar button
+            // Re-open Recents modal and open CallbackReminderDialog prefilled with call note & verify presets + calendar button
+            composeRule.onNodeWithTag("recent_sim_badge_1", useUnmergedTree = true).performClick()
             composeRule.onNodeWithTag("recent_remind_button").performScrollTo().performClick()
             composeRule.onNodeWithTag("callback_reminder_dialog").assertIsDisplayed()
             composeRule.onNodeWithTag("callback_reminder_note_input").assertTextContains("Call back about invoice")

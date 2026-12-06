@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -146,6 +147,8 @@ import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
+import com.myphone.dialer.ui.components.ActionPopupCardDialog
+import com.myphone.dialer.ui.components.ActionPopupItem
 import com.myphone.dialer.ui.components.CallCalendarActionDialog
 import com.myphone.dialer.ui.components.CallCalendarActionRequest
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -1180,6 +1183,9 @@ fun MainPhoneScreen(
                                             defaultCountryIso = defaultCountryIso,
                                         )
                                     }
+                                    var followUpActionsOpen by remember(followUp.number, followUp.endedAtMillis) {
+                                        mutableStateOf(false)
+                                    }
                                     TonalSurfaceCard(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1196,7 +1202,12 @@ fun MainPhoneScreen(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Column(modifier = Modifier.weight(1f)) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { followUpActionsOpen = true },
+                                                ) {
                                                     Text(
                                                         text = "Follow up with $who",
                                                         style = MaterialTheme.typography.titleSmall,
@@ -1212,20 +1223,23 @@ fun MainPhoneScreen(
                                                             overflow = TextOverflow.Ellipsis,
                                                         )
                                                     }
-                                                    if (followUp.holdDurationSeconds > 0L) {
-                                                        Spacer(Modifier.height(3.dp))
-                                                        val mins = followUp.holdDurationSeconds / 60L
-                                                        val secs = followUp.holdDurationSeconds % 60L
-                                                        StatusPillBadge(
-                                                            text = String.format(Locale.US, "Hold %02d:%02d", mins, secs),
-                                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                            modifier = Modifier.testTag("followup_hold_duration_badge"),
-                                                        )
-                                                    }
+                                                }
+                                                if (followUp.holdDurationSeconds > 0L) {
+                                                    Spacer(Modifier.width(6.dp))
+                                                    val mins = followUp.holdDurationSeconds / 60L
+                                                    val secs = followUp.holdDurationSeconds % 60L
+                                                    StatusPillBadge(
+                                                        text = String.format(Locale.US, "Hold %02d:%02d", mins, secs),
+                                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.testTag("followup_hold_duration_badge"),
+                                                    )
                                                 }
                                                 IconButton(
-                                                    onClick = viewModel::dismissCompletedCallFollowUp,
+                                                    onClick = {
+                                                        followUpActionsOpen = false
+                                                        viewModel.dismissCompletedCallFollowUp()
+                                                    },
                                                     modifier = Modifier
                                                         .size(32.dp)
                                                         .testTag("post_call_followup_dismiss"),
@@ -1236,170 +1250,211 @@ fun MainPhoneScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .horizontalScroll(rememberScrollState()),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { followUpActionsOpen = true }
+                                                    .padding(vertical = 2.dp)
+                                                    .testTag("post_call_followup_open_actions"),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
                                             ) {
-                                                AssistChip(
-                                                    onClick = {
-                                                        WorkspaceActionsHelper.launchGoogleTasks(
-                                                            context = context,
-                                                            title = "Follow up with $who",
-                                                            notes = followUp.latestNote.orEmpty(),
-                                                        )
+                                                Text(
+                                                    text = if (isRecordingForFollowUp) {
+                                                        "Recording memo (${recordingVoiceSeconds}s) • Tap to stop or pick action"
+                                                    } else {
+                                                        "Tap for follow-up actions"
                                                     },
-                                                    label = { Text("Add to Tasks") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Rounded.TaskAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (isRecordingForFollowUp) {
+                                                        MaterialTheme.colorScheme.error
+                                                    } else {
+                                                        MaterialTheme.colorScheme.primary
                                                     },
-                                                    modifier = Modifier.testTag("followup_action_google_tasks"),
                                                 )
-                                                AssistChip(
-                                                    onClick = {
-                                                        WorkspaceActionsHelper.launchGoogleKeep(
-                                                            context = context,
-                                                            subject = "Call follow-up: $who",
-                                                            body = followUp.latestNote?.takeIf { it.isNotBlank() }
-                                                                ?: "Follow up with $who (${followUp.number})",
-                                                        )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = if (isRecordingForFollowUp) {
+                                                        MaterialTheme.colorScheme.error
+                                                    } else {
+                                                        MaterialTheme.colorScheme.primary
                                                     },
-                                                    label = { Text("Save to Keep") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    },
-                                                    modifier = Modifier.testTag("followup_action_google_keep"),
+                                                    modifier = Modifier.size(18.dp),
                                                 )
-                                                AssistChip(
-                                                    onClick = {
-                                                        pendingCalendarAction = CallCalendarActionRequest(
-                                                            callerLabel = who,
-                                                            phoneNumber = followUp.number,
-                                                            email = followUp.contactEmail.orEmpty(),
-                                                            directionLabel = followUp.direction.name.lowercase(Locale.ROOT)
-                                                                .replaceFirstChar { it.uppercase() },
-                                                            callStartMillis = matchedFollowUpEntry?.timestampMillis
-                                                                ?: (followUp.endedAtMillis - followUp.durationSeconds * 1000L),
-                                                            durationSeconds = followUp.durationSeconds,
-                                                            simLabel = matchedFollowUpEntry?.simLabel,
-                                                            latestNote = followUp.latestNote.orEmpty(),
-                                                        )
-                                                    },
-                                                    label = { Text("Calendar") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    },
-                                                    modifier = Modifier.testTag("followup_action_calendar"),
-                                                )
-                                                AssistChip(
-                                                    onClick = { startDictateForFollowUp(followUp) },
-                                                    label = { Text("Dictate") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Rounded.KeyboardVoice, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    },
-                                                    modifier = Modifier.testTag("followup_action_dictate"),
-                                                )
-                                                if (!followUp.contactEmail.isNullOrBlank() || followUpVoiceNotes.isNotEmpty()) {
-                                                    AssistChip(
-                                                        onClick = {
-                                                            WorkspaceActionsHelper.launchCallRecapEmail(
-                                                                context = context,
-                                                                email = followUp.contactEmail.orEmpty(),
-                                                                callerLabel = who,
-                                                                phoneNumber = followUp.number,
-                                                                latestNote = followUp.latestNote.orEmpty(),
-                                                                voiceNote = followUpVoiceNotes.firstOrNull(),
-                                                                callTimestampMillis = followUpCallTs,
-                                                                durationSeconds = followUp.durationSeconds,
-                                                                simLabel = matchedFollowUpEntry?.simLabel,
-                                                            )
-                                                        },
-                                                        label = { Text("Email") },
-                                                        leadingIcon = {
-                                                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                        },
-                                                        modifier = Modifier.testTag("followup_action_email"),
-                                                    )
+                                            }
+                                            if (followUpActionsOpen) {
+                                                val followUpSubtitle = buildString {
+                                                    append(PhoneDisplayFormatter.formatNumberForDisplay(followUp.number))
+                                                    append(" • ")
+                                                    append(PhoneDisplayFormatter.formatDateTime(followUpCallTs))
                                                 }
-                                                AssistChip(
-                                                    onClick = {
-                                                        val matchedContact = contacts.firstOrNull { contact ->
-                                                            contact.phones.any { phone ->
-                                                                PhoneNumberNormalizer.numbersMatch(
-                                                                    phone.number,
-                                                                    followUp.number,
-                                                                    defaultCountryIso,
+                                                val followUpActions = buildList {
+                                                    add(
+                                                        ActionPopupItem(
+                                                            label = "Add to Tasks",
+                                                            icon = Icons.Rounded.TaskAlt,
+                                                            onClick = {
+                                                                WorkspaceActionsHelper.launchGoogleTasks(
+                                                                    context = context,
+                                                                    title = "Follow up with $who",
+                                                                    notes = followUp.latestNote.orEmpty(),
                                                                 )
-                                                            }
-                                                        }
-                                                        val resolvedPayeeName = followUp.displayName?.takeIf { it.isNotBlank() }
-                                                            ?: matchedContact?.displayName?.takeIf { it.isNotBlank() }
-                                                        requestPayNumber(
-                                                            rawNumber = followUp.number,
-                                                            payeeName = resolvedPayeeName,
+                                                            },
+                                                            testTag = "followup_action_google_tasks",
+                                                        ),
+                                                    )
+                                                    add(
+                                                        ActionPopupItem(
+                                                            label = "Save to Keep",
+                                                            icon = Icons.AutoMirrored.Rounded.NoteAdd,
+                                                            onClick = {
+                                                                WorkspaceActionsHelper.launchGoogleKeep(
+                                                                    context = context,
+                                                                    subject = "Call follow-up: $who",
+                                                                    body = followUp.latestNote?.takeIf { it.isNotBlank() }
+                                                                        ?: "Follow up with $who (${followUp.number})",
+                                                                )
+                                                            },
+                                                            testTag = "followup_action_google_keep",
+                                                        ),
+                                                    )
+                                                    add(
+                                                        ActionPopupItem(
+                                                            label = "Calendar",
+                                                            icon = Icons.Rounded.Event,
+                                                            onClick = {
+                                                                pendingCalendarAction = CallCalendarActionRequest(
+                                                                    callerLabel = who,
+                                                                    phoneNumber = followUp.number,
+                                                                    email = followUp.contactEmail.orEmpty(),
+                                                                    directionLabel = followUp.direction.name.lowercase(Locale.ROOT)
+                                                                        .replaceFirstChar { it.uppercase() },
+                                                                    callStartMillis = matchedFollowUpEntry?.timestampMillis
+                                                                        ?: (followUp.endedAtMillis - followUp.durationSeconds * 1000L),
+                                                                    durationSeconds = followUp.durationSeconds,
+                                                                    simLabel = matchedFollowUpEntry?.simLabel,
+                                                                    latestNote = followUp.latestNote.orEmpty(),
+                                                                )
+                                                            },
+                                                            testTag = "followup_action_calendar",
+                                                        ),
+                                                    )
+                                                    add(
+                                                        ActionPopupItem(
+                                                            label = "Dictate",
+                                                            icon = Icons.Rounded.KeyboardVoice,
+                                                            onClick = { startDictateForFollowUp(followUp) },
+                                                            testTag = "followup_action_dictate",
+                                                        ),
+                                                    )
+                                                    if (!followUp.contactEmail.isNullOrBlank() || followUpVoiceNotes.isNotEmpty()) {
+                                                        add(
+                                                            ActionPopupItem(
+                                                                label = "Email",
+                                                                icon = Icons.Rounded.Email,
+                                                                onClick = {
+                                                                    WorkspaceActionsHelper.launchCallRecapEmail(
+                                                                        context = context,
+                                                                        email = followUp.contactEmail.orEmpty(),
+                                                                        callerLabel = who,
+                                                                        phoneNumber = followUp.number,
+                                                                        latestNote = followUp.latestNote.orEmpty(),
+                                                                        voiceNote = followUpVoiceNotes.firstOrNull(),
+                                                                        callTimestampMillis = followUpCallTs,
+                                                                        durationSeconds = followUp.durationSeconds,
+                                                                        simLabel = matchedFollowUpEntry?.simLabel,
+                                                                    )
+                                                                },
+                                                                testTag = "followup_action_email",
+                                                            ),
                                                         )
-                                                    },
-                                                    label = { Text("Pay Number") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    },
-                                                    modifier = Modifier.testTag("action_pay_number"),
-                                                )
-                                                AssistChip(
-                                                    onClick = {
-                                                        handleVoiceNoteTap(
-                                                            rawNumber = followUp.number,
-                                                            callLogId = matchedFollowUpEntry?.id,
-                                                            callTimestampMillis = followUpCallTs,
-                                                        )
-                                                    },
-                                                    label = {
-                                                        Text(
-                                                            if (isRecordingForFollowUp) {
+                                                    }
+                                                    add(
+                                                        ActionPopupItem(
+                                                            label = "Pay Number",
+                                                            icon = Icons.Rounded.Payments,
+                                                            onClick = {
+                                                                val matchedContact = contacts.firstOrNull { contact ->
+                                                                    contact.phones.any { phone ->
+                                                                        PhoneNumberNormalizer.numbersMatch(
+                                                                            phone.number,
+                                                                            followUp.number,
+                                                                            defaultCountryIso,
+                                                                        )
+                                                                    }
+                                                                }
+                                                                val resolvedPayeeName = followUp.displayName?.takeIf { it.isNotBlank() }
+                                                                    ?: matchedContact?.displayName?.takeIf { it.isNotBlank() }
+                                                                requestPayNumber(
+                                                                    rawNumber = followUp.number,
+                                                                    payeeName = resolvedPayeeName,
+                                                                )
+                                                            },
+                                                            testTag = "action_pay_number",
+                                                        ),
+                                                    )
+                                                    add(
+                                                        ActionPopupItem(
+                                                            label = if (isRecordingForFollowUp) {
                                                                 "Stop (${recordingVoiceSeconds}s)"
                                                             } else {
                                                                 "Voice Memo"
-                                                            }
-                                                        )
-                                                    },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = if (isRecordingForFollowUp) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(16.dp),
-                                                        )
-                                                    },
-                                                    modifier = Modifier.testTag("followup_action_voice_note"),
-                                                )
-                                                AssistChip(
-                                                    onClick = {
-                                                        val msg = followUp.latestNote?.takeIf { it.isNotBlank() }
-                                                            ?: "Hi $who, tried reaching you by phone — let's connect on WhatsApp when free."
-                                                        DirectChatHelper.launchWhatsAppWithMessage(
-                                                            context = context,
-                                                            rawNumber = followUp.number,
-                                                            message = msg,
-                                                            defaultCountryIso = defaultCountryIso,
-                                                        )
-                                                    },
-                                                    label = { Text("Try on WhatsApp") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    },
-                                                    modifier = Modifier.testTag("followup_action_try_whatsapp"),
-                                                )
-                                                AssistChip(
-                                                    onClick = {
-                                                        val prompt = GeminiPromptHelper.buildFollowUpDraftPrompt(
-                                                            contactName = followUp.displayName,
-                                                            phoneNumber = followUp.number,
-                                                            callNotes = listOfNotNull(followUp.latestNote?.takeIf { it.isNotBlank() }),
-                                                        )
-                                                        GeminiPromptHelper.launchGeminiPrompt(context, prompt)
-                                                    },
-                                                    label = { Text("Draft with Gemini") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    },
-                                                    modifier = Modifier.testTag("followup_action_gemini"),
+                                                            },
+                                                            sortKey = "Voice Memo",
+                                                            icon = if (isRecordingForFollowUp) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                                            onClick = {
+                                                                handleVoiceNoteTap(
+                                                                    rawNumber = followUp.number,
+                                                                    callLogId = matchedFollowUpEntry?.id,
+                                                                    callTimestampMillis = followUpCallTs,
+                                                                )
+                                                            },
+                                                            testTag = "followup_action_voice_note",
+                                                            isActiveAccent = isRecordingForFollowUp,
+                                                            dismissOnClick = false,
+                                                        ),
+                                                    )
+                                                    add(
+                                                        ActionPopupItem(
+                                                            label = "Try on WhatsApp",
+                                                            icon = Icons.AutoMirrored.Rounded.Chat,
+                                                            onClick = {
+                                                                val msg = followUp.latestNote?.takeIf { it.isNotBlank() }
+                                                                    ?: "Hi $who, tried reaching you by phone — let's connect on WhatsApp when free."
+                                                                DirectChatHelper.launchWhatsAppWithMessage(
+                                                                    context = context,
+                                                                    rawNumber = followUp.number,
+                                                                    message = msg,
+                                                                    defaultCountryIso = defaultCountryIso,
+                                                                )
+                                                            },
+                                                            testTag = "followup_action_try_whatsapp",
+                                                        ),
+                                                    )
+                                                    add(
+                                                        ActionPopupItem(
+                                                            label = "Draft with Gemini",
+                                                            icon = Icons.Rounded.AutoAwesome,
+                                                            onClick = {
+                                                                val prompt = GeminiPromptHelper.buildFollowUpDraftPrompt(
+                                                                    contactName = followUp.displayName,
+                                                                    phoneNumber = followUp.number,
+                                                                    callNotes = listOfNotNull(followUp.latestNote?.takeIf { it.isNotBlank() }),
+                                                                )
+                                                                GeminiPromptHelper.launchGeminiPrompt(context, prompt)
+                                                            },
+                                                            testTag = "followup_action_gemini",
+                                                        ),
+                                                    )
+                                                }
+                                                ActionPopupCardDialog(
+                                                    title = "Follow up with $who",
+                                                    subtitle = followUpSubtitle,
+                                                    items = followUpActions,
+                                                    onDismiss = { followUpActionsOpen = false },
+                                                    cardTestTag = "followup_actions_modal_card",
+                                                    closeTestTag = "followup_actions_modal_close",
+                                                    listTestTag = "followup_actions_modal_list",
+                                                    scrollbarTestTag = "followup_actions_modal_scrollbar",
                                                 )
                                             }
                                             followUpVoiceNotes.forEach { note ->

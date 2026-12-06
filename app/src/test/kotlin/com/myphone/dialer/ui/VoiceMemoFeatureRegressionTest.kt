@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ContactPhone
@@ -376,7 +377,7 @@ class VoiceMemoFeatureRegressionTest {
         composeRule.onNodeWithTag("recent_voice_note_play_55").assertIsDisplayed()
         composeRule.onNodeWithTag("recent_voice_note_share_55").performClick()
         composeRule.onNodeWithTag("recent_voice_note_delete_55").performClick()
-        composeRule.onNodeWithTag("recent_action_voice_memo_301").performClick()
+        composeRule.onNodeWithTag("recent_action_voice_memo_301").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertEquals(55L, sharedNoteId)
@@ -501,7 +502,7 @@ class VoiceMemoFeatureRegressionTest {
         // Expanding 402L and tapping Voice Memo passes exact entry 402L (not just the phone number)
         composeRule.onNodeWithTag("recent_row_402").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("recent_action_voice_memo_402").performClick()
+        composeRule.onNodeWithTag("recent_action_voice_memo_402").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(402L, recordedEntry?.id)
         assertEquals(earlierCallTs, recordedEntry?.timestampMillis)

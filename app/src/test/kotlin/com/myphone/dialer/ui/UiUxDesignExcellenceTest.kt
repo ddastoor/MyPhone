@@ -897,18 +897,24 @@ class UiUxDesignExcellenceTest {
             composeRule.onNodeWithContentDescription("OUTGOING", useUnmergedTree = true).assertIsDisplayed()
             composeRule.onNodeWithContentDescription("BLOCKED", useUnmergedTree = true).assertIsDisplayed()
 
-            // Expand Mom (3) row and verify action drawer
+            // Open Mom (3) row actions modal and verify action items
             composeRule.onNodeWithText("Mom (3)", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Message").assertIsDisplayed().performClick()
+            composeRule.onNodeWithTag("recents_actions_modal_card").assertIsDisplayed()
+            composeRule.onNodeWithText("Message").performScrollTo().assertIsDisplayed().performClick()
             assertEquals(1, messageClicked)
-            composeRule.onNodeWithTag("recent_action_meet_video_1").assertIsDisplayed().performClick()
+            composeRule.onNodeWithText("Mom (3)", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("recent_action_meet_video_1").performScrollTo().assertIsDisplayed().performClick()
             assertEquals(1, meetClicked)
+            composeRule.onNodeWithText("Mom (3)", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("recent_direct_chat_button").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("recent_remind_button").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("recent_action_report_spam_1").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("recent_action_note_1").performScrollTo().assertIsDisplayed()
             assertNoEmojisInSemanticsTree()
+            composeRule.onNodeWithTag("recents_actions_modal_close").performClick()
         }
     }
 

@@ -9,7 +9,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -471,6 +473,78 @@ class VisualRegressionScreenshotTest {
         composeRule.waitForIdle()
         composeRule.onNode(isDialog()).captureRoboImage(
             filePath = screenshotPath("voice_memos_hub_dialog_dark.png"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    @Test
+    fun recents_actions_modal_popup_light() {
+        val fixedTs = 1_700_000_000_000L
+        val entry = CallLogEntry(
+            id = 601L,
+            number = "+919820011223",
+            cachedName = "Aarav Mehta",
+            type = CallDirectionType.INCOMING,
+            timestampMillis = fixedTs,
+            durationSeconds = 95L,
+            numberLabel = "Mobile",
+            isKnownContact = true,
+            simLabel = "Jio",
+            note = "Send tax invoice",
+        )
+        val group = GroupedCallLogItem(
+            primaryEntry = entry,
+            entries = listOf(entry),
+            count = 1,
+            dayBucket = DayBucket.TODAY,
+        )
+        val note = VoiceCallNote(
+            id = 88L,
+            normalizedNumber = "+919820011223",
+            filePath = "/data/user/0/com.myphone.dialer/files/voice_notes/vn_88.m4a",
+            durationSeconds = 12,
+            createdAtMillis = fixedTs + 30_000L,
+            callLogId = 601L,
+            callTimestampMillis = fixedTs,
+        )
+        composeRule.setContent {
+            MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    RecentsScreen(
+                        groupedCalls = listOf(group),
+                        activeFilter = RecentsFilter.ALL,
+                        onSelectFilter = {},
+                        onCallNumber = {},
+                        onMessageNumber = {},
+                        onEditBeforeCall = {},
+                        onCreateContact = {},
+                        onBlockWithPattern = {},
+                        onDeleteCallEntry = {},
+                        allCallLogs = listOf(entry),
+                        contacts = sampleContacts(),
+                        defaultCountryIso = "IN",
+                        onSaveCallNote = { _, _ -> },
+                        onReportSpam = { _, _, _ -> },
+                        onScheduleReminder = { _, _, _, _ -> },
+                        onCalendarAction = {},
+                        onDictateNoteForEntry = {},
+                        onEmailCallRecap = { _, _ -> },
+                        voiceNotes = listOf(note),
+                        onToggleRecordVoiceNoteForEntry = {},
+                        onTogglePlayVoiceNote = {},
+                        onShareVoiceNote = { _, _ -> },
+                        onSaveVoiceNoteToDrive = { _, _ -> },
+                        onDeleteVoiceNote = {},
+                        occasionToday = LocalDate.of(2026, 12, 5),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("recent_row_601").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(isDialog()).captureRoboImage(
+            filePath = screenshotPath("recents_actions_modal_popup_light.png"),
             roborazziOptions = roborazziOptions,
         )
     }

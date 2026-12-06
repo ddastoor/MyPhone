@@ -707,8 +707,10 @@ class WhatsAppGeminiClockLensUiTest {
             val meetingPrepPrompt = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
             assertTrue(meetingPrepPrompt.contains("Partner Roadmap Call"))
 
-            // Post-call follow-up card WhatsApp & Gemini chips
+            // Post-call follow-up card WhatsApp & Gemini chips (opened via vertical A-Z modal)
             composeRule.onNodeWithTag("post_call_followup_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("post_call_followup_open_actions").performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("followup_action_try_whatsapp").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("followup_action_gemini").performScrollTo().assertIsDisplayed().performClick()
             val followUpPrompt = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()

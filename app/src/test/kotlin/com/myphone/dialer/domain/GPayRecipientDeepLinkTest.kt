@@ -508,6 +508,8 @@ class GPayRecipientDeepLinkTest {
             ShadowToast.reset()
 
             composeRule.onNodeWithTag("post_call_followup_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("post_call_followup_open_actions").performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("action_pay_number").performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 

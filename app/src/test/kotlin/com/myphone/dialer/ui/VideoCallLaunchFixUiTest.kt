@@ -331,7 +331,8 @@ class VideoCallLaunchFixUiTest {
                 composeRule.onNodeWithTag("video_call_chooser_dialog").assertDoesNotExist()
                 assertTrue(launched.isEmpty())
 
-                // Re-open and pick Google Meet
+                // Re-open modal and pick Google Meet
+                composeRule.onNodeWithText("Alice").performClick()
                 composeRule.onNodeWithTag("recent_action_meet_video_1").performScrollTo().performClick()
                 composeRule.onNodeWithTag("video_call_option_meet").performClick()
             }
@@ -346,6 +347,7 @@ class VideoCallLaunchFixUiTest {
             // Re-open and pick WhatsApp Video
             launched.clear()
             withShortDialogIdleTimeout {
+                composeRule.onNodeWithText("Alice").performClick()
                 composeRule.onNodeWithTag("recent_action_meet_video_1").performScrollTo().performClick()
                 composeRule.onNodeWithTag("video_call_option_whatsapp").performClick()
             }

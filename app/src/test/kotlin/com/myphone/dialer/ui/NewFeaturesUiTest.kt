@@ -165,11 +165,13 @@ class NewFeaturesUiTest {
             composeRule.onNodeWithTag("call_note_save_button").performClick()
             assertEquals(1L to "Updated call note", savedNote)
 
+            composeRule.onNodeWithTag("recent_sim_badge_1", useUnmergedTree = true).performClick()
             composeRule.onNodeWithTag("recent_action_note_1").performScrollTo().performClick()
             composeRule.onNodeWithTag("call_note_delete_button").performClick()
             assertEquals(1L, deletedNoteId)
 
-            // Open SmartSeriesBlockerDialog via Block / Pattern
+            // Re-open Recents modal and open SmartSeriesBlockerDialog via Block / Pattern
+            composeRule.onNodeWithTag("recent_sim_badge_1", useUnmergedTree = true).performClick()
             composeRule.onNodeWithText("Block / Pattern").performScrollTo().performClick()
             composeRule.onNodeWithTag("smart_blocker_dialog").assertIsDisplayed()
             composeRule.onNodeWithTag("smart_blocker_preset_exact").assertIsDisplayed()

@@ -642,8 +642,10 @@ class TypographyAndUiPolishTest {
             .resolvedTextStyle()
         assertEquals(TabularFontFeature, simStyle.fontFeatureSettings)
         composeRule.onNodeWithTag("recent_sim_badge_10", useUnmergedTree = true).performClick()
-        composeRule.onNodeWithTag("recent_direct_chat_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("recent_remind_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("recents_actions_modal_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("recent_direct_chat_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("recent_remind_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("recents_actions_modal_close").performClick()
 
         // Contacts
         screenMode = "contacts"

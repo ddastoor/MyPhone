@@ -661,8 +661,12 @@ class ProductivityFeaturesUiTest {
             assertEquals(PackageManager.PERMISSION_DENIED, app.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
             assertTrue(requestedPermissions.isEmpty())
 
+            composeRule.onNodeWithTag("post_call_followup_open_actions").performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("followup_action_voice_note").performScrollTo().assertIsDisplayed().performClick()
             assertTrue(Manifest.permission.RECORD_AUDIO in requestedPermissions)
+            composeRule.onNodeWithTag("followup_actions_modal_close").performClick()
+            composeRule.waitForIdle()
 
             // When holdDurationSeconds == 0L, badge is absent
             mutableFollowUp.value = mutableFollowUp.value?.copy(holdDurationSeconds = 0L)
