@@ -101,7 +101,7 @@ class NonPixelCompatibilityUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Search contacts & places").assertIsDisplayed()
+        composeRule.onNodeWithText("Search all & actions").assertIsDisplayed()
         composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
         composeRule.onNodeWithText("Favorites").assertIsDisplayed()
         composeRule.onNodeWithText("Recents").assertIsDisplayed()

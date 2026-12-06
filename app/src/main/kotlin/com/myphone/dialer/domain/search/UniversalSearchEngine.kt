@@ -1,7 +1,6 @@
 package com.myphone.dialer.domain.search
 
 import com.myphone.dialer.data.CallNote
-import com.myphone.dialer.data.ContactTagRecord
 import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.VoiceCallNote
@@ -9,7 +8,32 @@ import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import java.util.Locale
 
+enum class AppQuickActionId {
+    GUEST_DIALER,
+    PAYMENT_LEDGER,
+    QUICK_SNIPPETS,
+    CALL_QUEUE,
+    VOICE_MEMOS,
+    CALL_INSIGHTS,
+    BLOCKED_NUMBERS,
+    DELIVERY_PASS,
+    RECEIVE_UPI_QR,
+    HELPLINES_IVR,
+    LENS_SCAN,
+    VAULT_BACKUP,
+    SETTINGS,
+    CALL_HISTORY,
+}
+
+data class AppQuickAction(
+    val id: AppQuickActionId,
+    val title: String,
+    val subtitle: String,
+    val keywords: List<String>,
+)
+
 data class UniversalSearchResults(
+    val actions: List<AppQuickAction> = emptyList(),
     val contacts: List<PhoneContact> = emptyList(),
     val callNotes: List<CallNote> = emptyList(),
     val voiceMemos: List<VoiceCallNote> = emptyList(),
@@ -17,18 +41,149 @@ data class UniversalSearchResults(
     val payments: List<PaymentLedgerEntry> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = contacts.isEmpty() && callNotes.isEmpty() && voiceMemos.isEmpty() &&
-            recentCalls.isEmpty() && payments.isEmpty()
+        get() = actions.isEmpty() && contacts.isEmpty() && callNotes.isEmpty() &&
+            voiceMemos.isEmpty() && recentCalls.isEmpty() && payments.isEmpty()
 
     val totalCount: Int
-        get() = contacts.size + callNotes.size + voiceMemos.size + recentCalls.size + payments.size
+        get() = actions.size + contacts.size + callNotes.size + voiceMemos.size +
+            recentCalls.size + payments.size
 }
 
 /**
- * Offline universal search across Contacts, Contact Tags, Call Notes, Saved Voice Memos,
- * Recent Calls, and Vendor Payment Ledger entries.
+ * Offline universal search across Quick Actions (Command Palette), Contacts, Contact Tags,
+ * Call Notes, Saved Voice Memos, Recent Calls, and Vendor Payment Ledger entries.
  */
 object UniversalSearchEngine {
+
+    val allQuickActions: List<AppQuickAction> = listOf(
+        AppQuickAction(
+            id = AppQuickActionId.GUEST_DIALER,
+            title = "Guest Dialer Mode",
+            subtitle = "Hide Recents, Contacts, Notes & Ledger behind lock",
+            keywords = listOf("guest", "lock", "privacy", "borrow", "hand phone", "dialer", "hide"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.PAYMENT_LEDGER,
+            title = "Payment Ledger",
+            subtitle = "Track UPI vendor payments & export CSV",
+            keywords = listOf("payment", "ledger", "upi", "vendor", "paid", "expense", "money", "rupee"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.QUICK_SNIPPETS,
+            title = "Quick Snippets",
+            subtitle = "Masked GSTIN, policy #, address & IDs for calls",
+            keywords = listOf("snippet", "readout", "read out", "gstin", "pan", "ifsc", "policy", "id", "card"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.CALL_QUEUE,
+            title = "Personal Call Queue",
+            subtitle = "Power-dial missed calls, contact tags, or custom list",
+            keywords = listOf("queue", "power dial", "power dialer", "missed", "batch", "redial"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.VOICE_MEMOS,
+            title = "Voice Memos",
+            subtitle = "Saved post-call audio notes & recordings",
+            keywords = listOf("voice", "memo", "audio", "recording", "mic"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.CALL_INSIGHTS,
+            title = "Call Insights & Carrier Quality",
+            subtitle = "Talk minutes, Dual-SIM call drops & spam trends",
+            keywords = listOf("insight", "stats", "analytics", "drop", "carrier", "sim", "report", "csv", "sheets"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.BLOCKED_NUMBERS,
+            title = "Blocked Numbers & Wildcard Rules",
+            subtitle = "Manage * and ? call blocking patterns & schedules",
+            keywords = listOf("block", "spam", "wildcard", "pattern", "blacklist", "telemarketer", "dnd", "140"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.DELIVERY_PASS,
+            title = "Delivery / Ride Pass (30m)",
+            subtitle = "Temporarily allow unknown delivery & ride callers",
+            keywords = listOf("delivery", "ride", "pass", "swiggy", "zomato", "uber", "ola", "amazon", "courier", "unknown"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.RECEIVE_UPI_QR,
+            title = "Receive UPI QR",
+            subtitle = "Show your offline UPI QR code to receive payment",
+            keywords = listOf("qr", "receive", "upi", "scan", "collect"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.HELPLINES_IVR,
+            title = "Helplines & IVR Directory",
+            subtitle = "Offline toll-free 1800 numbers & DTMF shortcuts",
+            keywords = listOf("helpline", "ivr", "1800", "bank", "support", "customer care", "toll free"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.LENS_SCAN,
+            title = "Scan with Google Lens",
+            subtitle = "Scan business cards, numbers & UPI QR codes",
+            keywords = listOf("lens", "scan", "camera", "ocr", "business card", "photo"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.VAULT_BACKUP,
+            title = "MyPhone Vault Backup",
+            subtitle = "Export or restore rules, notes, snippets & settings",
+            keywords = listOf("vault", "backup", "export", "restore", "import", "json", "drive"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.SETTINGS,
+            title = "Settings & Privacy",
+            subtitle = "Flash alert, vibration, auto-mute, biometric lock & theme",
+            keywords = listOf(
+                "settings", "flash", "vibrate", "vibration", "ringtone", "biometric", "fingerprint",
+                "mute", "speaker", "theme", "dark", "quiet", "work sim", "speed dial", "voicemail",
+                "whisper", "my card", "vip", "calendar",
+            ),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.CALL_HISTORY,
+            title = "Call History",
+            subtitle = "View full recent call log",
+            keywords = listOf("history", "recents", "call log"),
+        ),
+    )
+
+    fun matchQuickActions(query: String, limit: Int = 6): List<AppQuickAction> {
+        val trimmed = query.trim().lowercase(Locale.ROOT)
+        if (trimmed.length < 2) return emptyList()
+        val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
+
+        return allQuickActions
+            .mapNotNull { action ->
+                val titleLower = action.title.lowercase(Locale.ROOT)
+                val subtitleLower = action.subtitle.lowercase(Locale.ROOT)
+                val haystack = buildString {
+                    append(titleLower)
+                    append(' ')
+                    append(subtitleLower)
+                    action.keywords.forEach { kw ->
+                        append(' ')
+                        append(kw.lowercase(Locale.ROOT))
+                    }
+                }
+                val allTokensMatch = tokens.all { token -> haystack.contains(token) }
+                if (!allTokensMatch) return@mapNotNull null
+
+                // Rank exact / prefix title & keyword matches ahead of broad subtitle hits
+                val score = when {
+                    titleLower.startsWith(trimmed) -> 100
+                    action.keywords.any { it.equals(trimmed, ignoreCase = true) } -> 90
+                    action.keywords.any { it.startsWith(trimmed, ignoreCase = true) } -> 80
+                    titleLower.contains(trimmed) -> 70
+                    action.keywords.any { kw -> tokens.any { t -> kw.startsWith(t, ignoreCase = true) } } -> 60
+                    else -> 40
+                }
+                action to score
+            }
+            .sortedByDescending { it.second }
+            .take(limit)
+            .map { it.first }
+    }
+
     fun search(
         query: String,
         contacts: List<PhoneContact>,
@@ -52,6 +207,8 @@ object UniversalSearchEngine {
             }
             return false
         }
+
+        val matchedActions = matchQuickActions(trimmed)
 
         val matchedContacts = contacts.filter { contact ->
             contact.displayName.lowercase(Locale.ROOT).contains(qLower) ||
@@ -104,6 +261,7 @@ object UniversalSearchEngine {
         }.take(20)
 
         return UniversalSearchResults(
+            actions = matchedActions,
             contacts = matchedContacts,
             callNotes = matchedNotes,
             voiceMemos = matchedVoiceMemos,

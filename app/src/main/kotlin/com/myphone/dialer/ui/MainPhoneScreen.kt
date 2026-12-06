@@ -67,9 +67,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.KeyboardVoice
+import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
@@ -161,6 +164,7 @@ import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.domain.notes.SmartNoteActionExtractor
+import com.myphone.dialer.domain.search.AppQuickActionId
 import com.myphone.dialer.domain.search.UniversalSearchResults
 import com.myphone.dialer.system.BiometricHub
 import com.myphone.dialer.system.BiometricPrivacyHelper
@@ -1933,8 +1937,79 @@ fun MainPhoneScreen(
                                     onOpenContact = { selectedContactForDetail = it },
                                     onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
                                     onOpenPaymentLedger = {
-                                        paymentLedgerDialogPrefill = null
-                                        showPaymentLedgerDialog = true
+                                        openProtectedHub(
+                                            hub = BiometricHub.PAYMENT_LEDGER,
+                                            isLocked = settings.biometricLockPaymentLedger,
+                                            title = "Unlock Payment Ledger",
+                                            onAllowed = {
+                                                paymentLedgerDialogPrefill = null
+                                                showPaymentLedgerDialog = true
+                                            },
+                                        )
+                                    },
+                                    onExecuteQuickAction = { actionId ->
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        viewModel.setSearchQuery("")
+                                        when (actionId) {
+                                            AppQuickActionId.GUEST_DIALER ->
+                                                viewModel.setGuestDialerModeEnabled(true)
+                                            AppQuickActionId.PAYMENT_LEDGER ->
+                                                openProtectedHub(
+                                                    hub = BiometricHub.PAYMENT_LEDGER,
+                                                    isLocked = settings.biometricLockPaymentLedger,
+                                                    title = "Unlock Payment Ledger",
+                                                    onAllowed = {
+                                                        paymentLedgerDialogPrefill = null
+                                                        showPaymentLedgerDialog = true
+                                                    },
+                                                )
+                                            AppQuickActionId.QUICK_SNIPPETS ->
+                                                showQuickSnippetsDialog = true
+                                            AppQuickActionId.CALL_QUEUE ->
+                                                showCallQueueBuilderDialog = true
+                                            AppQuickActionId.VOICE_MEMOS ->
+                                                openProtectedHub(
+                                                    hub = BiometricHub.VOICE_MEMOS,
+                                                    isLocked = settings.biometricLockVoiceMemos,
+                                                    title = "Unlock Voice Memos",
+                                                    onAllowed = { showVoiceMemosDialog = true },
+                                                )
+                                            AppQuickActionId.CALL_INSIGHTS ->
+                                                openProtectedHub(
+                                                    hub = BiometricHub.CALL_INSIGHTS,
+                                                    isLocked = settings.biometricLockCallInsights,
+                                                    title = "Unlock Call Insights",
+                                                    onAllowed = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
+                                                )
+                                            AppQuickActionId.BLOCKED_NUMBERS ->
+                                                viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS)
+                                            AppQuickActionId.DELIVERY_PASS -> {
+                                                viewModel.setDeliveryPass(enabled = true, durationMillis = 30L * 60_000L)
+                                                Toast.makeText(
+                                                    context,
+                                                    "Delivery / Ride Pass active for 30 min",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                            AppQuickActionId.RECEIVE_UPI_QR ->
+                                                showReceiveUpiQrDialog = true
+                                            AppQuickActionId.HELPLINES_IVR ->
+                                                showHelplinesDialog = true
+                                            AppQuickActionId.LENS_SCAN ->
+                                                openLensHub(forContactForm = false)
+                                            AppQuickActionId.VAULT_BACKUP ->
+                                                openProtectedHub(
+                                                    hub = BiometricHub.VAULT_BACKUP,
+                                                    isLocked = settings.biometricLockVaultBackup,
+                                                    title = "Unlock Vault Backup",
+                                                    onAllowed = { viewModel.openSubDestination(SubDestination.SETTINGS) },
+                                                )
+                                            AppQuickActionId.SETTINGS ->
+                                                viewModel.openSubDestination(SubDestination.SETTINGS)
+                                            AppQuickActionId.CALL_HISTORY ->
+                                                viewModel.openSubDestination(SubDestination.CALL_HISTORY)
+                                        }
                                     },
                                 )
                             } else {
@@ -3075,7 +3150,7 @@ fun MainPhoneScreen(
 }
 
 @Composable
-private fun GooglePhoneSearchBar(
+internal fun GooglePhoneSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onOpenCallHistory: () -> Unit,
@@ -3147,7 +3222,7 @@ private fun GooglePhoneSearchBar(
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "Search contacts & places",
+                                    text = "Search all & actions",
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -3330,7 +3405,7 @@ private fun GooglePhoneSearchBar(
 }
 
 @Composable
-private fun SearchResultsOverlay(
+internal fun SearchResultsOverlay(
     query: String,
     matches: List<PhoneContact>,
     noteMatches: List<CallNoteSearchResult> = emptyList(),
@@ -3341,8 +3416,10 @@ private fun SearchResultsOverlay(
     onOpenContact: (PhoneContact) -> Unit,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onOpenPaymentLedger: (() -> Unit)? = null,
+    onExecuteQuickAction: ((AppQuickActionId) -> Unit)? = null,
 ) {
-    val hasAnyResults = matches.isNotEmpty() ||
+    val hasAnyResults = (universalResults.actions.isNotEmpty() && onExecuteQuickAction != null) ||
+        matches.isNotEmpty() ||
         noteMatches.isNotEmpty() ||
         universalResults.voiceMemos.isNotEmpty() ||
         universalResults.recentCalls.isNotEmpty() ||
@@ -3351,7 +3428,7 @@ private fun SearchResultsOverlay(
         EmptyStatePlaceholder(
             icon = Icons.Rounded.Search,
             title = "No matching results",
-            subtitle = "No contacts, notes, voice memos, recents, or payments matched \"$query\".",
+            subtitle = "No actions, contacts, notes, voice memos, recents, or payments matched \"$query\".",
         )
     } else {
         LazyColumn(
@@ -3383,6 +3460,74 @@ private fun SearchResultsOverlay(
                                 text = "Call $query",
                                 style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                                 color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+            if (universalResults.actions.isNotEmpty() && onExecuteQuickAction != null) {
+                item {
+                    SectionOverlineHeader(
+                        title = "Quick actions",
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("search_actions_section"),
+                    )
+                }
+                items(universalResults.actions, key = { "action_${it.id.name}" }) { action ->
+                    val icon = when (action.id) {
+                        AppQuickActionId.GUEST_DIALER -> Icons.Rounded.Lock
+                        AppQuickActionId.PAYMENT_LEDGER -> Icons.Rounded.Payments
+                        AppQuickActionId.QUICK_SNIPPETS -> Icons.Rounded.Badge
+                        AppQuickActionId.CALL_QUEUE -> Icons.Rounded.QueuePlayNext
+                        AppQuickActionId.VOICE_MEMOS -> Icons.Rounded.Mic
+                        AppQuickActionId.CALL_INSIGHTS -> Icons.Rounded.Insights
+                        AppQuickActionId.BLOCKED_NUMBERS -> Icons.Rounded.Block
+                        AppQuickActionId.DELIVERY_PASS -> Icons.Rounded.LocalShipping
+                        AppQuickActionId.RECEIVE_UPI_QR -> Icons.Rounded.QrCode2
+                        AppQuickActionId.HELPLINES_IVR -> Icons.Rounded.SupportAgent
+                        AppQuickActionId.LENS_SCAN -> Icons.Rounded.CameraAlt
+                        AppQuickActionId.VAULT_BACKUP -> Icons.Rounded.Backup
+                        AppQuickActionId.SETTINGS -> Icons.Rounded.Settings
+                        AppQuickActionId.CALL_HISTORY -> Icons.Rounded.History
+                    }
+                    TonalSurfaceCard(
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onExecuteQuickAction(action.id) }
+                            .testTag("search_action_${action.id.name.lowercase()}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = action.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Text(
+                                    text = action.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }

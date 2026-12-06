@@ -781,7 +781,7 @@ class SpecBugHuntRegressionSuiteTest {
 
             composeRule.waitForIdle()
             // Bug 6: Placeholder must be visible inside decorationBox (unoccluded) and search input must work
-            composeRule.onNodeWithText("Search contacts & places").assertIsDisplayed()
+            composeRule.onNodeWithText("Search all & actions").assertIsDisplayed()
             assertNoEmojisInSemanticsTree()
 
             composeRule.onNodeWithTag("main_search_input").performTextInput("Zara")
@@ -789,7 +789,7 @@ class SpecBugHuntRegressionSuiteTest {
             composeRule.onNodeWithText("Zara TestContact").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Clear search").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Search contacts & places").assertIsDisplayed()
+            composeRule.onNodeWithText("Search all & actions").assertIsDisplayed()
 
             // Bug 5: SubDestination.CALL_HISTORY must display Delivery Pass banner & Relock button
             viewModel.openSubDestination(SubDestination.CALL_HISTORY)

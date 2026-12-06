@@ -99,9 +99,15 @@ tags:
     id: "insights_call_drop_card"
 - tapOn: "Back"
 
-# 5. Guest Dialer Mode -> hides Recents/Contacts -> Unlock returns cleanly
-- tapOn: "More options"
-- tapOn: "Guest dialer mode"
+# 5. Unified Action Search ("guest") -> Guest Dialer Mode -> hides Recents/Contacts -> Unlock returns cleanly
+- tapOn:
+    id: "main_search_input"
+- inputText: "guest"
+- pressKey: enter
+- assertVisible:
+    id: "search_actions_section"
+- tapOn:
+    id: "search_action_guest_dialer"
 - assertVisible:
     id: "guest_dialer_overlay"
 - assertNotVisible:

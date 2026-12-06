@@ -358,7 +358,7 @@ class TypographyAndUiPolishTest {
                 themeMode = mode
                 composeRule.waitForIdle()
 
-                composeRule.onNodeWithText("Search contacts & places").assertIsDisplayed()
+                composeRule.onNodeWithText("Search all & actions").assertIsDisplayed()
                 val versionStyle = composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME}", useUnmergedTree = true)
                     .assertIsDisplayed()
                     .resolvedTextStyle()

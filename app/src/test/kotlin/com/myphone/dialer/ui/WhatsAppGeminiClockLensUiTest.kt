@@ -775,7 +775,7 @@ class WhatsAppGeminiClockLensUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Search contacts & places").assertIsDisplayed()
+        composeRule.onNodeWithText("Search all & actions").assertIsDisplayed()
         composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
         composeRule.onNodeWithTag("search_bar_lens_button").assertIsDisplayed()
         composeRule.onAllNodesWithText("Contacts").assertCountEquals(2)

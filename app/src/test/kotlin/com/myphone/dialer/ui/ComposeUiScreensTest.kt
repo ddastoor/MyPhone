@@ -341,7 +341,7 @@ class ComposeUiScreensTest {
             }
         }
 
-        composeRule.onNodeWithText("Search contacts & places").assertIsDisplayed()
+        composeRule.onNodeWithText("Search all & actions").assertIsDisplayed()
         composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
         composeRule.onNodeWithText("Set default").assertIsDisplayed()
         composeRule.onNodeWithText("Favorites").assertIsDisplayed()

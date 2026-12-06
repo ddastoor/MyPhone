@@ -6,7 +6,7 @@ tags:
 - launchApp
 - assertVisible:
     id: "search_bar_lens_button"
-- assertVisible: "Search contacts & places"
+- assertVisible: "Search all & actions"
 - assertVisible: "v1\\..*"
 
 # Verify bottom navigation tabs switch cleanly using deterministic tab tags
