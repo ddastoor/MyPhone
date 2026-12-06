@@ -76,12 +76,14 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.RingVolume
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -163,9 +165,14 @@ import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PaymentLedgerRepository
+import com.myphone.dialer.domain.contacts.ContactRelationshipTimelineBuilder
 import com.myphone.dialer.domain.notes.SmartNoteActionExtractor
 import com.myphone.dialer.domain.search.AppQuickActionId
 import com.myphone.dialer.domain.search.UniversalSearchResults
+import com.myphone.dialer.telecom.DailyDigestScheduler
+import com.myphone.dialer.telecom.SafeExitCallScheduler
+import com.myphone.dialer.ui.components.DailyDigestPreviewDialog
+import com.myphone.dialer.ui.components.SafeExitCallDialog
 import com.myphone.dialer.system.BiometricHub
 import com.myphone.dialer.system.BiometricPrivacyHelper
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
@@ -310,6 +317,8 @@ fun MainPhoneScreen(
     var showPaymentLedgerDialog by remember { mutableStateOf(false) }
     var showQuickSnippetsDialog by remember { mutableStateOf(false) }
     var showCallQueueBuilderDialog by remember { mutableStateOf(false) }
+    var showDailyDigestDialog by remember { mutableStateOf(false) }
+    var showSafeExitDialog by remember { mutableStateOf(false) }
     var talkingPointsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var contactCallPrefsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
@@ -1005,6 +1014,10 @@ fun MainPhoneScreen(
                             onAllowed = onUnlocked,
                         )
                     },
+                    onSetDailyDigestConfig = viewModel::setDailyDigestConfig,
+                    onOpenDailyDigestPreview = { showDailyDigestDialog = true },
+                    onSetSafeExitDefaults = viewModel::setSafeExitDefaults,
+                    onOpenSafeExitDialog = { showSafeExitDialog = true },
                 )
             }
 
@@ -1202,6 +1215,7 @@ fun MainPhoneScreen(
                                     },
                                     onOpenQuickSnippets = { showQuickSnippetsDialog = true },
                                     onOpenCallQueue = { showCallQueueBuilderDialog = true },
+                                    onOpenSafeExitCall = { showSafeExitDialog = true },
                                     onEnableGuestDialerMode = { viewModel.setGuestDialerModeEnabled(true) },
                                 )
 
@@ -2009,6 +2023,10 @@ fun MainPhoneScreen(
                                                 viewModel.openSubDestination(SubDestination.SETTINGS)
                                             AppQuickActionId.CALL_HISTORY ->
                                                 viewModel.openSubDestination(SubDestination.CALL_HISTORY)
+                                            AppQuickActionId.DAILY_DIGEST ->
+                                                showDailyDigestDialog = true
+                                            AppQuickActionId.SAFE_EXIT_CALL ->
+                                                showSafeExitDialog = true
                                         }
                                     },
                                 )
@@ -2584,6 +2602,27 @@ fun MainPhoneScreen(
                     viewModel.addTalkingPoint(freshContact.primaryNumber, text)
                 }
             },
+            relationshipTimeline = remember(
+                freshContact,
+                callLogs,
+                callNotes,
+                voiceNotes,
+                talkingPoints,
+                paymentLedger,
+                activeReminders,
+                defaultCountryIso,
+            ) {
+                ContactRelationshipTimelineBuilder.build(
+                    contact = freshContact,
+                    callLogs = callLogs,
+                    callNotes = callNotes,
+                    voiceMemos = voiceNotes,
+                    talkingPoints = talkingPoints,
+                    payments = paymentLedger,
+                    reminders = activeReminders,
+                    defaultCountryIso = defaultCountryIso,
+                )
+            },
         )
     }
 
@@ -2923,6 +2962,74 @@ fun MainPhoneScreen(
         )
     }
 
+    if (showDailyDigestDialog) {
+        val digestSummary = remember(callLogs, talkingPoints, activeReminders, defaultCountryIso) {
+            viewModel.evaluateDailyDigestNow()
+        }
+        DailyDigestPreviewDialog(
+            summary = digestSummary,
+            digestEnabled = settings.dailyDigestEnabled,
+            digestHour = settings.dailyDigestHour,
+            digestMinute = settings.dailyDigestMinute,
+            onStartCallQueue = {
+                val started = viewModel.startDailyDigestCallQueue()
+                showDailyDigestDialog = false
+                if (started) {
+                    viewModel.closeSubDestination()
+                    viewModel.selectTab(PhoneTab.RECENTS)
+                    Toast.makeText(context, "Daily Follow-Up Call Queue started", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onSendTestNotification = {
+                val sent = DailyDigestScheduler.showDigestNotificationIfNeeded(context, digestSummary)
+                Toast.makeText(
+                    context,
+                    if (sent) "Digest notification sent" else "No pending items to notify",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onOpenSettings = {
+                showDailyDigestDialog = false
+                viewModel.openSubDestination(SubDestination.SETTINGS)
+            },
+            onDismiss = { showDailyDigestDialog = false },
+        )
+    }
+
+    if (showSafeExitDialog) {
+        var armedSchedule by remember(showSafeExitDialog) {
+            mutableStateOf(viewModel.getScheduledSafeExitCall())
+        }
+        SafeExitCallDialog(
+            defaultCallerName = settings.safeExitCallerName,
+            defaultDelaySeconds = settings.safeExitDelaySeconds,
+            activeSchedule = armedSchedule,
+            onSchedule = { name, subtitle, delaySec ->
+                viewModel.setSafeExitDefaults(callerName = name, delaySeconds = delaySec)
+                val scheduled = viewModel.scheduleSafeExitCall(name, subtitle, delaySec)
+                armedSchedule = scheduled
+                showSafeExitDialog = false
+                Toast.makeText(
+                    context,
+                    if (scheduled != null) "Safe Exit call from $name armed in ${delaySec}s"
+                    else "Unable to schedule Safe Exit call",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onRingNow = { name, subtitle ->
+                viewModel.setSafeExitDefaults(callerName = name)
+                showSafeExitDialog = false
+                SafeExitCallScheduler.launchFakeIncomingCall(context, name, subtitle)
+            },
+            onCancelScheduled = {
+                viewModel.cancelSafeExitCall()
+                armedSchedule = null
+                Toast.makeText(context, "Safe Exit call cancelled", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showSafeExitDialog = false },
+        )
+    }
+
     if (showQuickSnippetsDialog) {
         QuickSnippetsDialog(
             snippets = quickSnippets,
@@ -3164,6 +3271,7 @@ internal fun GooglePhoneSearchBar(
     onOpenPaymentLedger: (() -> Unit)? = null,
     onOpenQuickSnippets: (() -> Unit)? = null,
     onOpenCallQueue: (() -> Unit)? = null,
+    onOpenSafeExitCall: (() -> Unit)? = null,
     onEnableGuestDialerMode: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -3379,6 +3487,17 @@ internal fun GooglePhoneSearchBar(
                             },
                         )
                     }
+                    if (onOpenSafeExitCall != null) {
+                        DropdownMenuItem(
+                            text = { Text("Safe exit call") },
+                            leadingIcon = { Icon(Icons.Rounded.RingVolume, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_safe_exit_call"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenSafeExitCall()
+                            },
+                        )
+                    }
                     if (onEnableGuestDialerMode != null) {
                         DropdownMenuItem(
                             text = { Text("Guest dialer mode") },
@@ -3491,6 +3610,8 @@ internal fun SearchResultsOverlay(
                         AppQuickActionId.VAULT_BACKUP -> Icons.Rounded.Backup
                         AppQuickActionId.SETTINGS -> Icons.Rounded.Settings
                         AppQuickActionId.CALL_HISTORY -> Icons.Rounded.History
+                        AppQuickActionId.DAILY_DIGEST -> Icons.Rounded.NotificationsActive
+                        AppQuickActionId.SAFE_EXIT_CALL -> Icons.Rounded.RingVolume
                     }
                     TonalSurfaceCard(
                         shape = RoundedCornerShape(18.dp),

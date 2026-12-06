@@ -19,6 +19,13 @@ class CallbackReminderBootReceiver : BroadcastReceiver() {
             context = app,
             repository = app.container.callbackRemindersRepository,
         )
+        val settings = app.container.settingsRepository.readSnapshotBlocking()
+        DailyDigestScheduler.syncSchedule(
+            context = app,
+            enabled = settings.dailyDigestEnabled,
+            hour = settings.dailyDigestHour,
+            minute = settings.dailyDigestMinute,
+        )
     }
 
     companion object {

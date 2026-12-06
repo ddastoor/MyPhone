@@ -201,6 +201,10 @@ fun SettingsScreen(
     onSetBiometricHubLocks: (paymentLedger: Boolean?, voiceMemos: Boolean?, callInsights: Boolean?, vaultBackup: Boolean?) -> Unit = { _, _, _, _ -> },
     onEnableGuestDialerMode: (() -> Unit)? = null,
     onRequireVaultAuth: ((onUnlocked: () -> Unit) -> Unit)? = null,
+    onSetDailyDigestConfig: (enabled: Boolean?, hour: Int?, minute: Int?) -> Unit = { _, _, _ -> },
+    onOpenDailyDigestPreview: (() -> Unit)? = null,
+    onSetSafeExitDefaults: (callerName: String?, delaySeconds: Int?) -> Unit = { _, _ -> },
+    onOpenSafeExitDialog: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -1028,6 +1032,67 @@ fun SettingsScreen(
                         onCheckedChange = { onSetBiometricHubLocks(null, null, null, it) },
                         switchModifier = Modifier.testTag("settings_biometric_lock_vault_switch"),
                     )
+                }
+            }
+
+            item {
+                SettingsGroupCard(title = "Daily Digest & Safe Exit") {
+                    SettingsSwitchRow(
+                        title = "End-of-Day Follow-Up Digest",
+                        subtitle = "Local daily notification at ${com.myphone.dialer.ui.components.formatDigestTimeLabel(settings.dailyDigestHour, settings.dailyDigestMinute)} (only fires when items are pending)",
+                        checked = settings.dailyDigestEnabled,
+                        onCheckedChange = { onSetDailyDigestConfig(it, null, null) },
+                        switchModifier = Modifier.testTag("settings_daily_digest_switch"),
+                    )
+                    if (settings.dailyDigestEnabled) {
+                        val digestPresets = listOf(
+                            Triple(18, 30, "6:30 PM"),
+                            Triple(19, 30, "7:30 PM"),
+                            Triple(20, 30, "8:30 PM"),
+                            Triple(21, 0, "9:00 PM"),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            digestPresets.forEach { (h, m, label) ->
+                                FilterChip(
+                                    selected = settings.dailyDigestHour == h && settings.dailyDigestMinute == m,
+                                    onClick = { onSetDailyDigestConfig(null, h, m) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("settings_digest_time_${h}_${m}"),
+                                )
+                            }
+                        }
+                    }
+                    if (onOpenDailyDigestPreview != null) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                        SettingsNavRow(
+                            title = "Preview today's follow-up digest",
+                            subtitle = "See unreturned missed calls, due callbacks & pending talking points",
+                            onClick = onOpenDailyDigestPreview,
+                            modifier = Modifier.testTag("settings_daily_digest_preview_row"),
+                        )
+                    }
+                    if (onOpenSafeExitDialog != null) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                        SettingsNavRow(
+                            title = "Safe Exit / Fake Incoming Call",
+                            subtitle = "Default: ${settings.safeExitCallerName} in ${settings.safeExitDelaySeconds}s (also available as a Quick Settings tile)",
+                            onClick = onOpenSafeExitDialog,
+                            modifier = Modifier.testTag("settings_safe_exit_row"),
+                        )
+                    }
                 }
             }
 

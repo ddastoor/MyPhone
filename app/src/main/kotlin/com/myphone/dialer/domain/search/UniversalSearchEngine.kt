@@ -23,6 +23,8 @@ enum class AppQuickActionId {
     VAULT_BACKUP,
     SETTINGS,
     CALL_HISTORY,
+    DAILY_DIGEST,
+    SAFE_EXIT_CALL,
 }
 
 data class AppQuickAction(
@@ -143,6 +145,18 @@ object UniversalSearchEngine {
             title = "Call History",
             subtitle = "View full recent call log",
             keywords = listOf("history", "recents", "call log"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.DAILY_DIGEST,
+            title = "End-of-Day Follow-Up Digest",
+            subtitle = "Review unreturned missed calls, due callbacks & talking points",
+            keywords = listOf("digest", "summary", "end of day", "eod", "follow up", "followup", "pending", "debt"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.SAFE_EXIT_CALL,
+            title = "Safe Exit / Fake Incoming Call",
+            subtitle = "Schedule a discreet simulated incoming call in 30s, 1m, or 2m",
+            keywords = listOf("safe exit", "fake call", "fake", "exit", "escape", "excuse", "simulate", "meeting exit"),
         ),
     )
 

@@ -138,7 +138,9 @@ import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.SimAccountOption
 import kotlinx.coroutines.launch
 import com.myphone.dialer.ui.components.CallbackReminderDialog
+import com.myphone.dialer.domain.contacts.ContactRelationshipTimeline
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.ContactRelationshipTimelineSection
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.PreCallContextDialog
@@ -446,6 +448,7 @@ fun ContactDetailSheet(
     onOpenCallPrefs: ((PhoneContact) -> Unit)? = null,
     calendarSuggestions: List<com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion> = emptyList(),
     onAddTalkingPoint: ((String) -> Unit)? = null,
+    relationshipTimeline: ContactRelationshipTimeline? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1467,6 +1470,15 @@ fun ContactDetailSheet(
                         }
                     }
                 }
+            }
+
+            if (relationshipTimeline != null) {
+                Spacer(Modifier.height(12.dp))
+                ContactRelationshipTimelineSection(
+                    timeline = relationshipTimeline,
+                    playingVoiceNoteId = playingVoiceNoteId,
+                    onTogglePlayVoiceNote = onTogglePlayVoiceNote,
+                )
             }
 
             if (recentCalls.isNotEmpty()) {

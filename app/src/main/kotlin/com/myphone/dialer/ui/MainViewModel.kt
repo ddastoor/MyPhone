@@ -1541,6 +1541,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { container.settingsRepository.setGuestDialerModeEnabled(enabled) }
     }
 
+    fun setDailyDigestConfig(enabled: Boolean? = null, hour: Int? = null, minute: Int? = null) {
+        viewModelScope.launch {
+            container.settingsRepository.setDailyDigestConfig(enabled = enabled, hour = hour, minute = minute)
+            val updated = container.settingsRepository.readSnapshotBlocking()
+            com.myphone.dialer.telecom.DailyDigestScheduler.syncSchedule(
+                context = getApplication(),
+                enabled = updated.dailyDigestEnabled,
+                hour = updated.dailyDigestHour,
+                minute = updated.dailyDigestMinute,
+            )
+        }
+    }
+
+    fun evaluateDailyDigestNow(): com.myphone.dialer.domain.digest.DailyDigestSummary =
+        com.myphone.dialer.domain.digest.DailyDigestEvaluator.evaluate(
+            callLogs = callLogsFlow.value,
+            talkingPoints = talkingPointsFlow.value,
+            reminders = activeReminders.value,
+            defaultCountryIso = container.settingsRepository.resolveDefaultCountryIso(),
+        )
+
+    fun startDailyDigestCallQueue(): Boolean {
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
+        val summary = evaluateDailyDigestNow()
+        val targets = summary.buildCallQueueTargets(iso)
+        if (targets.isEmpty()) return false
+        startCallQueue("Daily Follow-Ups", targets.map { (num, name) -> num to (name ?: num) })
+        return true
+    }
+
+    fun setSafeExitDefaults(callerName: String? = null, delaySeconds: Int? = null) {
+        viewModelScope.launch {
+            container.settingsRepository.setSafeExitDefaults(
+                callerName = callerName,
+                delaySeconds = delaySeconds,
+            )
+        }
+    }
+
+    fun scheduleSafeExitCall(
+        callerName: String,
+        callerSubtitle: String = "Mobile",
+        delaySeconds: Int,
+    ): com.myphone.dialer.telecom.SafeExitScheduleState? =
+        com.myphone.dialer.telecom.SafeExitCallScheduler.schedule(
+            context = getApplication(),
+            callerName = callerName,
+            callerSubtitle = callerSubtitle,
+            delaySeconds = delaySeconds,
+        )
+
+    fun cancelSafeExitCall() {
+        com.myphone.dialer.telecom.SafeExitCallScheduler.cancel(getApplication())
+    }
+
+    fun getScheduledSafeExitCall(): com.myphone.dialer.telecom.SafeExitScheduleState? =
+        com.myphone.dialer.telecom.SafeExitCallScheduler.getScheduledState(getApplication())
+
     override fun onCleared() {
         reminderWatcherScope.cancel()
         voiceNoteRecorderController.release()

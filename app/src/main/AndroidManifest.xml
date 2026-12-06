@@ -404,11 +404,39 @@
             </intent-filter>
         </service>
 
+        <activity
+            android:name=".ui.incall.FakeIncomingCallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.Phone.InCall"
+            android:turnScreenOn="true" />
+
+        <receiver
+            android:name=".telecom.DailyDigestReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".telecom.SafeExitCallReceiver"
+            android:exported="false" />
+
         <service
             android:name=".system.GuestDialerTileService"
             android:exported="true"
             android:icon="@drawable/ic_shield_tile"
             android:label="@string/tile_guest_dialer_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".system.SafeExitTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_shield_tile"
+            android:label="@string/tile_safe_exit_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

@@ -171,6 +171,11 @@ data class AppSettings(
     val biometricLockCallInsights: Boolean = false,
     val biometricLockVaultBackup: Boolean = false,
     val guestDialerModeEnabled: Boolean = false,
+    val dailyDigestEnabled: Boolean = false,
+    val dailyDigestHour: Int = 19,
+    val dailyDigestMinute: Int = 30,
+    val safeExitCallerName: String = "Office",
+    val safeExitDelaySeconds: Int = 30,
 ) {
     fun isStrictFocusShieldActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         strictFocusShieldEnabled && (strictFocusShieldUntilMillis == 0L || nowMillis < strictFocusShieldUntilMillis)
@@ -509,6 +514,24 @@ class SettingsRepository(
         it[KEY_GUEST_DIALER_MODE_ENABLED] = enabled
     }
 
+    suspend fun setDailyDigestConfig(
+        enabled: Boolean? = null,
+        hour: Int? = null,
+        minute: Int? = null,
+    ) = updatePreference { prefs ->
+        enabled?.let { prefs[KEY_DAILY_DIGEST_ENABLED] = it }
+        hour?.let { prefs[KEY_DAILY_DIGEST_HOUR] = it.coerceIn(0, 23) }
+        minute?.let { prefs[KEY_DAILY_DIGEST_MINUTE] = it.coerceIn(0, 59) }
+    }
+
+    suspend fun setSafeExitDefaults(
+        callerName: String? = null,
+        delaySeconds: Int? = null,
+    ) = updatePreference { prefs ->
+        callerName?.let { prefs[KEY_SAFE_EXIT_CALLER_NAME] = it.trim().ifBlank { "Office" } }
+        delaySeconds?.let { prefs[KEY_SAFE_EXIT_DELAY_SECONDS] = it.coerceIn(5, 600) }
+    }
+
     suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
         val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
         val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
@@ -599,6 +622,11 @@ class SettingsRepository(
             prefs[KEY_BIOMETRIC_LOCK_VOICE_MEMOS] = dto.biometricLockVoiceMemos
             prefs[KEY_BIOMETRIC_LOCK_CALL_INSIGHTS] = dto.biometricLockCallInsights
             prefs[KEY_BIOMETRIC_LOCK_VAULT_BACKUP] = dto.biometricLockVaultBackup
+            prefs[KEY_DAILY_DIGEST_ENABLED] = dto.dailyDigestEnabled
+            prefs[KEY_DAILY_DIGEST_HOUR] = dto.dailyDigestHour.coerceIn(0, 23)
+            prefs[KEY_DAILY_DIGEST_MINUTE] = dto.dailyDigestMinute.coerceIn(0, 59)
+            prefs[KEY_SAFE_EXIT_CALLER_NAME] = dto.safeExitCallerName.trim().ifBlank { "Office" }
+            prefs[KEY_SAFE_EXIT_DELAY_SECONDS] = dto.safeExitDelaySeconds.coerceIn(5, 600)
         }
     }
 
@@ -720,6 +748,11 @@ class SettingsRepository(
             biometricLockCallInsights = prefs[KEY_BIOMETRIC_LOCK_CALL_INSIGHTS] ?: false,
             biometricLockVaultBackup = prefs[KEY_BIOMETRIC_LOCK_VAULT_BACKUP] ?: false,
             guestDialerModeEnabled = prefs[KEY_GUEST_DIALER_MODE_ENABLED] ?: false,
+            dailyDigestEnabled = prefs[KEY_DAILY_DIGEST_ENABLED] ?: false,
+            dailyDigestHour = (prefs[KEY_DAILY_DIGEST_HOUR] ?: 19).coerceIn(0, 23),
+            dailyDigestMinute = (prefs[KEY_DAILY_DIGEST_MINUTE] ?: 30).coerceIn(0, 59),
+            safeExitCallerName = (prefs[KEY_SAFE_EXIT_CALLER_NAME] ?: "Office").ifBlank { "Office" },
+            safeExitDelaySeconds = (prefs[KEY_SAFE_EXIT_DELAY_SECONDS] ?: 30).coerceIn(5, 600),
         )
     }
 
@@ -785,5 +818,10 @@ class SettingsRepository(
         private val KEY_BIOMETRIC_LOCK_CALL_INSIGHTS = booleanPreferencesKey("biometric_lock_call_insights")
         private val KEY_BIOMETRIC_LOCK_VAULT_BACKUP = booleanPreferencesKey("biometric_lock_vault_backup")
         private val KEY_GUEST_DIALER_MODE_ENABLED = booleanPreferencesKey("guest_dialer_mode_enabled")
+        private val KEY_DAILY_DIGEST_ENABLED = booleanPreferencesKey("daily_digest_enabled")
+        private val KEY_DAILY_DIGEST_HOUR = intPreferencesKey("daily_digest_hour")
+        private val KEY_DAILY_DIGEST_MINUTE = intPreferencesKey("daily_digest_minute")
+        private val KEY_SAFE_EXIT_CALLER_NAME = stringPreferencesKey("safe_exit_caller_name")
+        private val KEY_SAFE_EXIT_DELAY_SECONDS = intPreferencesKey("safe_exit_delay_seconds")
     }
 }

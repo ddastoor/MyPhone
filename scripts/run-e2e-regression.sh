@@ -38,7 +38,10 @@ adb -s "$SERIAL" shell "content delete --uri 'content://com.android.contacts/raw
 
 adb -s "$SERIAL" logcat -c
 
-TODAY_MMDD="$(date +%m-%d)"
+TODAY_MMDD="$(adb -s "$SERIAL" shell date +%m-%d 2>/dev/null | tr -d '\r\n')"
+if [ -z "$TODAY_MMDD" ]; then
+  TODAY_MMDD="$(date +%m-%d)"
+fi
 echo "==> Running Maestro E2E regression flows (TODAY_MMDD=$TODAY_MMDD)..."
 maestro --platform android --udid "$SERIAL" test \
   -e "TODAY_MMDD=$TODAY_MMDD" \

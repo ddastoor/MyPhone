@@ -81,6 +81,11 @@ data class VaultAppSettingsDto(
     val biometricLockVoiceMemos: Boolean = false,
     val biometricLockCallInsights: Boolean = false,
     val biometricLockVaultBackup: Boolean = false,
+    val dailyDigestEnabled: Boolean = false,
+    val dailyDigestHour: Int = 19,
+    val dailyDigestMinute: Int = 30,
+    val safeExitCallerName: String = "Office",
+    val safeExitDelaySeconds: Int = 30,
 )
 
 @Serializable
@@ -911,6 +916,11 @@ class VaultBackupRepository(
         biometricLockVoiceMemos = biometricLockVoiceMemos,
         biometricLockCallInsights = biometricLockCallInsights,
         biometricLockVaultBackup = biometricLockVaultBackup,
+        dailyDigestEnabled = dailyDigestEnabled,
+        dailyDigestHour = dailyDigestHour,
+        dailyDigestMinute = dailyDigestMinute,
+        safeExitCallerName = safeExitCallerName,
+        safeExitDelaySeconds = safeExitDelaySeconds,
     )
 
     companion object {

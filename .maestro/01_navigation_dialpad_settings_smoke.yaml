@@ -70,6 +70,8 @@ tags:
 - scrollUntilVisible:
     element: "VIP & call priority"
     direction: DOWN
+    speed: 65
+    timeout: 35000
 - assertVisible: "VIP urgent ring escalation"
 - tapOn: "Manage VIP contacts"
 - assertVisible: "Manage VIP contacts"

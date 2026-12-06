@@ -5,6 +5,7 @@ flows:
   - 04_lens_ocr_import_and_callback_reminder.yaml
   - 05_v120_power_features_and_modals.yaml
   - 06_v121_ten_new_features.yaml
+  - 07_v122_digest_timeline_safe_exit.yaml
 executionOrder:
   continueOnFailure: true
   flowsOrder:
@@ -14,3 +15,4 @@ executionOrder:
     - 04_lens_ocr_import_and_callback_reminder
     - 05_v120_power_features_and_modals
     - 06_v121_ten_new_features
+    - 07_v122_digest_timeline_safe_exit

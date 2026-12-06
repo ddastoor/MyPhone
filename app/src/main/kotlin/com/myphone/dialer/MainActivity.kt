@@ -138,7 +138,8 @@ class MainActivity : ComponentActivity() {
         intent?.action == ACTION_PROCESS_TEXT_DIAL ||
             intent?.action == ACTION_TOGGLE_SPAM_SHIELD ||
             intent?.action == ACTION_IMPORT_SHARED_CONTACT ||
-            intent?.action == ACTION_OPEN_VOICE_MEMOS
+            intent?.action == ACTION_OPEN_VOICE_MEMOS ||
+            intent?.action == ACTION_START_DIGEST_QUEUE
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
@@ -176,6 +177,10 @@ class MainActivity : ComponentActivity() {
             ACTION_OPEN_VOICE_MEMOS -> {
                 mainViewModel.requestOpenVoiceMemosHub()
             }
+            ACTION_START_DIGEST_QUEUE -> {
+                mainViewModel.selectTab(PhoneTab.RECENTS)
+                mainViewModel.startDailyDigestCallQueue()
+            }
             Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
                 val data: Uri? = intent.data
                 val type = intent.type
@@ -199,6 +204,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_TOGGLE_SPAM_SHIELD = "com.myphone.dialer.action.TOGGLE_SPAM_SHIELD"
         const val ACTION_IMPORT_SHARED_CONTACT = "com.myphone.dialer.action.IMPORT_SHARED_CONTACT"
         const val ACTION_OPEN_VOICE_MEMOS = "com.myphone.dialer.action.OPEN_VOICE_MEMOS"
+        const val ACTION_START_DIGEST_QUEUE = "com.myphone.dialer.action.START_DIGEST_QUEUE"
         const val EXTRA_DIAL_NUMBER = "extra_dial_number"
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val EXTRA_SHARED_NAME = "extra_shared_name"

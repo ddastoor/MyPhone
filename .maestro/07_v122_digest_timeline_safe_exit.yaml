@@ -1,0 +1,67 @@
+appId: com.myphone.dialer
+tags:
+  - v122
+  - regression
+---
+- launchApp
+
+# 1. Unified Action Search -> End-of-Day Follow-Up Digest preview
+- tapOn:
+    id: "main_search_input"
+- inputText: "digest"
+- pressKey: enter
+- assertVisible:
+    id: "search_actions_section"
+- tapOn:
+    id: "search_action_daily_digest"
+- assertVisible:
+    id: "daily_digest_dialog"
+- tapOn: "Close"
+
+# 2. Contact Detail -> Unified Relationship Timeline card & filter chips
+- tapOn:
+    id: "nav_tab_contacts"
+- scrollUntilVisible:
+    element: "Khushnaz E2E"
+    direction: DOWN
+- tapOn: "Khushnaz E2E"
+- scrollUntilVisible:
+    element:
+      id: "contact_relationship_timeline_card"
+    direction: DOWN
+- assertVisible:
+    id: "contact_relationship_timeline_card"
+- tapOn:
+    id: "timeline_filter_calls"
+- tapOn:
+    id: "timeline_filter_all"
+- pressKey: back
+
+# 3. Unified Action Search -> Safe Exit / Fake Incoming Call -> Ring now -> Answer -> End
+- tapOn:
+    id: "nav_tab_recents"
+- tapOn:
+    id: "main_search_input"
+- inputText: "safe exit"
+- pressKey: enter
+- assertVisible:
+    id: "search_action_safe_exit_call"
+- tapOn:
+    id: "search_action_safe_exit_call"
+- assertVisible:
+    id: "safe_exit_dialog"
+- tapOn:
+    id: "safe_exit_preset_mom"
+- tapOn:
+    id: "safe_exit_ring_now_button"
+- assertVisible:
+    id: "fake_incoming_call_screen"
+- assertVisible: "Mom"
+- tapOn:
+    id: "fake_call_answer_button"
+- assertVisible:
+    id: "fake_call_end_button"
+- tapOn:
+    id: "fake_call_end_button"
+- assertVisible:
+    id: "nav_tab_recents"
