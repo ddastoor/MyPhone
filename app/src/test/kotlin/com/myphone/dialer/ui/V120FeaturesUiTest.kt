@@ -4,6 +4,7 @@ import android.telecom.Call
 import android.telecom.Connection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -310,5 +311,62 @@ class V120FeaturesUiTest {
         composeRule.onNodeWithTag("settings_work_sim_quiet_row").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("work_sim_quiet_dialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun recentsScreen_autoScrollsToRevealPrependedTodayBlockedCallAboveYesterday() {
+        val now = System.currentTimeMillis()
+        val yesterdayEntries = (1..10).map { idx ->
+            val entry = CallLogEntry(
+                id = idx.toLong(),
+                number = "+9198222333%02d".format(idx),
+                cachedName = null,
+                type = CallDirectionType.OUTGOING,
+                timestampMillis = now - 86_400_000L - idx * 60_000L,
+            )
+            GroupedCallLogItem(entry, listOf(entry), 1, DayBucket.YESTERDAY)
+        }
+        val groupsState = mutableStateOf(yesterdayEntries)
+
+        composeRule.setContent {
+            MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    RecentsScreen(
+                        groupedCalls = groupsState.value,
+                        activeFilter = RecentsFilter.ALL,
+                        onSelectFilter = {},
+                        onCallNumber = {},
+                        onMessageNumber = {},
+                        onEditBeforeCall = {},
+                        onCreateContact = {},
+                        onBlockWithPattern = {},
+                        onDeleteCallEntry = {},
+                        allCallLogs = groupsState.value.map { it.primaryEntry },
+                        contacts = emptyList(),
+                        defaultCountryIso = "IN",
+                        occasionToday = LocalDate.of(2026, 12, 6),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Yesterday").assertIsDisplayed()
+
+        // Prepend a brand-new Today blocked call while the user is at the top of Recents
+        val blockedEntry = CallLogEntry(
+            id = -1_000_001L,
+            number = "+911409998888",
+            cachedName = null,
+            type = CallDirectionType.BLOCKED,
+            timestampMillis = now,
+            blockReasonLabel = "Blocked by pattern 140*",
+        )
+        groupsState.value = listOf(
+            GroupedCallLogItem(blockedEntry, listOf(blockedEntry), 1, DayBucket.TODAY),
+        ) + yesterdayEntries
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Today").assertIsDisplayed()
+        composeRule.onNodeWithText("Blocked by pattern 140*", substring = true).assertIsDisplayed()
     }
 }

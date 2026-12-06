@@ -33,6 +33,9 @@ adb -s "$SERIAL" shell cmd role add-role-holder android.app.role.DIALER com.myph
 adb -s "$SERIAL" shell cmd role add-role-holder android.app.role.CALL_SCREENING com.myphone.dialer >/dev/null 2>&1 || true
 adb -s "$SERIAL" shell appops set com.myphone.dialer SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
 
+echo "==> Cleaning any stale E2E fixture contacts on $SERIAL..."
+adb -s "$SERIAL" shell "content delete --uri 'content://com.android.contacts/raw_contacts?caller_is_syncadapter=true' --where \"display_name IN ('Khushnaz E2E', 'Rohan Desai')\"" >/dev/null 2>&1 || true
+
 adb -s "$SERIAL" logcat -c
 
 TODAY_MMDD="$(date +%m-%d)"

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Unattended headless Android emulator runner for AI/CI workflows.
+# Unattended parallel-capable headless Android emulator runner for AI/CI workflows.
+# Supports concurrent isolated KVM instances across separate projects (ports 5554, 5556, ...)
+# using -read-only snapshot overlays, per-slot flock locking, and host RAM guardrails.
+#
 # Usage:
-#   android-headless-runner [--avd <name> | --atd | --compact] -- <command...>
+#   android-headless-runner [--avd <name> | --atd | --compact] [--max-slots <N>] -- <command...>
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
@@ -12,6 +15,10 @@ export MAESTRO_CLI_NO_ANALYTICS=1
 export MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
 
 AVD="agent_phone"
+MAX_SLOTS="${ANDROID_HEADLESS_MAX_SLOTS:-2}"
+MIN_RAM_EXTRA_SLOT_MIB="${ANDROID_HEADLESS_MIN_RAM_MIB:-3200}"
+LOCK_TIMEOUT_SEC="${ANDROID_HEADLESS_LOCK_TIMEOUT_SEC:-600}"
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --avd)
@@ -26,12 +33,16 @@ while [[ $# -gt 0 ]]; do
       AVD="agent_small_phone"
       shift
       ;;
+    --max-slots)
+      MAX_SLOTS="${2:?Missing slot count after --max-slots}"
+      shift 2
+      ;;
     --)
       shift
       break
       ;;
     -h|--help)
-      echo "Usage: android-headless-runner [--avd <name> | --atd | --compact] -- <command...>"
+      echo "Usage: android-headless-runner [--avd <name> | --atd | --compact] [--max-slots <N>] -- <command...>"
       exit 0
       ;;
     *)
@@ -41,40 +52,64 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $# -eq 0 ]]; then
-  echo "ERROR: Missing command to run. Usage: android-headless-runner [--avd <name> | --atd] -- <command...>" >&2
+  echo "ERROR: Missing command to run. Usage: android-headless-runner [--avd <name> | --atd | --compact] [--max-slots <N>] -- <command...>" >&2
   exit 2
 fi
+
+if ! [[ "$MAX_SLOTS" =~ ^[1-4]$ ]]; then
+  echo "ERROR: --max-slots must be between 1 and 4 (got: $MAX_SLOTS)" >&2
+  exit 2
+fi
+
+# Ensure ADB server is up BEFORE acquiring flock so the adb daemon never inherits lock FD 9.
+adb start-server >/dev/null 2>&1 || true
 
 STARTED_EMULATOR=0
 EMU_PID=""
 SERIAL=""
+SLOT_PORT=""
+LOCK_FILE=""
+BOOT_AVD="$AVD"
 
-LOCK_FILE="/tmp/android-headless-runner.lock"
-exec 9>"$LOCK_FILE"
-if command -v flock >/dev/null 2>&1; then
-  echo "==> Waiting for exclusive emulator runner lock ($LOCK_FILE)..."
-  flock -w 600 9 || {
-    echo "ERROR: Timed out waiting for $LOCK_FILE" >&2
-    exit 1
-  }
-fi
+get_mem_avail_mib() {
+  awk '/^MemAvailable:/ { printf "%d", $2 / 1024 }' /proc/meminfo 2>/dev/null || echo 0
+}
 
-# Wait if any other session's unlocked foreign AVD is currently running so Maestro TCP 7001 does not collide
-FOREIGN_DEADLINE=$((SECONDS + 180))
-while [[ $SECONDS -lt $FOREIGN_DEADLINE ]]; do
-  FOREIGN_FOUND=""
-  for candidate in $(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ { print $1 }'); do
-    CAND_AVD="$(adb -s "$candidate" emu avd name 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
-    if [[ "$CAND_AVD" != "$AVD" ]]; then
-      FOREIGN_FOUND="$candidate ($CAND_AVD)"
-      break
-    fi
-  done
-  if [[ -z "$FOREIGN_FOUND" ]]; then
-    break
+is_port_occupied() {
+  local port="$1"
+  if adb devices 2>/dev/null | awk 'NR>1 { print $1 }' | grep -qx "emulator-${port}"; then
+    return 0
   fi
-  echo "==> Waiting for active foreign emulator $FOREIGN_FOUND to finish..."
-  sleep 5
+  if command -v ss >/dev/null 2>&1; then
+    if ss -ltn 2>/dev/null | awk '{ print $4 }' | grep -qE "(^|:)${port}$"; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+count_active_emulators() {
+  adb devices 2>/dev/null | awk 'NR>1 && $1 ~ /^emulator-/ { c++ } END { print c + 0 }'
+}
+
+is_avd_rw_locked() {
+  local avd="$1"
+  local line
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    if [[ "$line" == *" -avd ${avd} "* || "$line" == *" -avd ${avd}" || "$line" == *" -avd=${avd} "* || "$line" == *" -avd=${avd}" ]]; then
+      if [[ "$line" != *" -read-only"* ]]; then
+        return 0
+      fi
+    fi
+  done < <(pgrep -a 'qemu-system' 2>/dev/null || true)
+  return 1
+}
+
+# Build candidate even console ports: 5554, 5556, 5558, 5560
+CANDIDATE_PORTS=()
+for ((i = 0; i < MAX_SLOTS; i++)); do
+  CANDIDATE_PORTS+=($((5554 + i * 2)))
 done
 
 cleanup() {
@@ -92,104 +127,153 @@ cleanup() {
       done
       if kill -0 "$EMU_PID" >/dev/null 2>&1; then
         kill "$EMU_PID" >/dev/null 2>&1 || true
+        sleep 2
       fi
+      if kill -0 "$EMU_PID" >/dev/null 2>&1; then
+        kill -9 "$EMU_PID" >/dev/null 2>&1 || true
+      fi
+    fi
+    if [[ -n "$SERIAL" ]]; then
+      for _ in $(seq 1 8); do
+        if ! adb devices 2>/dev/null | awk 'NR>1 { print $1 }' | grep -qx "$SERIAL"; then
+          break
+        fi
+        sleep 1
+      done
     fi
   fi
   exit "$exit_code"
 }
 trap cleanup EXIT INT TERM
 
-# Check if the requested AVD is already online and fully booted
-EXISTING_SERIAL=""
-for candidate in $(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" { print $1 }'); do
-  CAND_AVD="$(adb -s "$candidate" emu avd name 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
-  CAND_BOOT="$(adb -s "$candidate" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
-  if [[ "$CAND_AVD" == "$AVD" && "$CAND_BOOT" == "1" ]]; then
-    EXISTING_SERIAL="$candidate"
-    break
-  fi
-done
-if [[ -n "$EXISTING_SERIAL" ]]; then
-  SERIAL="$EXISTING_SERIAL"
-  echo "==> Reusing running emulator ($AVD): $SERIAL"
-else
-  # Free idle Gradle/Kotlin daemon RAM on 15 GiB hosts before booting QEMU/KVM
-  MEM_AVAIL_MIB="$(awk '/^MemAvailable:/ { printf "%d", $2 / 1024 }' /proc/meminfo 2>/dev/null || echo 0)"
-  if [[ "$MEM_AVAIL_MIB" -lt 6000 ]]; then
-    echo "==> Available RAM is ${MEM_AVAIL_MIB} MiB (< 6000 MiB); stopping idle Gradle daemons..."
-    if [[ -x ./gradlew ]]; then
-      ./gradlew --stop >/dev/null 2>&1 || true
-    fi
-    pkill -f 'org.gradle.launcher.daemon.bootstrap.GradleDaemon' >/dev/null 2>&1 || true
-    sleep 2
-  fi
+# Acquire an isolated emulator slot (5554, 5556, ...) via non-blocking flock + RAM guardrail.
+ACQUIRE_DEADLINE=$((SECONDS + LOCK_TIMEOUT_SEC))
+LAST_WAIT_LOG=-100
+while [[ $SECONDS -lt $ACQUIRE_DEADLINE ]]; do
+  ACTIVE_COUNT="$(count_active_emulators)"
+  MEM_AVAIL_MIB="$(get_mem_avail_mib)"
 
-  LOG_FILE="/tmp/emulator-${AVD}.log"
-  echo "==> Starting headless emulator '$AVD' (log: $LOG_FILE)..."
-  emulator -avd "$AVD" \
-    -no-window \
-    -no-audio \
-    -no-boot-anim \
-    -no-snapshot-save \
-    -gpu swiftshader_indirect \
-    -memory 2048 \
-    >"$LOG_FILE" 2>&1 &
-  EMU_PID=$!
-  STARTED_EMULATOR=1
-
-  # Wait up to 150s for OUR emulator's ADB serial & full Android boot
-  EXISTING_BEFORE="$(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ { print $1 }')"
-  DEADLINE=$((SECONDS + 150))
-  while [[ $SECONDS -lt $DEADLINE ]]; do
-    if ! kill -0 "$EMU_PID" >/dev/null 2>&1; then
-      echo "ERROR: Emulator process exited prematurely. Last log lines:" >&2
-      tail -n 40 "$LOG_FILE" >&2 || true
-      exit 1
-    fi
-
-    if [[ -z "$SERIAL" ]]; then
-      for candidate in $(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" { print $1 }'); do
-        if ! printf '%s\n' "$EXISTING_BEFORE" | grep -qx "$candidate"; then
-          CAND_AVD="$(adb -s "$candidate" emu avd name 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
-          if [[ -z "$CAND_AVD" || "$CAND_AVD" == "$AVD" ]]; then
-            SERIAL="$candidate"
-            break
-          fi
-        fi
-      done
-    fi
-
-    if [[ -n "$SERIAL" ]]; then
-      BOOT_COMPLETED="$(adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
-      if [[ "$BOOT_COMPLETED" == "1" ]] && adb -s "$SERIAL" shell settings list system >/dev/null 2>&1; then
-        break
+  BOOT_AVD="$AVD"
+  if is_avd_rw_locked "$AVD"; then
+    if [[ -f "$HOME/.android/avd/${AVD}_2.ini" ]] && ! is_avd_rw_locked "${AVD}_2"; then
+      BOOT_AVD="${AVD}_2"
+    else
+      if (( SECONDS - LAST_WAIT_LOG >= 15 )); then
+        echo "==> Waiting for non-read-only emulator instance of '$AVD' to finish (upgrade other project's runner to -read-only for parallel runs)..."
+        LAST_WAIT_LOG=$SECONDS
       fi
+      sleep 3
+      continue
     fi
-    sleep 2
+  fi
+
+  for port in "${CANDIDATE_PORTS[@]}"; do
+    # Skip if an external/unlocked emulator or process already holds this port.
+    if is_port_occupied "$port"; then
+      continue
+    fi
+
+    # Guardrail: require enough free RAM before booting a 2nd+ concurrent emulator.
+    if [[ "$ACTIVE_COUNT" -ge 1 && "$MEM_AVAIL_MIB" -lt "$MIN_RAM_EXTRA_SLOT_MIB" ]]; then
+      continue
+    fi
+
+    candidate_lock="/tmp/android-headless-runner-slot-${port}.lock"
+    exec 9>"$candidate_lock"
+    if command -v flock >/dev/null 2>&1; then
+      if flock -n 9; then
+        # Re-check port occupancy after holding lock to close any race window.
+        if ! is_port_occupied "$port"; then
+          SLOT_PORT="$port"
+          LOCK_FILE="$candidate_lock"
+          break
+        fi
+      fi
+      exec 9>&-
+    else
+      SLOT_PORT="$port"
+      LOCK_FILE="$candidate_lock"
+      break
+    fi
   done
 
-  if [[ -z "$SERIAL" ]]; then
-    echo "ERROR: Timed out waiting for emulator ADB serial ($AVD)." >&2
-    tail -n 40 "$LOG_FILE" >&2 || true
-    exit 1
+  if [[ -n "$SLOT_PORT" ]]; then
+    break
   fi
 
-  BOOT_COMPLETED="$(adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
-  if [[ "$BOOT_COMPLETED" != "1" ]]; then
-    echo "ERROR: Timed out waiting for sys.boot_completed=1 on $SERIAL." >&2
-    tail -n 40 "$LOG_FILE" >&2 || true
-    exit 1
+  if (( SECONDS - LAST_WAIT_LOG >= 15 )); then
+    echo "==> Waiting for free emulator slot (active=$ACTIVE_COUNT, max_slots=$MAX_SLOTS, free_ram=${MEM_AVAIL_MIB} MiB)..."
+    LAST_WAIT_LOG=$SECONDS
   fi
+  sleep 3
+done
+
+if [[ -z "$SLOT_PORT" ]]; then
+  echo "ERROR: Timed out after ${LOCK_TIMEOUT_SEC}s waiting for a free headless emulator slot." >&2
+  exit 1
 fi
 
-# Configure deterministic zero-flake UI state
+SERIAL="emulator-${SLOT_PORT}"
+echo "==> Acquired isolated emulator slot: $SERIAL ($LOCK_FILE)"
+
+# Free ONLY this project's idle Gradle daemon if host RAM is tight (never pkill another project's build).
+MEM_AVAIL_MIB="$(get_mem_avail_mib)"
+if [[ "$MEM_AVAIL_MIB" -lt 4500 && -x ./gradlew ]]; then
+  echo "==> Available RAM is ${MEM_AVAIL_MIB} MiB (< 4500 MiB); stopping local Gradle daemon..."
+  ./gradlew --stop 9>&- >/dev/null 2>&1 || true
+  sleep 1
+fi
+
+LOG_FILE="/tmp/emulator-${BOOT_AVD}-${SLOT_PORT}.log"
+echo "==> Starting headless emulator '$BOOT_AVD' on $SERIAL (-read-only, log: $LOG_FILE)..."
+emulator -avd "$BOOT_AVD" \
+  -port "$SLOT_PORT" \
+  -read-only \
+  -no-window \
+  -no-audio \
+  -no-boot-anim \
+  -no-snapshot-save \
+  -gpu swiftshader_indirect \
+  -memory 2048 \
+  9>&- >"$LOG_FILE" 2>&1 &
+EMU_PID=$!
+STARTED_EMULATOR=1
+
+# Wait up to 150s specifically for OUR slot's ADB serial & full Android boot.
+DEADLINE=$((SECONDS + 150))
+BOOTED=0
+while [[ $SECONDS -lt $DEADLINE ]]; do
+  if ! kill -0 "$EMU_PID" >/dev/null 2>&1; then
+    echo "ERROR: Emulator process on $SERIAL exited prematurely. Last log lines:" >&2
+    tail -n 40 "$LOG_FILE" >&2 || true
+    exit 1
+  fi
+
+  STATE="$(adb -s "$SERIAL" get-state 2>/dev/null | tr -d '\r\n' || true)"
+  if [[ "$STATE" == "device" ]]; then
+    BOOT_COMPLETED="$(adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
+    if [[ "$BOOT_COMPLETED" == "1" ]] && adb -s "$SERIAL" shell settings list system >/dev/null 2>&1; then
+      BOOTED=1
+      break
+    fi
+  fi
+  sleep 2
+done
+
+if [[ "$BOOTED" -ne 1 ]]; then
+  echo "ERROR: Timed out waiting for $SERIAL ($BOOT_AVD) to finish booting." >&2
+  tail -n 40 "$LOG_FILE" >&2 || true
+  exit 1
+fi
+
+# Configure deterministic zero-flake UI state on THIS emulator only.
 adb -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
 adb -s "$SERIAL" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb -s "$SERIAL" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
 adb -s "$SERIAL" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 adb -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 
-# Clear any lingering ANR/crash system dialog if present
+# Clear any lingering ANR/crash system dialog if present.
 if adb -s "$SERIAL" shell dumpsys window windows 2>/dev/null | grep -qiE "Application Not Responding|isn't responding|keeps stopping"; then
   adb -s "$SERIAL" shell input keyevent KEYCODE_ENTER >/dev/null 2>&1 || true
   adb -s "$SERIAL" shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
@@ -198,5 +282,6 @@ fi
 export ANDROID_SERIAL="$SERIAL"
 export ANDROID_E2E_INSIDE_RUNNER=1
 
-echo "==> Running command on $SERIAL ($AVD)..."
-"$@"
+echo "==> Running command on $SERIAL ($BOOT_AVD)..."
+# Close lock FD 9 in child process so any background helper spawned by "$@" cannot leak our slot lock.
+"$@" 9>&-
