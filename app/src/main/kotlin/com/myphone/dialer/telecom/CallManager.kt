@@ -92,6 +92,8 @@ data class InCallUiState(
     val callContext: CallContextSummary? = null,
     val busyDeclineMessage: String? = null,
     val nextMeetingWarning: String? = null,
+    val autoMuteBannerText: String? = null,
+    val autoSpeakerBannerText: String? = null,
 ) {
     val hasActiveOrRingingCall: Boolean
         get() = primaryCall != null
@@ -465,7 +467,27 @@ object CallManager {
 
     fun toggleMute() {
         val service = inCallService ?: return
-        service.setMuted(!_uiState.value.isMuted)
+        val nextMuted = !_uiState.value.isMuted
+        service.setMuted(nextMuted)
+        if (!nextMuted && _uiState.value.autoMuteBannerText != null) {
+            _uiState.value = _uiState.value.copy(autoMuteBannerText = null)
+        }
+    }
+
+    fun setMuted(muted: Boolean) {
+        val service = inCallService ?: return
+        service.setMuted(muted)
+        _uiState.value = _uiState.value.copy(
+            isMuted = muted,
+            autoMuteBannerText = if (muted) _uiState.value.autoMuteBannerText else null,
+        )
+    }
+
+    fun setAudioAutomationBanners(muteBanner: String?, speakerBanner: String?) {
+        _uiState.value = _uiState.value.copy(
+            autoMuteBannerText = muteBanner,
+            autoSpeakerBannerText = speakerBanner,
+        )
     }
 
     fun toggleSpeaker() {

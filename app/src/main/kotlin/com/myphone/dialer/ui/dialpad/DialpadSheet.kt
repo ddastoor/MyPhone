@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,8 +83,10 @@ import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
+import com.myphone.dialer.domain.telecom.DialpadNumberInspector
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
+import com.myphone.dialer.domain.telecom.NumberRiskLevel
 import com.myphone.dialer.domain.telecom.SmartDialClipParser
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -112,7 +116,7 @@ private val DIAL_ROWS = listOf(
     listOf(DialKey('*', ","), DialKey('0', "+"), DialKey('#', ";")),
 )
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun DialpadSheet(
     input: String,
@@ -157,8 +161,17 @@ fun DialpadSheet(
     val darkSurface = isAppDarkSurface()
     var assigningDigit by remember { mutableStateOf<Int?>(null) }
     var showDirectChatDialog by remember { mutableStateOf(false) }
+    var pendingPremiumCallNumber by remember { mutableStateOf<Pair<String, String>?>(null) }
     val clipText = clipboard.getText()?.text.orEmpty()
     val parsedClip = remember(clipText) { SmartDialClipParser.parse(clipText) }
+    val numberInspection = remember(input, defaultCountryIso, nowMillisProvider()) {
+        if (input.isBlank()) null
+        else DialpadNumberInspector.inspect(
+            rawNumber = input,
+            defaultCountryIso = defaultCountryIso,
+            nowMillis = nowMillisProvider(),
+        )
+    }
     val tzGuard = remember(input, defaultCountryIso, userZoneId, nowMillisProvider()) {
         CountryTimeZoneResolver.evaluateForNumber(
             rawNumber = input,
@@ -364,6 +377,35 @@ fun DialpadSheet(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
+            }
+
+            if (numberInspection != null && !(tzGuard != null && tzGuard.isForeignZone && tzGuard.isOffHours && numberInspection.riskLevel == NumberRiskLevel.NORMAL)) {
+                val isHighRisk = numberInspection.riskLevel == NumberRiskLevel.HIGH_RISK_PREMIUM
+                val isTelemarketer = numberInspection.riskLevel == NumberRiskLevel.TELEMARKETER
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = when {
+                        isHighRisk -> MaterialTheme.colorScheme.errorContainer
+                        isTelemarketer -> MaterialTheme.colorScheme.tertiaryContainer
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier
+                        .padding(bottom = 4.dp)
+                        .testTag("dialpad_inspector_chip"),
+                ) {
+                    Text(
+                        text = numberInspection.summaryText(),
+                        style = TabularLabelStyle,
+                        color = when {
+                            isHighRisk -> MaterialTheme.colorScheme.onErrorContainer
+                            isTelemarketer -> MaterialTheme.colorScheme.onTertiaryContainer
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
 
             if (tzGuard != null && tzGuard.isForeignZone && tzGuard.isOffHours) {
@@ -618,7 +660,11 @@ fun DialpadSheet(
                 Button(
                     onClick = {
                         if (input.isNotBlank()) {
-                            onCall(input)
+                            if (numberInspection?.requiresPremiumConfirmation == true) {
+                                pendingPremiumCallNumber = input to (numberInspection.warningReason ?: numberInspection.summaryText())
+                            } else {
+                                onCall(input)
+                            }
                         } else if (!lastOutgoingNumber.isNullOrBlank()) {
                             onPopulateInput(lastOutgoingNumber)
                         }
@@ -710,6 +756,41 @@ fun DialpadSheet(
             },
             payeeName = matchedContact?.displayName?.takeIf { it.isNotBlank() },
             noteOrVpaHint = matchedContact?.notes?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    pendingPremiumCallNumber?.let { (numberToCall, warningMsg) ->
+        AlertDialog(
+            onDismissRequest = { pendingPremiumCallNumber = null },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("Premium / Wangiri prefix warning") },
+            text = {
+                Text(
+                    text = warningMsg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("dialpad_premium_warning_dialog"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingPremiumCallNumber = null
+                        onCall(numberToCall)
+                    },
+                    modifier = Modifier.testTag("dialpad_premium_call_anyway"),
+                ) {
+                    Text("Call anyway", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingPremiumCallNumber = null },
+                    modifier = Modifier.testTag("dialpad_premium_cancel"),
+                ) {
+                    Text("Cancel")
+                }
+            },
         )
     }
 

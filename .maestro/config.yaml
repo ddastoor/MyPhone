@@ -4,3 +4,13 @@ flows:
   - 03_delivery_pass_and_spam_rules.yaml
   - 04_lens_ocr_import_and_callback_reminder.yaml
   - 05_v120_power_features_and_modals.yaml
+  - 06_v121_ten_new_features.yaml
+executionOrder:
+  continueOnFailure: true
+  flowsOrder:
+    - 01_navigation_dialpad_settings_smoke
+    - 02_contacts_and_birthday_nudge
+    - 03_delivery_pass_and_spam_rules
+    - 04_lens_ocr_import_and_callback_reminder
+    - 05_v120_power_features_and_modals
+    - 06_v121_ten_new_features

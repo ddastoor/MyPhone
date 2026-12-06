@@ -441,6 +441,11 @@ fun ContactDetailSheet(
     onSendMyInfo: ((PhoneContact) -> Unit)? = null,
     contactPayments: List<PaymentLedgerEntry> = emptyList(),
     onOpenContactPayments: ((PhoneContact) -> Unit)? = null,
+    talkingPointsCount: Int = 0,
+    onOpenTalkingPoints: ((PhoneContact) -> Unit)? = null,
+    onOpenCallPrefs: ((PhoneContact) -> Unit)? = null,
+    calendarSuggestions: List<com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion> = emptyList(),
+    onAddTalkingPoint: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1403,6 +1408,41 @@ fun ContactDetailSheet(
                                 }
                             }
                         }
+                        if (onOpenTalkingPoints != null || onOpenCallPrefs != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (onOpenTalkingPoints != null) {
+                                    OutlinedButton(
+                                        onClick = { onOpenTalkingPoints(contact) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("contact_talking_points_button"),
+                                    ) {
+                                        Text(
+                                            if (talkingPointsCount > 0) "Talking points ($talkingPointsCount)" else "Talking points",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (onOpenCallPrefs != null) {
+                                    OutlinedButton(
+                                        onClick = { onOpenCallPrefs(contact) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("contact_call_prefs_button"),
+                                    ) {
+                                        Text(
+                                            "Call alerts & mute",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         contactPayments.take(3).forEach { pay ->
                             Row(
                                 modifier = Modifier
@@ -1817,6 +1857,8 @@ fun ContactDetailSheet(
                 onScheduleReminder(contact.primaryNumber, contact.displayName, noteText, remindAtMillis)
                 showReminderDialog = false
             },
+            calendarSuggestions = calendarSuggestions,
+            onAddTalkingPoint = onAddTalkingPoint,
         )
     }
 

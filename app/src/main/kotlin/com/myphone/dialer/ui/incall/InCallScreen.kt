@@ -57,6 +57,11 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -122,10 +127,16 @@ import androidx.compose.ui.window.DialogProperties
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.myphone.dialer.data.IvrShortcut
+import com.myphone.dialer.data.QuickSnippet
+import com.myphone.dialer.data.TalkingPointItem
+import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
 import com.myphone.dialer.domain.calllog.CallContextSummary
+import com.myphone.dialer.domain.notes.SmartNoteActionExtractor
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.ClipboardOtpExtractor
+import com.myphone.dialer.domain.telecom.DialpadNumberInspector
 import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.domain.telecom.NumberRiskLevel
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
@@ -207,6 +218,14 @@ fun InCallScreen(
     onNavigateToAddress: ((String) -> Unit)? = null,
     onDeclineViaWhatsApp: ((String) -> Unit)? = null,
     onDeclineAndRemind: ((delayMinutes: Int, message: String, viaWhatsApp: Boolean) -> Unit)? = null,
+    onDeclineAndRemindAt: ((remindAtMillis: Long, message: String, viaWhatsApp: Boolean) -> Unit)? = null,
+    calendarCallbackSuggestions: List<CalendarCallbackSuggestion> = emptyList(),
+    quickSnippets: List<QuickSnippet> = emptyList(),
+    talkingPoints: List<TalkingPointItem> = emptyList(),
+    onToggleTalkingPoint: ((id: Long, checked: Boolean) -> Unit)? = null,
+    onAddTalkingPoint: ((text: String) -> Unit)? = null,
+    onScheduleNoteReminder: ((remindAtMillis: Long, noteText: String) -> Unit)? = null,
+    onLogNotePayment: ((amountText: String, currencySymbol: String, noteText: String) -> Unit)? = null,
     defaultCountryIso: String = "US",
     contactId: Long? = null,
     isDeliveryPassActive: Boolean = false,
@@ -220,6 +239,8 @@ fun InCallScreen(
     var showQuickReplies by remember { mutableStateOf(false) }
     var showAudioRoutes by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
+    var showSnippetsDialog by remember { mutableStateOf(false) }
+    var showAddTalkingPointDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
     var dismissedOtpCode by remember { mutableStateOf<String?>(null) }
     var clipboardRefreshTick by remember { mutableIntStateOf(0) }
@@ -493,6 +514,47 @@ fun InCallScreen(
                         }
                     }
 
+                    if (!state.autoMuteBannerText.isNullOrBlank() || !state.autoSpeakerBannerText.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            state.autoMuteBannerText?.takeIf { it.isNotBlank() }?.let { muteText ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = GoogleBluePrimaryContainerLight,
+                                    border = myPhoneCardBorder(InCallStatusAccent.copy(alpha = 0.25f)),
+                                    modifier = Modifier.testTag("incall_auto_mute_chip"),
+                                ) {
+                                    Text(
+                                        text = muteText,
+                                        color = GoogleBlueOnPrimaryContainerLight,
+                                        style = TabularLabelStyle,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            state.autoSpeakerBannerText?.takeIf { it.isNotBlank() }?.let { speakerText ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = GoogleBluePrimaryContainerLight,
+                                    border = myPhoneCardBorder(InCallStatusAccent.copy(alpha = 0.25f)),
+                                    modifier = Modifier.testTag("incall_auto_speaker_chip"),
+                                ) {
+                                    Text(
+                                        text = speakerText,
+                                        color = GoogleBlueOnPrimaryContainerLight,
+                                        style = TabularLabelStyle,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (isIncoming && isDeliveryPassActive && !primary.isSpam) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -556,6 +618,40 @@ fun InCallScreen(
                             style = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                             modifier = Modifier.testTag("incall_caller_subtitle"),
                         )
+                    } else if (primary.displayName.isNullOrBlank() && !showKeypad) {
+                        val regionInspection = remember(primary.number, defaultCountryIso) {
+                            DialpadNumberInspector.inspect(primary.number, defaultCountryIso)
+                        }
+                        if (regionInspection != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (regionInspection.riskLevel == NumberRiskLevel.HIGH_RISK_PREMIUM) {
+                                    Color(0xFFFDECEA)
+                                } else {
+                                    InCallBannerContainer
+                                },
+                                border = myPhoneCardBorder(
+                                    if (regionInspection.riskLevel == NumberRiskLevel.HIGH_RISK_PREMIUM) {
+                                        CallEndRed.copy(alpha = 0.35f)
+                                    } else {
+                                        InCallOnBackground.copy(alpha = 0.08f)
+                                    },
+                                ),
+                                modifier = Modifier.testTag("incall_region_badge"),
+                            ) {
+                                Text(
+                                    text = regionInspection.summaryText(),
+                                    color = if (regionInspection.riskLevel == NumberRiskLevel.HIGH_RISK_PREMIUM) {
+                                        CallEndRed
+                                    } else {
+                                        InCallOnBackgroundSecondary
+                                    },
+                                    style = TabularLabelStyle,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                     }
 
                     if (!showKeypad) {
@@ -591,6 +687,36 @@ fun InCallScreen(
                                         color = if (currentNote.isNotBlank()) InCallButtonActiveContent else InCallOnBackground,
                                         style = MaterialTheme.typography.labelMedium,
                                     )
+                                }
+                            }
+                            if (quickSnippets.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = InCallButtonContainer,
+                                    border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 28.dp, max = 34.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { showSnippetsDialog = true }
+                                        .testTag("incall_action_snippets"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Badge,
+                                            contentDescription = "Quick reference snippets",
+                                            tint = InCallOnBackground,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "Snippets",
+                                            color = InCallOnBackground,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
                                 }
                             }
                             if (!isIncoming) {
@@ -789,6 +915,89 @@ fun InCallScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("incall_context_last_call"),
                                     )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!showKeypad && talkingPoints.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = GoogleSurfaceContainerLowLight,
+                            border = myPhoneCardBorder(InCallStatusAccent.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("incall_talking_points_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckBox,
+                                            contentDescription = null,
+                                            tint = InCallStatusAccent,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Talking points (${talkingPoints.count { it.checked }}/${talkingPoints.size})",
+                                            color = InCallOnBackground,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    if (onAddTalkingPoint != null) {
+                                        Text(
+                                            text = "+ Add",
+                                            color = InCallStatusAccent,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clickable { showAddTalkingPointDialog = true }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                .testTag("incall_talking_point_add_trigger"),
+                                        )
+                                    }
+                                }
+                                talkingPoints.take(5).forEach { point ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onToggleTalkingPoint?.invoke(point.id, !point.checked)
+                                            }
+                                            .testTag("incall_talking_point_${point.id}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(
+                                            checked = point.checked,
+                                            onCheckedChange = { checked ->
+                                                onToggleTalkingPoint?.invoke(point.id, checked)
+                                            },
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = InCallStatusAccent,
+                                                checkmarkColor = Color.White,
+                                                uncheckedColor = InCallOnBackgroundSecondary,
+                                            ),
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = point.text,
+                                            color = if (point.checked) InCallOnBackgroundSecondary else InCallOnBackground,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1250,6 +1459,36 @@ fun InCallScreen(
                                     }
                                 }
                             }
+                            if (calendarCallbackSuggestions.isNotEmpty()) {
+                                calendarCallbackSuggestions.forEach { suggestion ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFE8F0FE),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                showQuickReplies = false
+                                                val msg = "In a meeting right now, I'll call you back (${suggestion.label})."
+                                                if (onDeclineAndRemindAt != null) {
+                                                    onDeclineAndRemindAt(suggestion.remindAtMillis, msg, sendViaWhatsApp)
+                                                } else {
+                                                    val mins = ((suggestion.remindAtMillis - System.currentTimeMillis()) / 60_000L)
+                                                        .coerceAtLeast(1L).toInt()
+                                                    onDeclineAndRemind(mins, msg, sendViaWhatsApp)
+                                                }
+                                            }
+                                            .testTag("incall_decline_remind_cal_${suggestion.id}"),
+                                    ) {
+                                        Text(
+                                            text = suggestion.label,
+                                            color = GoogleBlueOnPrimaryContainerLight,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     state.busyDeclineMessage?.takeIf { it.isNotBlank() }?.let { busyReply ->
@@ -1513,6 +1752,70 @@ fun InCallScreen(
                             .fillMaxWidth()
                             .testTag("incall_note_input"),
                     )
+                    val extractedNoteActions = remember(noteDraft) {
+                        SmartNoteActionExtractor.extract(noteDraft)
+                    }
+                    if (extractedNoteActions.hasAny) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            extractedNoteActions.reminderAction?.let { rem ->
+                                if (onScheduleNoteReminder != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = GoogleBluePrimaryContainerLight,
+                                        modifier = Modifier
+                                            .clickable {
+                                                onScheduleNoteReminder(rem.triggerAtMillis, noteDraft)
+                                                Toast.makeText(
+                                                    context,
+                                                    "Callback reminder set for ${rem.displayLabel}",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                            .testTag("incall_note_action_remind"),
+                                    ) {
+                                        Text(
+                                            text = "Remind ${rem.displayLabel}",
+                                            color = GoogleBlueOnPrimaryContainerLight,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            extractedNoteActions.paymentAction?.let { pay ->
+                                if (onLogNotePayment != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFE6F4EA),
+                                        modifier = Modifier
+                                            .clickable {
+                                                onLogNotePayment(pay.amountText, pay.currencySymbol, pay.cleanedNote)
+                                                Toast.makeText(
+                                                    context,
+                                                    "Logged ${pay.displayLabel} in Payment Ledger",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                            .testTag("incall_note_action_payment"),
+                                    ) {
+                                        Text(
+                                            text = "Log ${pay.displayLabel}",
+                                            color = Color(0xFF137333),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1545,6 +1848,183 @@ fun InCallScreen(
                     ) {
                         Text("Cancel", color = InCallStatusAccent)
                     }
+                }
+            },
+        )
+    }
+
+    if (showSnippetsDialog) {
+        var revealedIds by remember { mutableStateOf(setOf<Long>()) }
+        AlertDialog(
+            onDismissRequest = { showSnippetsDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .semantics { testTagsAsResourceId = true }
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            containerColor = Color.White,
+            titleContentColor = InCallOnBackground,
+            textContentColor = InCallOnBackground,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Badge,
+                        contentDescription = null,
+                        tint = InCallStatusAccent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Quick Reference Snippets", color = InCallOnBackground)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .testTag("incall_snippets_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (quickSnippets.isEmpty()) {
+                        Text(
+                            text = "No snippets saved yet. Add GSTIN, Policy #, IFSC, or Address in Settings -> Quick Snippets.",
+                            color = InCallOnBackgroundSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        quickSnippets.forEach { snippet ->
+                            val isRevealed = !snippet.sensitive || snippet.id in revealedIds
+                            val displayed = if (isRevealed) snippet.value else snippet.maskedValue()
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = GoogleSurfaceContainerLowLight,
+                                border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (snippet.sensitive) {
+                                            revealedIds = if (snippet.id in revealedIds) {
+                                                revealedIds - snippet.id
+                                            } else {
+                                                revealedIds + snippet.id
+                                            }
+                                        }
+                                    }
+                                    .testTag("incall_snippet_row_${snippet.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = snippet.label,
+                                            color = InCallOnBackgroundSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = displayed,
+                                            color = InCallOnBackground,
+                                            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                    if (snippet.sensitive) {
+                                        IconButton(
+                                            onClick = {
+                                                revealedIds = if (snippet.id in revealedIds) {
+                                                    revealedIds - snippet.id
+                                                } else {
+                                                    revealedIds + snippet.id
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .testTag("incall_snippet_reveal_${snippet.id}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isRevealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = if (isRevealed) "Hide value" else "Reveal value",
+                                                tint = InCallStatusAccent,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(snippet.value))
+                                            Toast.makeText(context, "Copied ${snippet.label}", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .testTag("incall_snippet_copy_${snippet.id}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy ${snippet.label}",
+                                            tint = InCallOnBackgroundSecondary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSnippetsDialog = false }) {
+                    Text("Close", color = InCallStatusAccent)
+                }
+            },
+        )
+    }
+
+    if (showAddTalkingPointDialog && onAddTalkingPoint != null) {
+        var newPointDraft by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddTalkingPointDialog = false },
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            containerColor = Color.White,
+            titleContentColor = InCallOnBackground,
+            textContentColor = InCallOnBackground,
+            title = { Text("Add talking point", color = InCallOnBackground) },
+            text = {
+                OutlinedTextField(
+                    value = newPointDraft,
+                    onValueChange = { newPointDraft = it },
+                    label = { Text("Don't forget to ask...", color = InCallOnBackgroundSecondary) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = InCallOnBackground,
+                        unfocusedTextColor = InCallOnBackground,
+                        focusedBorderColor = InCallStatusAccent,
+                        unfocusedBorderColor = InCallOnBackgroundSecondary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("incall_add_talking_point_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (newPointDraft.isNotBlank()) {
+                            onAddTalkingPoint(newPointDraft.trim())
+                        }
+                        showAddTalkingPointDialog = false
+                    },
+                    modifier = Modifier.testTag("incall_add_talking_point_save"),
+                ) {
+                    Text("Add", color = InCallStatusAccent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddTalkingPointDialog = false }) {
+                    Text("Cancel", color = InCallOnBackgroundSecondary)
                 }
             },
         )

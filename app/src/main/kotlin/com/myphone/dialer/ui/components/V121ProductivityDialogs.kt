@@ -1,0 +1,993 @@
+package com.myphone.dialer.ui.components
+
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.data.ContactCallPref
+import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.QuickSnippet
+import com.myphone.dialer.data.TalkingPointItem
+import com.myphone.dialer.data.VibrationPatternType
+import com.myphone.dialer.domain.notes.ExtractedNoteActions
+import com.myphone.dialer.domain.telecom.CallQueueState
+import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.withTabularNumerals
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun QuickSnippetsDialog(
+    snippets: List<QuickSnippet>,
+    onDismiss: () -> Unit,
+    onAddSnippet: (label: String, value: String, sensitive: Boolean) -> Unit,
+    onDeleteSnippet: (Long) -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var label by remember { mutableStateOf("") }
+    var value by remember { mutableStateOf("") }
+    var sensitive by remember { mutableStateOf(true) }
+    var revealedIds by remember { mutableStateOf(setOf<Long>()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("Quick Reference Snippets")
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("quick_snippets_dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Pin GSTIN, Policy #, IFSC, Address, or Flight PNR to read out mid-call without switching apps.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Label (e.g. GSTIN, Policy #)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("snippet_label_input"),
+                )
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    label = { Text("Value") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("snippet_value_input"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { sensitive = !sensitive },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Mask by default (••••1234)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = sensitive,
+                        onCheckedChange = { sensitive = it },
+                        modifier = Modifier.testTag("snippet_sensitive_switch"),
+                    )
+                }
+                Button(
+                    onClick = {
+                        if (label.isNotBlank() && value.isNotBlank()) {
+                            onAddSnippet(label, value, sensitive)
+                            label = ""
+                            value = ""
+                        }
+                    },
+                    enabled = label.isNotBlank() && value.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().testTag("snippet_add_button"),
+                ) {
+                    Text("Save Snippet")
+                }
+
+                HorizontalDivider()
+
+                if (snippets.isEmpty()) {
+                    Text(
+                        text = "No snippets saved yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("snippets_empty_state"),
+                    )
+                } else {
+                    snippets.forEach { snippet ->
+                        val isRevealed = !snippet.sensitive || snippet.id in revealedIds
+                        TonalSurfaceCard(
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("snippet_item_${snippet.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = snippet.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = if (isRevealed) snippet.value else snippet.maskedValue(),
+                                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (snippet.sensitive) {
+                                    IconButton(
+                                        onClick = {
+                                            revealedIds = if (snippet.id in revealedIds) {
+                                                revealedIds - snippet.id
+                                            } else {
+                                                revealedIds + snippet.id
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("snippet_reveal_${snippet.id}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isRevealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (isRevealed) "Hide" else "Reveal",
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(snippet.value))
+                                        Toast.makeText(context, "Copied ${snippet.label}", Toast.LENGTH_SHORT).show()
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy")
+                                }
+                                IconButton(
+                                    onClick = { onDeleteSnippet(snippet.id) },
+                                    modifier = Modifier.testTag("snippet_delete_${snippet.id}"),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun TalkingPointsDialog(
+    targetLabel: String,
+    items: List<TalkingPointItem>,
+    onDismiss: () -> Unit,
+    onAddItem: (String) -> Unit,
+    onToggleChecked: (Long, Boolean) -> Unit,
+    onDeleteItem: (Long) -> Unit,
+) {
+    var draft by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CheckBox, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Talking Points")
+                    if (targetLabel.isNotBlank()) {
+                        Text(
+                            text = targetLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("talking_points_dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Shows interactively on the call screen. Checked items archive into your call note; unchecked items stay queued for follow-up.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        label = { Text("Add talking point") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("talking_point_input"),
+                    )
+                    Button(
+                        onClick = {
+                            if (draft.isNotBlank()) {
+                                onAddItem(draft.trim())
+                                draft = ""
+                            }
+                        },
+                        enabled = draft.isNotBlank(),
+                        modifier = Modifier.testTag("talking_point_add_button"),
+                    ) {
+                        Text("Add")
+                    }
+                }
+                if (items.isEmpty()) {
+                    Text(
+                        text = "No talking points yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    items.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleChecked(item.id, !item.checked) }
+                                .testTag("talking_point_row_${item.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = item.checked,
+                                onCheckedChange = { onToggleChecked(item.id, it) },
+                            )
+                            Text(
+                                text = item.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (item.checked) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { onDeleteItem(item.id) }) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete talking point",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        },
+    )
+}
+
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
+@Composable
+fun CallQueueBuilderDialog(
+    missedTargets: List<Pair<String, String>>,
+    availableTags: List<String>,
+    contacts: List<PhoneContact>,
+    onResolveTagTargets: (String) -> List<Pair<String, String>>,
+    onStartQueue: (title: String, targets: List<Pair<String, String>>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedNumbers by remember { mutableStateOf(setOf<String>()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.QueuePlayNext, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("Personal Call Queue")
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("call_queue_builder_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Call through a shortlist one by one with manual [Call Next] controls after each call.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (missedTargets.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            onStartQueue("Missed Calls (${missedTargets.size})", missedTargets)
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("call_queue_start_missed"),
+                    ) {
+                        Text("Call all recent missed (${missedTargets.size})")
+                    }
+                }
+                if (availableTags.isNotEmpty()) {
+                    Text("Or start from a Contact Tag", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        availableTags.forEach { tag ->
+                            val targets = remember(tag) { onResolveTagTargets(tag) }
+                            if (targets.isNotEmpty()) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        onStartQueue("#$tag Queue", targets)
+                                        onDismiss()
+                                    },
+                                    label = { Text("#$tag (${targets.size})") },
+                                    modifier = Modifier.testTag("call_queue_tag_${tag.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text("Or pick contacts (${selectedNumbers.size} selected)", style = MaterialTheme.typography.labelLarge)
+                contacts.filter { it.primaryNumber.isNotBlank() }.take(25).forEach { contact ->
+                    val num = contact.primaryNumber
+                    val checked = num in selectedNumbers
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedNumbers = if (checked) selectedNumbers - num else selectedNumbers + num
+                            }
+                            .testTag("call_queue_contact_${contact.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { isChecked ->
+                                selectedNumbers = if (isChecked) selectedNumbers + num else selectedNumbers - num
+                            },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(contact.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                PhoneDisplayFormatter.formatNumberForDisplay(num),
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val chosen = contacts
+                        .filter { it.primaryNumber in selectedNumbers }
+                        .map { it.primaryNumber to it.displayName }
+                    if (chosen.isNotEmpty()) {
+                        onStartQueue("Custom Queue", chosen)
+                        onDismiss()
+                    }
+                },
+                enabled = selectedNumbers.isNotEmpty(),
+                modifier = Modifier.testTag("call_queue_start_custom"),
+            ) {
+                Text("Start Queue (${selectedNumbers.size})")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+fun CallQueueBanner(
+    state: CallQueueState,
+    onCallNext: () -> Unit,
+    onSkip: () -> Unit,
+    onRemindOneHour: () -> Unit,
+    onEndQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current = state.currentItem ?: return
+    TonalSurfaceCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("call_queue_active_banner"),
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.QueuePlayNext,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${state.positionLabel()} • Next: ${current.displayName}",
+                        style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${state.title} • ${PhoneDisplayFormatter.formatNumberForDisplay(current.phoneNumber)}",
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(
+                    onClick = onEndQueue,
+                    modifier = Modifier.size(28.dp).testTag("call_queue_end_button"),
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "End queue",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onCallNext,
+                    modifier = Modifier.testTag("call_queue_call_next_button"),
+                ) {
+                    Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Call Next")
+                }
+                OutlinedButton(
+                    onClick = onSkip,
+                    modifier = Modifier.testTag("call_queue_skip_button"),
+                ) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Skip")
+                }
+                OutlinedButton(
+                    onClick = onRemindOneHour,
+                    modifier = Modifier.testTag("call_queue_remind_button"),
+                ) {
+                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Remind 1h")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun ContactCallPrefsDialog(
+    contactLabel: String,
+    currentPref: ContactCallPref?,
+    onDismiss: () -> Unit,
+    onSave: (startMuted: Boolean, pattern: VibrationPatternType, ringtoneUri: String) -> Unit,
+) {
+    val context = LocalContext.current
+    var startMuted by remember(currentPref) { mutableStateOf(currentPref?.startMuted ?: false) }
+    var selectedPattern by remember(currentPref) {
+        mutableStateOf(currentPref?.vibrationPattern ?: VibrationPatternType.DEFAULT)
+    }
+    var ringtoneUri by remember(currentPref) { mutableStateOf(currentPref?.ringtoneUri.orEmpty()) }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val picked: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            ringtoneUri = picked?.toString().orEmpty()
+        }
+    }
+
+    val ringtoneTitle = remember(ringtoneUri) {
+        if (ringtoneUri.isBlank()) {
+            "System default"
+        } else {
+            runCatching {
+                RingtoneManager.getRingtone(context, Uri.parse(ringtoneUri))?.getTitle(context)
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Custom ringtone"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        title = { Text("Call Alerts & Audio • $contactLabel") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("contact_call_prefs_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { startMuted = !startMuted },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Start muted on answer", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Automatically mute microphone when calls with this contact connect",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = startMuted,
+                        onCheckedChange = { startMuted = it },
+                        modifier = Modifier.testTag("contact_pref_start_muted_switch"),
+                    )
+                }
+
+                HorizontalDivider()
+                Text("Custom vibration pattern", style = MaterialTheme.typography.labelLarge)
+                VibrationPatternType.entries.forEach { pattern ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedPattern = pattern }
+                            .testTag("contact_pref_vib_${pattern.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selectedPattern == pattern,
+                            onClick = { selectedPattern = pattern },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(pattern.displayName, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                pattern.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+                Text("Custom ringtone", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = ringtoneTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                if (ringtoneUri.isNotBlank()) {
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(ringtoneUri))
+                                }
+                            }
+                            runCatching { ringtonePickerLauncher.launch(intent) }
+                                .onFailure {
+                                    Toast.makeText(context, "Ringtone picker unavailable", Toast.LENGTH_SHORT).show()
+                                }
+                        },
+                        modifier = Modifier.testTag("contact_pref_pick_ringtone"),
+                    ) {
+                        Text("Pick")
+                    }
+                    if (ringtoneUri.isNotBlank()) {
+                        TextButton(onClick = { ringtoneUri = "" }) { Text("Reset") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(startMuted, selectedPattern, ringtoneUri)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("contact_pref_save_button"),
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+fun SmartNoteActionChipsRow(
+    actions: ExtractedNoteActions,
+    onScheduleReminder: ((remindAtMillis: Long, label: String) -> Unit)? = null,
+    onOpenCalendar: ((startMillis: Long, label: String) -> Unit)? = null,
+    onLogPayment: ((amountText: String, currencySymbol: String, cleanedNote: String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    if (!actions.hasAny) return
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("smart_note_actions_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        actions.reminderAction?.let { rem ->
+            if (onScheduleReminder != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = { onScheduleReminder(rem.triggerAtMillis, rem.displayLabel) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Alarm,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = { Text("Remind ${rem.displayLabel}") },
+                    modifier = Modifier.testTag("smart_note_action_remind"),
+                )
+            }
+            if (onOpenCalendar != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = { onOpenCalendar(rem.triggerAtMillis, rem.displayLabel) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Event,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = { Text("Calendar ${rem.displayLabel}") },
+                    modifier = Modifier.testTag("smart_note_action_calendar"),
+                )
+            }
+        }
+        actions.paymentAction?.let { pay ->
+            if (onLogPayment != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = { onLogPayment(pay.amountText, pay.currencySymbol, pay.cleanedNote) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountBalanceWallet,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = { Text("Log ${pay.displayLabel} in Ledger") },
+                    modifier = Modifier.testTag("smart_note_action_payment"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun GuestDialerOverlayScreen(
+    onPlaceCall: (String) -> Unit,
+    onRequestUnlock: () -> Unit,
+) {
+    var digits by remember { mutableStateOf("") }
+    val rows = remember {
+        listOf(
+            listOf("1" to "", "2" to "ABC", "3" to "DEF"),
+            listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+            listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+            listOf("*" to "", "0" to "+", "#" to ""),
+        )
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("guest_dialer_overlay"),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            TonalSurfaceCard(
+                shape = RoundedCornerShape(16.dp),
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Guest Dialer Mode",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Recents, Contacts, Notes & Ledger are hidden",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                        )
+                    }
+                    TextButton(
+                        onClick = onRequestUnlock,
+                        modifier = Modifier.testTag("guest_dialer_unlock_button"),
+                    ) {
+                        Text("Unlock")
+                    }
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = if (digits.isEmpty()) "Enter number" else digits,
+                    style = MaterialTheme.typography.headlineMedium.withTabularNumerals(),
+                    color = if (digits.isEmpty()) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag("guest_dialer_digits"),
+                )
+                if (digits.isNotEmpty()) {
+                    IconButton(
+                        onClick = { digits = digits.dropLast(1) },
+                        modifier = Modifier.testTag("guest_dialer_backspace"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Delete digit")
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            rows.forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    row.forEach { (key, letters) ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clickable { digits += key }
+                                .testTag("guest_dialer_key_$key"),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = key,
+                                    style = MaterialTheme.typography.headlineSmall.withTabularNumerals(),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                if (letters.isNotEmpty()) {
+                                    Text(
+                                        text = letters,
+                                        style = TabularLabelStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            FloatingActionButton(
+                onClick = {
+                    if (digits.isNotBlank()) {
+                        onPlaceCall(digits)
+                    }
+                },
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(64.dp).testTag("guest_dialer_call_button"),
+            ) {
+                Icon(Icons.Rounded.Call, contentDescription = "Call", modifier = Modifier.size(28.dp))
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}

@@ -33,6 +33,20 @@ data class HourSpamCount(
     val count: Int,
 )
 
+enum class CarrierQualityTier(val displayName: String) {
+    EXCELLENT("Excellent"),
+    FAIR("Fair"),
+    POOR("Poor"),
+}
+
+data class SimDropMetrics(
+    val simLabel: String,
+    val connectedCalls: Int,
+    val probableDrops: Int,
+    val dropRatePercent: Double,
+    val qualityTier: CarrierQualityTier,
+)
+
 data class CallInsightsReport(
     val totalCalls: Int = 0,
     val totalTalkSeconds: Long = 0L,
@@ -41,6 +55,8 @@ data class CallInsightsReport(
     val topContacts: List<TopContactTalkStat> = emptyList(),
     val spamByPattern: List<PatternSpamCount> = emptyList(),
     val spamByHour: List<HourSpamCount> = emptyList(),
+    val simDropMetrics: List<SimDropMetrics> = emptyList(),
+    val totalProbableDrops: Int = 0,
 )
 
 /**
@@ -174,6 +190,11 @@ object CallInsightsCalculator {
             .map { HourSpamCount(it.key, it.value) }
             .sortedWith(compareByDescending<HourSpamCount> { it.count }.thenBy { it.hourOfDay })
 
+        val (simDropMetrics, totalProbableDrops) = computeCallDropMetrics(
+            nonBlockedCalls = nonBlockedCalls,
+            defaultCountryIso = defaultCountryIso,
+        )
+
         return CallInsightsReport(
             totalCalls = nonBlockedCalls.size,
             totalTalkSeconds = totalTalkSeconds,
@@ -182,6 +203,75 @@ object CallInsightsCalculator {
             topContacts = topContacts,
             spamByPattern = spamByPattern,
             spamByHour = spamByHour,
+            simDropMetrics = simDropMetrics,
+            totalProbableDrops = totalProbableDrops,
         )
+    }
+
+    private const val PROBABLE_DROP_REDIAL_WINDOW_MILLIS = 90_000L
+
+    /**
+     * Detects probable dropped calls: a connected call (durationSeconds > 0, INCOMING or OUTGOING)
+     * followed within 90 seconds of its end by an OUTGOING redial to the same normalized number.
+     */
+    internal fun computeCallDropMetrics(
+        nonBlockedCalls: List<CallLogEntry>,
+        defaultCountryIso: String,
+    ): Pair<List<SimDropMetrics>, Int> {
+        val chronological = nonBlockedCalls
+            .filter { it.number.isNotBlank() }
+            .sortedBy { it.timestampMillis }
+
+        val connectedBySim = LinkedHashMap<String, Int>()
+        val dropsBySim = LinkedHashMap<String, Int>()
+        var totalDrops = 0
+
+        for (i in chronological.indices) {
+            val current = chronological[i]
+            val isConnected = current.durationSeconds > 0L &&
+                (current.type == CallDirectionType.INCOMING || current.type == CallDirectionType.OUTGOING)
+            if (!isConnected) continue
+
+            val simName = current.simLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Unassigned / Default SIM"
+            connectedBySim[simName] = (connectedBySim[simName] ?: 0) + 1
+
+            val callEndMillis = current.timestampMillis + (current.durationSeconds * 1_000L)
+            var dropped = false
+            for (j in (i + 1) until chronological.size) {
+                val next = chronological[j]
+                val gap = next.timestampMillis - callEndMillis
+                if (gap > PROBABLE_DROP_REDIAL_WINDOW_MILLIS) break
+                if (gap < -5_000L) continue
+                if (next.type == CallDirectionType.OUTGOING &&
+                    PhoneNumberNormalizer.numbersMatch(current.number, next.number, defaultCountryIso)
+                ) {
+                    dropped = true
+                    break
+                }
+            }
+            if (dropped) {
+                dropsBySim[simName] = (dropsBySim[simName] ?: 0) + 1
+                totalDrops++
+            }
+        }
+
+        val metrics = connectedBySim.entries.map { (sim, connected) ->
+            val drops = dropsBySim[sim] ?: 0
+            val rate = if (connected > 0) (drops.toDouble() * 100.0) / connected.toDouble() else 0.0
+            val tier = when {
+                rate <= 2.0 -> CarrierQualityTier.EXCELLENT
+                rate <= 5.0 -> CarrierQualityTier.FAIR
+                else -> CarrierQualityTier.POOR
+            }
+            SimDropMetrics(
+                simLabel = sim,
+                connectedCalls = connected,
+                probableDrops = drops,
+                dropRatePercent = rate,
+                qualityTier = tier,
+            )
+        }.sortedByDescending { it.connectedCalls }
+
+        return metrics to totalDrops
     }
 }

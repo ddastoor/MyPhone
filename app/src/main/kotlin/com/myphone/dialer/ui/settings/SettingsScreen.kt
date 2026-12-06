@@ -74,16 +74,21 @@ import com.myphone.dialer.data.CalendarEventSnapshot
 import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.data.CallDurationNudgeMode
 import com.myphone.dialer.data.CallerIdAnnouncerMode
+import com.myphone.dialer.data.ContactCallPref
+import com.myphone.dialer.data.ContactCallPrefsRepository
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.ContactTagsRepository
+import com.myphone.dialer.data.FlashOnRingMode
 import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.QuickSnippet
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
+import com.myphone.dialer.data.VibrationPatternType
 import com.myphone.dialer.data.VipUrgentRingMode
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.calllog.CallLogEntry
@@ -185,6 +190,17 @@ fun SettingsScreen(
     onSetWorkSim: (accountId: String, label: String) -> Unit = { _, _ -> },
     onSetWorkSimQuietManual: (Boolean) -> Unit = {},
     onSetWorkSimQuietSchedule: (enabled: Boolean, startMinute: Int, endMinute: Int, weekends: Boolean) -> Unit = { _, _, _, _ -> },
+    quickSnippets: List<QuickSnippet> = emptyList(),
+    onOpenQuickSnippets: (() -> Unit)? = null,
+    onSetAutoMuteConferenceBridges: (Boolean) -> Unit = {},
+    onSetAutoSpeakerHelplines: (Boolean) -> Unit = {},
+    onSetFlashOnRingMode: (FlashOnRingMode) -> Unit = {},
+    onSetRedactSensitiveSnippetsOnVaultExport: (Boolean) -> Unit = {},
+    contactCallPrefs: List<ContactCallPref> = emptyList(),
+    onSetTagVibrationPattern: (tag: String, pattern: VibrationPatternType) -> Unit = { _, _ -> },
+    onSetBiometricHubLocks: (paymentLedger: Boolean?, voiceMemos: Boolean?, callInsights: Boolean?, vaultBackup: Boolean?) -> Unit = { _, _, _, _ -> },
+    onEnableGuestDialerMode: (() -> Unit)? = null,
+    onRequireVaultAuth: ((onUnlocked: () -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -210,6 +226,8 @@ fun SettingsScreen(
     var showCallDurationNudgeDialog by remember { mutableStateOf(false) }
     var showMyCardDialog by remember { mutableStateOf(false) }
     var showWorkSimQuietDialog by remember { mutableStateOf(false) }
+    var showFlashOnRingDialog by remember { mutableStateOf(false) }
+    var showTagVibrationDialog by remember { mutableStateOf(false) }
     val resolvedHygieneReport = remember(contactHygieneReport, contacts, defaultCountryIso) {
         contactHygieneReport ?: ContactHygieneAnalyzer.analyze(contacts, defaultCountryIso)
     }
@@ -614,6 +632,69 @@ fun SettingsScreen(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
+                    if (onOpenQuickSnippets != null) {
+                        SettingsNavRow(
+                            title = "Quick Reference Snippets",
+                            subtitle = if (quickSnippets.isEmpty()) {
+                                "Pin GSTIN, Policy #, IFSC & Address for mid-call read-out"
+                            } else {
+                                "${quickSnippets.size} snippet(s) saved • Masked by default on call screen"
+                            },
+                            onClick = onOpenQuickSnippets,
+                            modifier = Modifier.testTag("settings_quick_snippets_row"),
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                    }
+                    SettingsSwitchRow(
+                        title = "Auto-mute on conference bridges",
+                        subtitle = "Start Meet/Zoom/Teams/Webex dial-ins muted automatically on connect",
+                        checked = settings.autoMuteConferenceBridges,
+                        onCheckedChange = onSetAutoMuteConferenceBridges,
+                        switchModifier = Modifier.testTag("settings_auto_mute_conference_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Auto-speaker on helplines",
+                        subtitle = "Turn on speakerphone for 1800/1860 & saved IVR helplines (skipped if headset connected)",
+                        checked = settings.autoSpeakerHelplines,
+                        onCheckedChange = onSetAutoSpeakerHelplines,
+                        switchModifier = Modifier.testTag("settings_auto_speaker_helplines_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Flash on incoming call",
+                        subtitle = settings.flashOnRingMode.displayName,
+                        onClick = { showFlashOnRingDialog = true },
+                        modifier = Modifier.testTag("settings_flash_on_ring_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Tag vibration patterns",
+                        subtitle = "Assign custom vibration pulses for VIP, Family & Work tags",
+                        onClick = { showTagVibrationDialog = true },
+                        modifier = Modifier.testTag("settings_tag_vibration_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
                     SettingsNavRow(
                         title = "Headset auto-answer",
                         subtitle = "${settings.headsetAutoAnswerMode.displayName} (${settings.headsetAutoAnswerDelaySeconds}s)",
@@ -805,15 +886,34 @@ fun SettingsScreen(
                         title = "Export MyPhone Vault (.json)",
                         subtitle = "Back up settings, block rules, reminders, notes, speed dials, and contacts",
                         onClick = {
-                            runCatching {
-                                exportVaultLauncher.launch(VaultBackupRepository.DEFAULT_EXPORT_FILENAME)
-                            }.onFailure {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("No file manager app available on this device")
+                            val runExport = {
+                                runCatching {
+                                    exportVaultLauncher.launch(VaultBackupRepository.DEFAULT_EXPORT_FILENAME)
+                                }.onFailure {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("No file manager app available on this device")
+                                    }
                                 }
+                            }
+                            if (settings.biometricLockVaultBackup && onRequireVaultAuth != null) {
+                                onRequireVaultAuth { runExport() }
+                            } else {
+                                runExport()
                             }
                         },
                         modifier = Modifier.testTag("settings_export_vault_button"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Redact sensitive snippets on Vault export",
+                        subtitle = "Mask sensitive Quick Reference Snippets (••••1234) inside exported JSON backups",
+                        checked = settings.redactSensitiveSnippetsOnVaultExport,
+                        onCheckedChange = onSetRedactSensitiveSnippetsOnVaultExport,
+                        switchModifier = Modifier.testTag("settings_redact_snippets_vault_switch"),
                     )
                     if (onSaveVaultToDrive != null) {
                         HorizontalDivider(
@@ -824,7 +924,13 @@ fun SettingsScreen(
                         SettingsNavRow(
                             title = "Save MyPhone Vault to Google Drive",
                             subtitle = "Upload myphone-vault.json directly into Google Drive",
-                            onClick = onSaveVaultToDrive,
+                            onClick = {
+                                if (settings.biometricLockVaultBackup && onRequireVaultAuth != null) {
+                                    onRequireVaultAuth { onSaveVaultToDrive() }
+                                } else {
+                                    onSaveVaultToDrive()
+                                }
+                            },
                             modifier = Modifier.testTag("settings_save_vault_drive_button"),
                         )
                     }
@@ -837,22 +943,90 @@ fun SettingsScreen(
                         title = "Import MyPhone Vault (.json)",
                         subtitle = "Restore preferences, rules, notes, reminders, and local contacts offline",
                         onClick = {
-                            runCatching {
-                                importVaultLauncher.launch(
-                                    arrayOf(
-                                        "application/json",
-                                        "text/plain",
-                                        "application/octet-stream",
-                                        "*/*",
+                            val runImport = {
+                                runCatching {
+                                    importVaultLauncher.launch(
+                                        arrayOf(
+                                            "application/json",
+                                            "text/plain",
+                                            "application/octet-stream",
+                                            "*/*",
+                                        )
                                     )
-                                )
-                            }.onFailure {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("No file manager app available on this device")
+                                }.onFailure {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("No file manager app available on this device")
+                                    }
                                 }
+                            }
+                            if (settings.biometricLockVaultBackup && onRequireVaultAuth != null) {
+                                onRequireVaultAuth { runImport() }
+                            } else {
+                                runImport()
                             }
                         },
                         modifier = Modifier.testTag("settings_import_vault_button"),
+                    )
+                }
+            }
+
+            item {
+                SettingsGroupCard(title = "Privacy & Guest Lock") {
+                    if (onEnableGuestDialerMode != null) {
+                        SettingsNavRow(
+                            title = "Guest Dialer Mode",
+                            subtitle = "Hide Recents, Contacts, Notes & Ledger and show only a clean Dialpad until unlocked",
+                            onClick = onEnableGuestDialerMode,
+                            modifier = Modifier.testTag("settings_guest_dialer_mode_row"),
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                    }
+                    SettingsSwitchRow(
+                        title = "Biometric lock: Payment Ledger",
+                        subtitle = "Require fingerprint/PIN before opening Vendor Payment Ledger",
+                        checked = settings.biometricLockPaymentLedger,
+                        onCheckedChange = { onSetBiometricHubLocks(it, null, null, null) },
+                        switchModifier = Modifier.testTag("settings_biometric_lock_ledger_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Biometric lock: Voice Memos",
+                        subtitle = "Require fingerprint/PIN before opening Voice Memos Hub",
+                        checked = settings.biometricLockVoiceMemos,
+                        onCheckedChange = { onSetBiometricHubLocks(null, it, null, null) },
+                        switchModifier = Modifier.testTag("settings_biometric_lock_memos_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Biometric lock: Call Insights",
+                        subtitle = "Require fingerprint/PIN before opening Call Insights",
+                        checked = settings.biometricLockCallInsights,
+                        onCheckedChange = { onSetBiometricHubLocks(null, null, it, null) },
+                        switchModifier = Modifier.testTag("settings_biometric_lock_insights_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Biometric lock: Vault Backup",
+                        subtitle = "Require fingerprint/PIN before exporting or restoring Vault JSON",
+                        checked = settings.biometricLockVaultBackup,
+                        onCheckedChange = { onSetBiometricHubLocks(null, null, null, it) },
+                        switchModifier = Modifier.testTag("settings_biometric_lock_vault_switch"),
                     )
                 }
             }
@@ -1855,6 +2029,104 @@ fun SettingsScreen(
                 TextButton(onClick = { showWorkSimQuietDialog = false }) {
                     Text("Cancel")
                 }
+            },
+        )
+    }
+
+    if (showFlashOnRingDialog) {
+        AlertDialog(
+            onDismissRequest = { showFlashOnRingDialog = false },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("Flash on incoming call") },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("settings_flash_on_ring_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FlashOnRingMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSetFlashOnRingMode(mode)
+                                    showFlashOnRingDialog = false
+                                }
+                                .padding(vertical = 4.dp)
+                                .testTag("flash_mode_option_${mode.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.flashOnRingMode == mode,
+                                onClick = {
+                                    onSetFlashOnRingMode(mode)
+                                    showFlashOnRingDialog = false
+                                },
+                            )
+                            Column {
+                                Text(mode.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFlashOnRingDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showTagVibrationDialog) {
+        val tagsToConfigure = remember(availableTags) {
+            (listOf("VIP", "Family", "Work") + availableTags).distinct()
+        }
+        AlertDialog(
+            onDismissRequest = { showTagVibrationDialog = false },
+            shape = MaterialTheme.shapes.large,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .semantics { testTagsAsResourceId = true }
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            title = { Text("Tag vibration patterns") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .testTag("settings_tag_vibration_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    tagsToConfigure.forEach { tag ->
+                        val tagKey = ContactCallPrefsRepository.tagTargetKey(tag)
+                        val currentPattern = contactCallPrefs.firstOrNull { it.targetKey == tagKey }?.vibrationPattern
+                            ?: VibrationPatternType.DEFAULT
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("#$tag", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                VibrationPatternType.entries.forEach { pattern ->
+                                    FilterChip(
+                                        selected = currentPattern == pattern,
+                                        onClick = { onSetTagVibrationPattern(tag, pattern) },
+                                        label = { Text(pattern.displayName) },
+                                        modifier = Modifier.testTag("tag_vib_${tag.lowercase()}_${pattern.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTagVibrationDialog = false }) { Text("Done") }
             },
         )
     }

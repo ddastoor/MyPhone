@@ -42,8 +42,11 @@ class AppDatabaseInstrumentedTest {
                 AppDatabaseHelper.TABLE_STARRED_CALLS,
                 AppDatabaseHelper.TABLE_PAYMENT_LEDGER,
                 AppDatabaseHelper.TABLE_DISMISSED_UNSAVED_NUDGES,
+                AppDatabaseHelper.TABLE_QUICK_SNIPPETS,
+                AppDatabaseHelper.TABLE_TALKING_POINTS,
+                AppDatabaseHelper.TABLE_CONTACT_CALL_PREFS,
             )
-            assertTrue("Expected all 18 tables, missing: ${expectedTables - tables}", tables.containsAll(expectedTables))
+            assertTrue("Expected all 21 tables, missing: ${expectedTables - tables}", tables.containsAll(expectedTables))
 
             val voiceColumns = readColumnNames(db, AppDatabaseHelper.TABLE_VOICE_CALL_NOTES)
             assertTrue(voiceColumns.contains("call_log_id"))

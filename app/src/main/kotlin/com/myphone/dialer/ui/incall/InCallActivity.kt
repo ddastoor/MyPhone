@@ -20,6 +20,7 @@ import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.calendar.CalendarFreeSlotResolver
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.telecom.DirectChatHelper
@@ -56,6 +57,8 @@ class InCallActivity : ComponentActivity() {
             val allNotes by app.container.callNotesRepository.notesFlow.collectAsState()
             val allCallLogs by app.container.callLogRepository.callLogsFlow.collectAsState()
             val contactTags by app.container.contactTagsRepository.tagsByPhoneKeyFlow.collectAsState()
+            val allSnippets by app.container.quickSnippetsRepository.snippetsFlow.collectAsState()
+            val allTalkingPoints by app.container.talkingPointsRepository.talkingPointsFlow.collectAsState()
 
             val primaryCall = callState.primaryCall
             val defaultIso = remember(settings.defaultCountryIsoOverride) {
@@ -110,6 +113,23 @@ class InCallActivity : ComponentActivity() {
             val currentSessionNote = remember(allNotes, primaryCall?.id) {
                 val p = primaryCall ?: return@remember ""
                 allNotes.firstOrNull { it.sessionKey == p.id }?.noteText.orEmpty()
+            }
+            val matchingTalkingPoints = remember(allTalkingPoints, primaryCall?.number, defaultIso) {
+                val number = primaryCall?.number
+                if (number.isNullOrBlank()) emptyList()
+                else allTalkingPoints.filter {
+                    PhoneNumberNormalizer.numbersMatch(it.phoneKey, number, defaultIso)
+                }
+            }
+            val calendarSuggestions = remember(primaryCall?.id) {
+                runCatching {
+                    if (app.container.calendarRepository.hasReadCalendarPermission()) {
+                        val events = app.container.calendarRepository.queryTodayAndUpcomingEvents()
+                        CalendarFreeSlotResolver.resolveSuggestions(events)
+                    } else {
+                        emptyList()
+                    }
+                }.getOrDefault(emptyList())
             }
 
             LaunchedEffect(callState.hasActiveOrRingingCall) {
@@ -220,6 +240,81 @@ class InCallActivity : ComponentActivity() {
                             }
                         } else {
                             CallManager.rejectPrimaryCall(message)
+                        }
+                    },
+                    onDeclineAndRemindAt = { remindAtMillis, message, viaWhatsApp ->
+                        val number = primaryCall?.number.orEmpty()
+                        val callerName = primaryCall?.displayName.orEmpty()
+                        if (number.isNotBlank()) {
+                            val saved = app.container.callbackRemindersRepository.scheduleReminder(
+                                phoneNumber = number,
+                                displayName = callerName,
+                                noteText = "Callback when free",
+                                remindAtMillis = remindAtMillis,
+                                defaultCountryIso = defaultIso,
+                            )
+                            if (saved != null) {
+                                CallbackReminderScheduler.schedule(this@InCallActivity, saved)
+                            }
+                        }
+                        if (viaWhatsApp) {
+                            CallManager.rejectPrimaryCall(null)
+                            if (number.isNotBlank()) {
+                                DirectChatHelper.launchWhatsAppWithMessage(
+                                    context = this@InCallActivity,
+                                    rawNumber = number,
+                                    message = message,
+                                    defaultCountryIso = defaultIso,
+                                )
+                            }
+                        } else {
+                            CallManager.rejectPrimaryCall(message)
+                        }
+                    },
+                    calendarCallbackSuggestions = calendarSuggestions,
+                    quickSnippets = allSnippets,
+                    talkingPoints = matchingTalkingPoints,
+                    onToggleTalkingPoint = { id, checked ->
+                        app.container.talkingPointsRepository.setChecked(id, checked)
+                    },
+                    onAddTalkingPoint = { text ->
+                        val number = primaryCall?.number.orEmpty()
+                        if (number.isNotBlank()) {
+                            app.container.talkingPointsRepository.addItem(
+                                rawNumber = number,
+                                text = text,
+                                defaultCountryIso = defaultIso,
+                            )
+                        }
+                    },
+                    onScheduleNoteReminder = { remindAtMillis, noteText ->
+                        val number = primaryCall?.number.orEmpty()
+                        val callerName = primaryCall?.displayName.orEmpty()
+                        if (number.isNotBlank()) {
+                            val saved = app.container.callbackRemindersRepository.scheduleReminder(
+                                phoneNumber = number,
+                                displayName = callerName,
+                                noteText = noteText.take(80),
+                                remindAtMillis = remindAtMillis,
+                                defaultCountryIso = defaultIso,
+                            )
+                            if (saved != null) {
+                                CallbackReminderScheduler.schedule(this@InCallActivity, saved)
+                            }
+                        }
+                    },
+                    onLogNotePayment = { amountText, currencySymbol, noteText ->
+                        val number = primaryCall?.number.orEmpty()
+                        val callerName = primaryCall?.displayName.orEmpty()
+                        if (number.isNotBlank()) {
+                            app.container.paymentLedgerRepository.addPayment(
+                                rawNumber = number,
+                                displayName = callerName,
+                                amountRaw = amountText,
+                                note = noteText,
+                                currencySymbol = currencySymbol,
+                                defaultCountryIso = defaultIso,
+                            )
                         }
                     },
                 )

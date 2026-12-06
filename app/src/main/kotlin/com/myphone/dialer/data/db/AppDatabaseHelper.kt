@@ -316,6 +316,47 @@ class AppDatabaseHelper(
             )
             """.trimIndent()
         )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_QUICK_SNIPPETS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                label TEXT NOT NULL,
+                value TEXT NOT NULL,
+                sensitive INTEGER NOT NULL DEFAULT 1,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_TALKING_POINTS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone_key TEXT NOT NULL,
+                text TEXT NOT NULL,
+                checked INTEGER NOT NULL DEFAULT 0,
+                created_at_millis INTEGER NOT NULL,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_talking_points_phone ON $TABLE_TALKING_POINTS(phone_key, checked, created_at_millis ASC)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_CONTACT_CALL_PREFS (
+                target_key TEXT PRIMARY KEY,
+                start_muted INTEGER NOT NULL DEFAULT 0,
+                vibration_pattern TEXT NOT NULL DEFAULT 'DEFAULT',
+                ringtone_uri TEXT NOT NULL DEFAULT '',
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -367,7 +408,7 @@ class AppDatabaseHelper(
 
     companion object {
         const val DEFAULT_DB_NAME = "myphone_dialer.db"
-        const val DATABASE_VERSION = 7
+        const val DATABASE_VERSION = 8
 
         const val TABLE_BLOCK_RULES = "block_rules"
         const val TABLE_BLOCKED_LOGS = "blocked_call_logs"
@@ -387,5 +428,8 @@ class AppDatabaseHelper(
         const val TABLE_STARRED_CALLS = "starred_calls"
         const val TABLE_PAYMENT_LEDGER = "payment_ledger"
         const val TABLE_DISMISSED_UNSAVED_NUDGES = "dismissed_unsaved_nudges"
+        const val TABLE_QUICK_SNIPPETS = "quick_snippets"
+        const val TABLE_TALKING_POINTS = "talking_points"
+        const val TABLE_CONTACT_CALL_PREFS = "contact_call_prefs"
     }
 }

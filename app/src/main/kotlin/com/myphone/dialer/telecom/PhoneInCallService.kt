@@ -17,6 +17,7 @@ import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.CallAudioAutomationEvaluator
 import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
 import com.myphone.dialer.ui.incall.InCallActivity
 
@@ -35,9 +36,11 @@ class PhoneInCallService : InCallService() {
     private var headsetAutoAnswerController: HeadsetAutoAnswerController? = null
     private var raiseToEarDetector: RaiseToEarDetector? = null
     private var vipUrgentRingerController: VipUrgentRingerController? = null
+    private var incomingAlertController: IncomingAlertController? = null
     private val trackedCallStates = mutableMapOf<String, Int>()
     private val focusShieldNotifiedCallIds = mutableSetOf<String>()
     private val durationNudgedMilestones = mutableSetOf<String>()
+    private val audioAutomatedCallIds = mutableSetOf<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -45,6 +48,7 @@ class PhoneInCallService : InCallService() {
         callerIdAnnouncer = CallerIdAnnouncer(this)
         deskAutoSpeakerDetector = DeskAutoSpeakerDetector(this)
         vipUrgentRingerController = VipUrgentRingerController(this)
+        incomingAlertController = IncomingAlertController(this)
         headsetAutoAnswerController = HeadsetAutoAnswerController(
             onAutoAnswer = { callId ->
                 val current = CallManager.uiState.value.primaryCall
@@ -63,6 +67,7 @@ class PhoneInCallService : InCallService() {
         lastAutoLaunchedKey = null
         trackedCallStates.clear()
         focusShieldNotifiedCallIds.clear()
+        audioAutomatedCallIds.clear()
         stopRingingHelpers()
         deskAutoSpeakerDetector?.stop()
         raiseToEarDetector?.stop()
@@ -129,6 +134,35 @@ class PhoneInCallService : InCallService() {
         if (CallManager.uiState.value.primaryCall?.id == id) {
             headsetAutoAnswerController?.cancel("call_removed")
         }
+        audioAutomatedCallIds.remove(id)
+        if (app != null) {
+            val rawHandle = call.details?.handle?.schemeSpecificPart
+            if (!rawHandle.isNullOrBlank()) {
+                val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
+                val archivedSummary = app.container.talkingPointsRepository.archiveCheckedForNumber(
+                    rawNumber = rawHandle,
+                    defaultCountryIso = defaultIso,
+                )
+                if (!archivedSummary.isNullOrBlank()) {
+                    val existingNote = app.container.callNotesRepository.getNotesSnapshot()
+                        .firstOrNull { it.sessionKey == id }?.noteText.orEmpty()
+                    val mergedNote = if (existingNote.isBlank()) {
+                        archivedSummary
+                    } else if (existingNote.contains(archivedSummary)) {
+                        existingNote
+                    } else {
+                        "$existingNote\n$archivedSummary"
+                    }
+                    app.container.callNotesRepository.saveInCallNote(
+                        sessionKey = id,
+                        rawNumber = rawHandle,
+                        noteText = mergedNote,
+                        callTimestampMillis = System.currentTimeMillis(),
+                    )
+                    app.container.callLogRepository.refresh()
+                }
+            }
+        }
         CallManager.onCallRemoved(call, applicationContext)
     }
 
@@ -166,11 +200,13 @@ class PhoneInCallService : InCallService() {
         callerIdAnnouncer?.stopAndShutdown()
         headsetAutoAnswerController?.cancel("stop_ringing_helpers")
         vipUrgentRingerController?.stop()
+        incomingAlertController?.stopAll()
     }
 
     internal fun silenceUrgentRinger() {
         vipUrgentRingerController?.stop()
         callerIdAnnouncer?.stopAndShutdown()
+        incomingAlertController?.stopAll()
     }
 
     private fun handleRingingHelpers(primaryCall: ManagedCallUi) {
@@ -258,6 +294,25 @@ class PhoneInCallService : InCallService() {
             isVip = isVip,
             isRepeatWithin2Min = isRepeatWithin2Min,
         )
+        if (app != null) {
+            val callerTags = app.container.contactTagsRepository.getTagsForNumber(primaryCall.number, defaultIso)
+            val vibPattern = app.container.contactCallPrefsRepository.resolveEffectiveVibrationPattern(
+                rawNumber = primaryCall.number,
+                contactTags = callerTags.toList(),
+                defaultCountryIso = defaultIso,
+            )
+            val customRingtoneUri = app.container.contactCallPrefsRepository.resolveCustomRingtoneUri(
+                rawNumber = primaryCall.number,
+                defaultCountryIso = defaultIso,
+            )
+            incomingAlertController?.startForIncomingCall(
+                flashMode = settings.flashOnRingMode,
+                isVip = isVip,
+                vibrationPattern = vibPattern,
+                customRingtoneUri = customRingtoneUri,
+                isSilenced = workSimSilenced,
+            )
+        }
         val isFavoriteOrVip = (matchedContact?.isFavorite == true) || isVip
         headsetAutoAnswerController?.evaluateAndSchedule(
             callId = primaryCall.id,
@@ -393,6 +448,48 @@ class PhoneInCallService : InCallService() {
             val pulse = CallHapticTransitionEvaluator.evaluateTransition(prevState, primaryCall.state)
             if (pulse != CallHapticPulse.NONE) {
                 CallHapticTransitionEvaluator.triggerPulse(this, pulse)
+            }
+        }
+        if (primaryCall.state == Call.STATE_ACTIVE && audioAutomatedCallIds.add(primaryCall.id)) {
+            val app = application as? MyPhoneApplication
+            if (app != null && settings != null) {
+                val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
+                val contactStartMuted = app.container.contactCallPrefsRepository.shouldStartMutedForNumber(
+                    rawNumber = primaryCall.number,
+                    defaultCountryIso = defaultIso,
+                )
+                val currentRoute = CallManager.uiState.value.audioRoute
+                val hasHeadsetOrBt = currentRoute == AudioRouteOption.BLUETOOTH ||
+                    currentRoute == AudioRouteOption.WIRED_HEADSET
+                val meetingBridges = runCatching {
+                    val events = app.container.calendarRepository.queryTodayAndUpcomingEvents()
+                    com.myphone.dialer.data.CalendarRepository.findNextMeetingDialIn(events)
+                        ?.bridge?.phoneNumber?.let { setOf(it) }
+                }.getOrNull().orEmpty()
+                val helplines = app.container.ivrShortcutsRepository.getShortcutsSnapshot()
+                    .map { it.phoneNumber }
+                    .toSet()
+                val decision = CallAudioAutomationEvaluator.evaluateOnConnect(
+                    rawNumber = primaryCall.number,
+                    settings = settings,
+                    contactStartMuted = contactStartMuted,
+                    isHeadsetOrBluetoothConnected = hasHeadsetOrBt,
+                    knownMeetingBridgeNumbers = meetingBridges,
+                    knownHelplineNumbers = helplines,
+                    defaultCountryIso = defaultIso,
+                )
+                if (decision.shouldAutoMute) {
+                    CallManager.setMuted(true)
+                }
+                if (decision.shouldAutoSpeaker) {
+                    CallManager.setAudioRoute(AudioRouteOption.SPEAKER)
+                }
+                if (decision.muteReason != null || decision.speakerReason != null) {
+                    CallManager.setAudioAutomationBanners(
+                        muteBanner = decision.muteReason,
+                        speakerBanner = decision.speakerReason,
+                    )
+                }
             }
         }
 

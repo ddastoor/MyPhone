@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.ViewTreeObserver
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import java.util.Locale
 import androidx.activity.compose.BackHandler
@@ -53,9 +54,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContactPhone
@@ -67,6 +70,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.KeyboardVoice
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Payments
@@ -74,6 +78,7 @@ import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -155,15 +160,25 @@ import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PaymentLedgerRepository
+import com.myphone.dialer.domain.notes.SmartNoteActionExtractor
 import com.myphone.dialer.domain.search.UniversalSearchResults
+import com.myphone.dialer.system.BiometricHub
+import com.myphone.dialer.system.BiometricPrivacyHelper
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ActionPopupCardDialog
 import com.myphone.dialer.ui.components.ActionPopupItem
 import com.myphone.dialer.ui.components.AutoRedialDialog
 import com.myphone.dialer.ui.components.CallCalendarActionDialog
 import com.myphone.dialer.ui.components.CallCalendarActionRequest
+import com.myphone.dialer.ui.components.CallQueueBanner
+import com.myphone.dialer.ui.components.CallQueueBuilderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.ContactCallPrefsDialog
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
+import com.myphone.dialer.ui.components.GuestDialerOverlayScreen
+import com.myphone.dialer.ui.components.QuickSnippetsDialog
+import com.myphone.dialer.ui.components.SmartNoteActionChipsRow
+import com.myphone.dialer.ui.components.TalkingPointsDialog
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.ui.components.GoogleLensScanDialog
@@ -242,6 +257,11 @@ fun MainPhoneScreen(
     val paymentLedger by viewModel.paymentLedgerFlow.collectAsState()
     val dismissedUnsavedNudges by viewModel.dismissedUnsavedNudgesFlow.collectAsState()
     val autoRedialState by viewModel.autoRedialStateFlow.collectAsState()
+    val quickSnippets by viewModel.quickSnippetsFlow.collectAsState()
+    val talkingPoints by viewModel.talkingPointsFlow.collectAsState()
+    val contactCallPrefs by viewModel.contactCallPrefsFlow.collectAsState()
+    val callQueueState by viewModel.callQueueStateFlow.collectAsState()
+    val calendarSuggestions by viewModel.calendarCallbackSuggestionsFlow.collectAsState()
     val frequentContacts by viewModel.frequentContacts.collectAsState()
     val ivrShortcuts by viewModel.ivrShortcutsFlow.collectAsState()
     val speedDials by viewModel.speedDialsFlow.collectAsState()
@@ -284,7 +304,37 @@ fun MainPhoneScreen(
     var showMyCardEditorDialog by remember { mutableStateOf(false) }
     var paymentLedgerDialogPrefill by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showPaymentLedgerDialog by remember { mutableStateOf(false) }
+    var showQuickSnippetsDialog by remember { mutableStateOf(false) }
+    var showCallQueueBuilderDialog by remember { mutableStateOf(false) }
+    var talkingPointsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var contactCallPrefsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
+    var followUpActedNoteKey by remember { mutableStateOf<String?>(null) }
     var pendingCalendarAction by remember { mutableStateOf<CallCalendarActionRequest?>(null) }
+
+    fun openProtectedHub(
+        hub: BiometricHub,
+        isLocked: Boolean,
+        title: String,
+        onAllowed: () -> Unit,
+    ) {
+        if (!isLocked || hub in unlockedBiometricHubs) {
+            onAllowed()
+            return
+        }
+        BiometricPrivacyHelper.authenticate(
+            context = context,
+            title = title,
+            subtitle = "Verify fingerprint or device PIN to continue",
+            onSuccess = {
+                unlockedBiometricHubs = unlockedBiometricHubs + hub
+                onAllowed()
+            },
+            onFailure = { msg ->
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
     var pendingDictateEntry by remember { mutableStateOf<com.myphone.dialer.domain.calllog.CallLogEntry?>(null) }
     var pendingDictateFollowUp by remember { mutableStateOf<com.myphone.dialer.telecom.CompletedCallFollowUp?>(null) }
 
@@ -732,6 +782,35 @@ fun MainPhoneScreen(
         }
     }
 
+    if (settings.guestDialerModeEnabled) {
+        Box(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+            GuestDialerOverlayScreen(
+                onPlaceCall = ::placeCall,
+                onRequestUnlock = {
+                    if (BiometricPrivacyHelper.isDeviceAuthenticationAvailable(context)) {
+                        BiometricPrivacyHelper.authenticate(
+                            context = context,
+                            title = "Unlock MyPhone",
+                            subtitle = "Exit Guest Dialer Mode",
+                            onSuccess = { viewModel.setGuestDialerModeEnabled(false) },
+                            onFailure = { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                    } else {
+                        viewModel.setGuestDialerModeEnabled(false)
+                        Toast.makeText(
+                            context,
+                            "Guest Dialer Mode unlocked (set a device PIN/fingerprint for biometric lock)",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
+        }
+        return
+    }
+
     AnimatedContent(
         targetState = subDestination,
         transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
@@ -860,6 +939,27 @@ fun MainPhoneScreen(
                     onSetWorkSim = viewModel::setWorkSim,
                     onSetWorkSimQuietManual = viewModel::setWorkSimQuietManualEnabled,
                     onSetWorkSimQuietSchedule = viewModel::setWorkSimQuietSchedule,
+                    quickSnippets = quickSnippets,
+                    onOpenQuickSnippets = { showQuickSnippetsDialog = true },
+                    onSetAutoMuteConferenceBridges = viewModel::setAutoMuteConferenceBridges,
+                    onSetAutoSpeakerHelplines = viewModel::setAutoSpeakerHelplines,
+                    onSetFlashOnRingMode = viewModel::setFlashOnRingMode,
+                    onSetRedactSensitiveSnippetsOnVaultExport = viewModel::setRedactSensitiveSnippetsOnVaultExport,
+                    contactCallPrefs = contactCallPrefs,
+                    onSetTagVibrationPattern = viewModel::setTagVibrationPattern,
+                    onSetBiometricHubLocks = viewModel::setBiometricHubLocks,
+                    onEnableGuestDialerMode = {
+                        viewModel.closeSubDestination()
+                        viewModel.setGuestDialerModeEnabled(true)
+                    },
+                    onRequireVaultAuth = { onUnlocked ->
+                        openProtectedHub(
+                            hub = BiometricHub.VAULT_BACKUP,
+                            isLocked = settings.biometricLockVaultBackup,
+                            title = "Unlock Vault Backup",
+                            onAllowed = onUnlocked,
+                        )
+                    },
                 )
             }
 
@@ -1023,18 +1123,56 @@ fun MainPhoneScreen(
                                     query = searchQuery,
                                     onQueryChange = viewModel::setSearchQuery,
                                     onOpenCallHistory = { viewModel.openSubDestination(SubDestination.CALL_HISTORY) },
-                                    onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
+                                    onOpenCallInsights = {
+                                        openProtectedHub(
+                                            hub = BiometricHub.CALL_INSIGHTS,
+                                            isLocked = settings.biometricLockCallInsights,
+                                            title = "Unlock Call Insights",
+                                            onAllowed = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
+                                        )
+                                    },
                                     onOpenBlockedNumbers = { viewModel.openSubDestination(SubDestination.BLOCKED_NUMBERS) },
                                     onOpenSettings = { viewModel.openSubDestination(SubDestination.SETTINGS) },
                                     onScanWithLens = { openLensHub(forContactForm = false) },
                                     onOpenReceiveUpiQr = { showReceiveUpiQrDialog = true },
                                     onOpenHelplines = { showHelplinesDialog = true },
-                                    onOpenVoiceMemos = { showVoiceMemosDialog = true },
-                                    onOpenPaymentLedger = {
-                                        paymentLedgerDialogPrefill = null
-                                        showPaymentLedgerDialog = true
+                                    onOpenVoiceMemos = {
+                                        openProtectedHub(
+                                            hub = BiometricHub.VOICE_MEMOS,
+                                            isLocked = settings.biometricLockVoiceMemos,
+                                            title = "Unlock Voice Memos",
+                                            onAllowed = { showVoiceMemosDialog = true },
+                                        )
                                     },
+                                    onOpenPaymentLedger = {
+                                        openProtectedHub(
+                                            hub = BiometricHub.PAYMENT_LEDGER,
+                                            isLocked = settings.biometricLockPaymentLedger,
+                                            title = "Unlock Payment Ledger",
+                                            onAllowed = {
+                                                paymentLedgerDialogPrefill = null
+                                                showPaymentLedgerDialog = true
+                                            },
+                                        )
+                                    },
+                                    onOpenQuickSnippets = { showQuickSnippetsDialog = true },
+                                    onOpenCallQueue = { showCallQueueBuilderDialog = true },
+                                    onEnableGuestDialerMode = { viewModel.setGuestDialerModeEnabled(true) },
                                 )
+
+                                callQueueState?.takeIf { !it.isFinished }?.let { queueState ->
+                                    CallQueueBanner(
+                                        state = queueState,
+                                        onCallNext = { viewModel.callNextInQueue(::placeCall) },
+                                        onSkip = viewModel::skipCurrentInQueue,
+                                        onRemindOneHour = {
+                                            viewModel.remindCurrentInQueueOneHour()
+                                            Toast.makeText(context, "Scheduled 1h reminder & moved to next", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onEndQueue = viewModel::endCallQueue,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                    )
+                                }
 
                                 autoRedialState?.let { redial ->
                                     TonalSurfaceCard(
@@ -1336,6 +1474,66 @@ fun MainPhoneScreen(
                                                         .testTag("post_call_followup_dismiss"),
                                                 ) {
                                                     Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                            val pendingFollowUpTalkingPoints = remember(talkingPoints, followUp.number, defaultCountryIso) {
+                                                talkingPoints.filter {
+                                                    !it.checked && PhoneNumberNormalizer.numbersMatch(it.phoneKey, followUp.number, defaultCountryIso)
+                                                }
+                                            }
+                                            if (pendingFollowUpTalkingPoints.isNotEmpty()) {
+                                                Text(
+                                                    text = "Still pending (${pendingFollowUpTalkingPoints.size}): " +
+                                                        pendingFollowUpTalkingPoints.take(2).joinToString(" • ") { it.text },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.tertiary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .clickable { talkingPointsTarget = followUp.number to who }
+                                                        .testTag("followup_pending_talking_points"),
+                                                )
+                                            }
+                                            val followUpNoteText = followUp.latestNote.orEmpty()
+                                            val followUpKey = "${followUp.number}:$followUpNoteText"
+                                            if (followUpNoteText.isNotBlank() && followUpActedNoteKey != followUpKey) {
+                                                val followUpNoteActions = remember(followUpNoteText) {
+                                                    SmartNoteActionExtractor.extract(followUpNoteText)
+                                                }
+                                                if (followUpNoteActions.hasAny) {
+                                                    SmartNoteActionChipsRow(
+                                                        actions = followUpNoteActions,
+                                                        onScheduleReminder = { remindAtMillis, label ->
+                                                            viewModel.scheduleCallbackReminder(
+                                                                phoneNumber = followUp.number,
+                                                                displayName = who,
+                                                                noteText = followUpNoteText,
+                                                                remindAtMillis = remindAtMillis,
+                                                            )
+                                                            followUpActedNoteKey = followUpKey
+                                                            Toast.makeText(context, "Callback reminder set for $label", Toast.LENGTH_SHORT).show()
+                                                        },
+                                                        onOpenCalendar = { startMillis, _ ->
+                                                            val intent = com.myphone.dialer.ui.components.CallbackPresetCalculator.buildCalendarInsertIntent(
+                                                                phoneNumber = followUp.number,
+                                                                displayName = who,
+                                                                noteText = followUpNoteText,
+                                                                remindAtMillis = startMillis,
+                                                            )
+                                                            followUpActedNoteKey = followUpKey
+                                                            runCatching { context.startActivity(intent) }
+                                                        },
+                                                        onLogPayment = { amountText, currencySymbol, cleanedNote ->
+                                                            viewModel.addPaymentLedgerEntry(
+                                                                rawNumber = followUp.number,
+                                                                displayName = who,
+                                                                amountRaw = amountText,
+                                                                note = cleanedNote,
+                                                            )
+                                                            followUpActedNoteKey = followUpKey
+                                                            Toast.makeText(context, "Logged $currencySymbol$amountText in Payment Ledger", Toast.LENGTH_SHORT).show()
+                                                        },
+                                                    )
                                                 }
                                             }
                                             Row(
@@ -1822,6 +2020,22 @@ fun MainPhoneScreen(
                                             },
                                             dismissedUnsavedNudgeKeys = dismissedUnsavedNudges,
                                             onDismissUnsavedNudge = viewModel::dismissUnsavedCallerNudge,
+                                            onOpenTalkingPoints = { number, name ->
+                                                talkingPointsTarget = number to name
+                                            },
+                                            onStartMissedCallQueue = { targets ->
+                                                viewModel.startCallQueue("Missed Calls", targets)
+                                            },
+                                            calendarSuggestions = calendarSuggestions,
+                                            onAddTalkingPoint = viewModel::addTalkingPoint,
+                                            onLogNotePayment = { number, name, amountText, _, noteText ->
+                                                viewModel.addPaymentLedgerEntry(
+                                                    rawNumber = number,
+                                                    displayName = name,
+                                                    amountRaw = amountText,
+                                                    note = noteText,
+                                                )
+                                            },
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -2225,8 +2439,34 @@ fun MainPhoneScreen(
                 }
             },
             onOpenContactPayments = { c ->
-                paymentLedgerDialogPrefill = c.displayName to c.primaryNumber
-                showPaymentLedgerDialog = true
+                openProtectedHub(
+                    hub = BiometricHub.PAYMENT_LEDGER,
+                    isLocked = settings.biometricLockPaymentLedger,
+                    title = "Unlock Payment Ledger",
+                    onAllowed = {
+                        paymentLedgerDialogPrefill = c.displayName to c.primaryNumber
+                        showPaymentLedgerDialog = true
+                    },
+                )
+            },
+            talkingPointsCount = remember(talkingPoints, freshContact, defaultCountryIso) {
+                talkingPoints.count { tp ->
+                    !tp.checked && freshContact.phones.any { p ->
+                        PhoneNumberNormalizer.numbersMatch(tp.phoneKey, p.number, defaultCountryIso)
+                    }
+                }
+            },
+            onOpenTalkingPoints = { c ->
+                talkingPointsTarget = c.primaryNumber to c.displayName
+            },
+            onOpenCallPrefs = { c ->
+                contactCallPrefsTarget = c.primaryNumber to c.displayName
+            },
+            calendarSuggestions = calendarSuggestions,
+            onAddTalkingPoint = { text ->
+                if (freshContact.primaryNumber.isNotBlank()) {
+                    viewModel.addTalkingPoint(freshContact.primaryNumber, text)
+                }
             },
         )
     }
@@ -2567,6 +2807,86 @@ fun MainPhoneScreen(
         )
     }
 
+    if (showQuickSnippetsDialog) {
+        QuickSnippetsDialog(
+            snippets = quickSnippets,
+            onDismiss = { showQuickSnippetsDialog = false },
+            onAddSnippet = { label, value, sensitive ->
+                viewModel.addQuickSnippet(label, value, sensitive)
+            },
+            onDeleteSnippet = viewModel::deleteQuickSnippet,
+        )
+    }
+
+    talkingPointsTarget?.let { (number, label) ->
+        val filteredPoints = remember(talkingPoints, number, defaultCountryIso) {
+            talkingPoints.filter {
+                PhoneNumberNormalizer.numbersMatch(it.phoneKey, number, defaultCountryIso)
+            }
+        }
+        TalkingPointsDialog(
+            targetLabel = label.ifBlank { number },
+            items = filteredPoints,
+            onDismiss = { talkingPointsTarget = null },
+            onAddItem = { text -> viewModel.addTalkingPoint(number, text) },
+            onToggleChecked = viewModel::setTalkingPointChecked,
+            onDeleteItem = viewModel::deleteTalkingPoint,
+        )
+    }
+
+    contactCallPrefsTarget?.let { (number, label) ->
+        val currentPref = remember(contactCallPrefs, number, defaultCountryIso) {
+            contactCallPrefs.firstOrNull { pref ->
+                pref.targetKey.startsWith(com.myphone.dialer.data.ContactCallPrefsRepository.PREFIX_NUM) &&
+                    PhoneNumberNormalizer.numbersMatch(
+                        pref.targetKey.removePrefix(com.myphone.dialer.data.ContactCallPrefsRepository.PREFIX_NUM),
+                        number,
+                        defaultCountryIso,
+                    )
+            }
+        }
+        ContactCallPrefsDialog(
+            contactLabel = label.ifBlank { number },
+            currentPref = currentPref,
+            onDismiss = { contactCallPrefsTarget = null },
+            onSave = { startMuted, pattern, ringtoneUri ->
+                viewModel.saveContactCallPref(
+                    rawNumber = number,
+                    startMuted = startMuted,
+                    vibrationPattern = pattern,
+                    ringtoneUri = ringtoneUri,
+                )
+            },
+        )
+    }
+
+    if (showCallQueueBuilderDialog) {
+        val missedTargets = remember(callLogs) {
+            callLogs
+                .filter { it.type == CallDirectionType.MISSED && it.number.isNotBlank() }
+                .map { it.number to (it.cachedName?.takeIf { n -> n.isNotBlank() } ?: it.number) }
+                .distinctBy { it.first.filter { ch -> ch.isDigit() }.takeLast(10) }
+                .take(15)
+        }
+        CallQueueBuilderDialog(
+            missedTargets = missedTargets,
+            availableTags = availableTags,
+            contacts = contacts,
+            onResolveTagTargets = { tag ->
+                contacts.filter { c ->
+                    c.phones.any { p ->
+                        val key = PhoneNumberNormalizer.normalizeLookupKey(p.number, defaultCountryIso)
+                        contactTags[key]?.any { it.equals(tag, ignoreCase = true) } == true
+                    }
+                }.map { it.primaryNumber to it.displayName }
+            },
+            onStartQueue = { title, targets ->
+                viewModel.startCallQueue(title, targets)
+            },
+            onDismiss = { showCallQueueBuilderDialog = false },
+        )
+    }
+
     deviceInfoDialogMessage?.let { msg ->
         AlertDialog(
             onDismissRequest = { deviceInfoDialogMessage = null },
@@ -2726,6 +3046,9 @@ private fun GooglePhoneSearchBar(
     onOpenHelplines: (() -> Unit)? = null,
     onOpenVoiceMemos: (() -> Unit)? = null,
     onOpenPaymentLedger: (() -> Unit)? = null,
+    onOpenQuickSnippets: (() -> Unit)? = null,
+    onOpenCallQueue: (() -> Unit)? = null,
+    onEnableGuestDialerMode: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -2915,6 +3238,39 @@ private fun GooglePhoneSearchBar(
                             onClick = {
                                 menuExpanded = false
                                 onOpenPaymentLedger()
+                            },
+                        )
+                    }
+                    if (onOpenQuickSnippets != null) {
+                        DropdownMenuItem(
+                            text = { Text("Quick snippets") },
+                            leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_quick_snippets"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenQuickSnippets()
+                            },
+                        )
+                    }
+                    if (onOpenCallQueue != null) {
+                        DropdownMenuItem(
+                            text = { Text("Call queue") },
+                            leadingIcon = { Icon(Icons.Rounded.QueuePlayNext, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_call_queue"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenCallQueue()
+                            },
+                        )
+                    }
+                    if (onEnableGuestDialerMode != null) {
+                        DropdownMenuItem(
+                            text = { Text("Guest dialer mode") },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_guest_dialer_mode"),
+                            onClick = {
+                                menuExpanded = false
+                                onEnableGuestDialerMode()
                             },
                         )
                     }

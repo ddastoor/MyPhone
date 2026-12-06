@@ -73,6 +73,14 @@ data class VaultAppSettingsDto(
     val workSimQuietStartMinute: Int = 19 * 60,
     val workSimQuietEndMinute: Int = 9 * 60,
     val workSimQuietWeekends: Boolean = true,
+    val autoMuteConferenceBridges: Boolean = false,
+    val autoSpeakerHelplines: Boolean = false,
+    val flashOnRingMode: String = FlashOnRingMode.OFF.name,
+    val redactSensitiveSnippetsOnVaultExport: Boolean = false,
+    val biometricLockPaymentLedger: Boolean = false,
+    val biometricLockVoiceMemos: Boolean = false,
+    val biometricLockCallInsights: Boolean = false,
+    val biometricLockVaultBackup: Boolean = false,
 )
 
 @Serializable
@@ -203,6 +211,33 @@ data class VaultPaymentLedgerDto(
 )
 
 @Serializable
+data class VaultQuickSnippetDto(
+    val label: String,
+    val value: String,
+    val sensitive: Boolean = true,
+    val sortOrder: Int = 0,
+    val updatedAtMillis: Long = 0L,
+)
+
+@Serializable
+data class VaultTalkingPointDto(
+    val phoneKey: String,
+    val text: String,
+    val checked: Boolean = false,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
+)
+
+@Serializable
+data class VaultContactCallPrefDto(
+    val targetKey: String,
+    val startMuted: Boolean = false,
+    val vibrationPattern: String = VibrationPatternType.DEFAULT.name,
+    val ringtoneUri: String = "",
+    val updatedAtMillis: Long = 0L,
+)
+
+@Serializable
 data class MyPhoneVaultPayload(
     val version: Int,
     val exportedAtMillis: Long,
@@ -220,6 +255,9 @@ data class MyPhoneVaultPayload(
     val contactTags: List<VaultContactTagDto> = emptyList(),
     val starredCalls: List<VaultStarredCallDto> = emptyList(),
     val paymentLedger: List<VaultPaymentLedgerDto> = emptyList(),
+    val quickSnippets: List<VaultQuickSnippetDto> = emptyList(),
+    val talkingPoints: List<VaultTalkingPointDto> = emptyList(),
+    val contactCallPrefs: List<VaultContactCallPrefDto> = emptyList(),
 )
 
 data class VaultExportSummary(
@@ -236,12 +274,16 @@ data class VaultExportSummary(
     val contactTagsCount: Int = 0,
     val starredCallsCount: Int = 0,
     val paymentLedgerCount: Int = 0,
+    val quickSnippetsCount: Int = 0,
+    val talkingPointsCount: Int = 0,
+    val contactCallPrefsCount: Int = 0,
 ) {
     val totalRecords: Int
         get() = blockRulesCount + ivrShortcutsCount + callNotesCount + speedDialsCount +
             preferredSimsCount + spamReputationsCount + stayInTouchCount +
             callbackRemindersCount + localContactsCount + contactUpiIdsCount + contactTagsCount +
-            starredCallsCount + paymentLedgerCount
+            starredCallsCount + paymentLedgerCount + quickSnippetsCount + talkingPointsCount +
+            contactCallPrefsCount
 }
 
 data class VaultImportSummary(
@@ -258,12 +300,16 @@ data class VaultImportSummary(
     val contactTagsRestored: Int = 0,
     val starredCallsRestored: Int = 0,
     val paymentLedgerRestored: Int = 0,
+    val quickSnippetsRestored: Int = 0,
+    val talkingPointsRestored: Int = 0,
+    val contactCallPrefsRestored: Int = 0,
 ) {
     val totalRestored: Int
         get() = blockRulesRestored + ivrShortcutsRestored + callNotesRestored + speedDialsRestored +
             preferredSimsRestored + spamReputationsRestored + stayInTouchRestored +
             callbackRemindersRestored + localContactsRestored + contactUpiIdsRestored + contactTagsRestored +
-            starredCallsRestored + paymentLedgerRestored
+            starredCallsRestored + paymentLedgerRestored + quickSnippetsRestored + talkingPointsRestored +
+            contactCallPrefsRestored
 }
 
 class VaultBackupRepository(
@@ -281,6 +327,9 @@ class VaultBackupRepository(
     private val contactTagsRepository: ContactTagsRepository? = null,
     private val starredCallsRepository: StarredCallsRepository? = null,
     private val paymentLedgerRepository: PaymentLedgerRepository? = null,
+    private val quickSnippetsRepository: QuickSnippetsRepository? = null,
+    private val talkingPointsRepository: TalkingPointsRepository? = null,
+    private val contactCallPrefsRepository: ContactCallPrefsRepository? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -424,6 +473,37 @@ class VaultBackupRepository(
                     paidAtMillis = rec.paidAtMillis,
                 )
             },
+            quickSnippets = quickSnippetsRepository?.getAllSnapshot().orEmpty().map { snippet ->
+                VaultQuickSnippetDto(
+                    label = snippet.label,
+                    value = if (currentSettings.redactSensitiveSnippetsOnVaultExport && snippet.sensitive) {
+                        snippet.maskedValue()
+                    } else {
+                        snippet.value
+                    },
+                    sensitive = snippet.sensitive,
+                    sortOrder = snippet.sortOrder,
+                    updatedAtMillis = snippet.updatedAtMillis,
+                )
+            },
+            talkingPoints = talkingPointsRepository?.getAllSnapshot().orEmpty().map { item ->
+                VaultTalkingPointDto(
+                    phoneKey = item.phoneKey,
+                    text = item.text,
+                    checked = item.checked,
+                    createdAtMillis = item.createdAtMillis,
+                    updatedAtMillis = item.updatedAtMillis,
+                )
+            },
+            contactCallPrefs = contactCallPrefsRepository?.getAllSnapshot().orEmpty().map { pref ->
+                VaultContactCallPrefDto(
+                    targetKey = pref.targetKey,
+                    startMuted = pref.startMuted,
+                    vibrationPattern = pref.vibrationPattern.name,
+                    ringtoneUri = pref.ringtoneUri,
+                    updatedAtMillis = pref.updatedAtMillis,
+                )
+            },
         )
         return json.encodeToString(payload)
     }
@@ -450,6 +530,9 @@ class VaultBackupRepository(
             contactTagsCount = contactTagsRepository?.snapshot()?.size ?: 0,
             starredCallsCount = starredCallsRepository?.readAll()?.size ?: 0,
             paymentLedgerCount = paymentLedgerRepository?.readAll()?.size ?: 0,
+            quickSnippetsCount = quickSnippetsRepository?.getAllSnapshot()?.size ?: 0,
+            talkingPointsCount = talkingPointsRepository?.getAllSnapshot()?.size ?: 0,
+            contactCallPrefsCount = contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0,
         )
     }
 
@@ -655,6 +738,43 @@ class VaultBackupRepository(
                     if (added != null) paymentLedgerRestored++
                 }
             }
+            val quickSnippetsRestored = quickSnippetsRepository?.importSnippets(
+                payload.quickSnippets.map { dto ->
+                    QuickSnippet(
+                        id = 0L,
+                        label = dto.label,
+                        value = dto.value,
+                        sensitive = dto.sensitive,
+                        sortOrder = dto.sortOrder,
+                        updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+                    )
+                },
+            ) ?: 0
+            val talkingPointsRestored = talkingPointsRepository?.importItems(
+                payload.talkingPoints.map { dto ->
+                    TalkingPointItem(
+                        id = 0L,
+                        phoneKey = dto.phoneKey,
+                        text = dto.text,
+                        checked = dto.checked,
+                        createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
+                        updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+                    )
+                },
+            ) ?: 0
+            val contactCallPrefsRestored = contactCallPrefsRepository?.importPrefs(
+                payload.contactCallPrefs.map { dto ->
+                    val pattern = VibrationPatternType.entries.firstOrNull { it.name == dto.vibrationPattern }
+                        ?: VibrationPatternType.DEFAULT
+                    ContactCallPref(
+                        targetKey = dto.targetKey,
+                        startMuted = dto.startMuted,
+                        vibrationPattern = pattern,
+                        ringtoneUri = dto.ringtoneUri,
+                        updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+                    )
+                },
+            ) ?: 0
 
             VaultImportSummary(
                 blockRulesRestored = rulesRes.imported,
@@ -670,6 +790,9 @@ class VaultBackupRepository(
                 contactTagsRestored = contactTagsRestored,
                 starredCallsRestored = starredCallsRestored,
                 paymentLedgerRestored = paymentLedgerRestored,
+                quickSnippetsRestored = quickSnippetsRestored,
+                talkingPointsRestored = talkingPointsRestored,
+                contactCallPrefsRestored = contactCallPrefsRestored,
             )
         }
     }
@@ -780,6 +903,14 @@ class VaultBackupRepository(
         workSimQuietStartMinute = workSimQuietStartMinute,
         workSimQuietEndMinute = workSimQuietEndMinute,
         workSimQuietWeekends = workSimQuietWeekends,
+        autoMuteConferenceBridges = autoMuteConferenceBridges,
+        autoSpeakerHelplines = autoSpeakerHelplines,
+        flashOnRingMode = flashOnRingMode.name,
+        redactSensitiveSnippetsOnVaultExport = redactSensitiveSnippetsOnVaultExport,
+        biometricLockPaymentLedger = biometricLockPaymentLedger,
+        biometricLockVoiceMemos = biometricLockVoiceMemos,
+        biometricLockCallInsights = biometricLockCallInsights,
+        biometricLockVaultBackup = biometricLockVaultBackup,
     )
 
     companion object {

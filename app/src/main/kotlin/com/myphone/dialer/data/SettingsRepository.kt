@@ -99,6 +99,16 @@ enum class CallDurationNudgeMode(
     ),
 }
 
+enum class FlashOnRingMode(
+    val displayName: String,
+    val description: String,
+) {
+    OFF("Off", "Never blink the camera torch on incoming calls"),
+    SILENT_AND_VIBRATE("Silent & Vibrate only", "Blink camera torch only when ringer is silent or vibrate"),
+    VIP_ONLY("VIP callers only", "Blink camera torch only for VIP-tagged callers"),
+    ALL_CALLS("All incoming calls", "Blink camera torch on every allowed incoming call"),
+}
+
 data class AppSettings(
     val blockUnknownPrivate: Boolean = false,
     val allowContactsBypassPatterns: Boolean = true,
@@ -152,6 +162,15 @@ data class AppSettings(
     val workSimQuietStartMinute: Int = 19 * 60,
     val workSimQuietEndMinute: Int = 9 * 60,
     val workSimQuietWeekends: Boolean = true,
+    val autoMuteConferenceBridges: Boolean = false,
+    val autoSpeakerHelplines: Boolean = false,
+    val flashOnRingMode: FlashOnRingMode = FlashOnRingMode.OFF,
+    val redactSensitiveSnippetsOnVaultExport: Boolean = false,
+    val biometricLockPaymentLedger: Boolean = false,
+    val biometricLockVoiceMemos: Boolean = false,
+    val biometricLockCallInsights: Boolean = false,
+    val biometricLockVaultBackup: Boolean = false,
+    val guestDialerModeEnabled: Boolean = false,
 ) {
     fun isStrictFocusShieldActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         strictFocusShieldEnabled && (strictFocusShieldUntilMillis == 0L || nowMillis < strictFocusShieldUntilMillis)
@@ -458,6 +477,38 @@ class SettingsRepository(
         }
     }
 
+    suspend fun setAutoMuteConferenceBridges(enabled: Boolean) = updatePreference {
+        it[KEY_AUTO_MUTE_CONFERENCE_BRIDGES] = enabled
+    }
+
+    suspend fun setAutoSpeakerHelplines(enabled: Boolean) = updatePreference {
+        it[KEY_AUTO_SPEAKER_HELPLINES] = enabled
+    }
+
+    suspend fun setFlashOnRingMode(mode: FlashOnRingMode) = updatePreference {
+        it[KEY_FLASH_ON_RING_MODE] = mode.name
+    }
+
+    suspend fun setRedactSensitiveSnippetsOnVaultExport(enabled: Boolean) = updatePreference {
+        it[KEY_REDACT_SENSITIVE_SNIPPETS_VAULT] = enabled
+    }
+
+    suspend fun setBiometricHubLocks(
+        paymentLedger: Boolean? = null,
+        voiceMemos: Boolean? = null,
+        callInsights: Boolean? = null,
+        vaultBackup: Boolean? = null,
+    ) = updatePreference { prefs ->
+        paymentLedger?.let { prefs[KEY_BIOMETRIC_LOCK_PAYMENT_LEDGER] = it }
+        voiceMemos?.let { prefs[KEY_BIOMETRIC_LOCK_VOICE_MEMOS] = it }
+        callInsights?.let { prefs[KEY_BIOMETRIC_LOCK_CALL_INSIGHTS] = it }
+        vaultBackup?.let { prefs[KEY_BIOMETRIC_LOCK_VAULT_BACKUP] = it }
+    }
+
+    suspend fun setGuestDialerModeEnabled(enabled: Boolean) = updatePreference {
+        it[KEY_GUEST_DIALER_MODE_ENABLED] = enabled
+    }
+
     suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
         val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
         val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
@@ -482,6 +533,8 @@ class SettingsRepository(
             ?: VipUrgentRingMode.SECOND_CALL_WITHIN_2M
         val durationNudgeMode = CallDurationNudgeMode.entries.firstOrNull { it.name == dto.callDurationNudgeMode }
             ?: CallDurationNudgeMode.THIRTY_AND_FIFTY_FIVE
+        val flashMode = FlashOnRingMode.entries.firstOrNull { it.name == dto.flashOnRingMode }
+            ?: FlashOnRingMode.OFF
         val normWorkStart = ((dto.workSimQuietStartMinute % 1440) + 1440) % 1440
         val normWorkEnd = ((dto.workSimQuietEndMinute % 1440) + 1440) % 1440
 
@@ -538,6 +591,14 @@ class SettingsRepository(
             prefs[KEY_WORK_SIM_QUIET_START] = normWorkStart
             prefs[KEY_WORK_SIM_QUIET_END] = normWorkEnd
             prefs[KEY_WORK_SIM_QUIET_WEEKENDS] = dto.workSimQuietWeekends
+            prefs[KEY_AUTO_MUTE_CONFERENCE_BRIDGES] = dto.autoMuteConferenceBridges
+            prefs[KEY_AUTO_SPEAKER_HELPLINES] = dto.autoSpeakerHelplines
+            prefs[KEY_FLASH_ON_RING_MODE] = flashMode.name
+            prefs[KEY_REDACT_SENSITIVE_SNIPPETS_VAULT] = dto.redactSensitiveSnippetsOnVaultExport
+            prefs[KEY_BIOMETRIC_LOCK_PAYMENT_LEDGER] = dto.biometricLockPaymentLedger
+            prefs[KEY_BIOMETRIC_LOCK_VOICE_MEMOS] = dto.biometricLockVoiceMemos
+            prefs[KEY_BIOMETRIC_LOCK_CALL_INSIGHTS] = dto.biometricLockCallInsights
+            prefs[KEY_BIOMETRIC_LOCK_VAULT_BACKUP] = dto.biometricLockVaultBackup
         }
     }
 
@@ -590,6 +651,10 @@ class SettingsRepository(
         val durationNudgeMode = prefs[KEY_CALL_DURATION_NUDGE_MODE]?.let { name ->
             CallDurationNudgeMode.entries.firstOrNull { it.name == name }
         } ?: CallDurationNudgeMode.THIRTY_AND_FIFTY_FIVE
+
+        val flashOnRingMode = prefs[KEY_FLASH_ON_RING_MODE]?.let { name ->
+            FlashOnRingMode.entries.firstOrNull { it.name == name }
+        } ?: FlashOnRingMode.OFF
 
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
@@ -646,6 +711,15 @@ class SettingsRepository(
             workSimQuietStartMinute = prefs[KEY_WORK_SIM_QUIET_START] ?: (19 * 60),
             workSimQuietEndMinute = prefs[KEY_WORK_SIM_QUIET_END] ?: (9 * 60),
             workSimQuietWeekends = prefs[KEY_WORK_SIM_QUIET_WEEKENDS] ?: true,
+            autoMuteConferenceBridges = prefs[KEY_AUTO_MUTE_CONFERENCE_BRIDGES] ?: false,
+            autoSpeakerHelplines = prefs[KEY_AUTO_SPEAKER_HELPLINES] ?: false,
+            flashOnRingMode = flashOnRingMode,
+            redactSensitiveSnippetsOnVaultExport = prefs[KEY_REDACT_SENSITIVE_SNIPPETS_VAULT] ?: false,
+            biometricLockPaymentLedger = prefs[KEY_BIOMETRIC_LOCK_PAYMENT_LEDGER] ?: false,
+            biometricLockVoiceMemos = prefs[KEY_BIOMETRIC_LOCK_VOICE_MEMOS] ?: false,
+            biometricLockCallInsights = prefs[KEY_BIOMETRIC_LOCK_CALL_INSIGHTS] ?: false,
+            biometricLockVaultBackup = prefs[KEY_BIOMETRIC_LOCK_VAULT_BACKUP] ?: false,
+            guestDialerModeEnabled = prefs[KEY_GUEST_DIALER_MODE_ENABLED] ?: false,
         )
     }
 
@@ -702,5 +776,14 @@ class SettingsRepository(
         private val KEY_WORK_SIM_QUIET_START = intPreferencesKey("work_sim_quiet_start_minute")
         private val KEY_WORK_SIM_QUIET_END = intPreferencesKey("work_sim_quiet_end_minute")
         private val KEY_WORK_SIM_QUIET_WEEKENDS = booleanPreferencesKey("work_sim_quiet_weekends")
+        private val KEY_AUTO_MUTE_CONFERENCE_BRIDGES = booleanPreferencesKey("auto_mute_conference_bridges")
+        private val KEY_AUTO_SPEAKER_HELPLINES = booleanPreferencesKey("auto_speaker_helplines")
+        private val KEY_FLASH_ON_RING_MODE = stringPreferencesKey("flash_on_ring_mode")
+        private val KEY_REDACT_SENSITIVE_SNIPPETS_VAULT = booleanPreferencesKey("redact_sensitive_snippets_vault")
+        private val KEY_BIOMETRIC_LOCK_PAYMENT_LEDGER = booleanPreferencesKey("biometric_lock_payment_ledger")
+        private val KEY_BIOMETRIC_LOCK_VOICE_MEMOS = booleanPreferencesKey("biometric_lock_voice_memos")
+        private val KEY_BIOMETRIC_LOCK_CALL_INSIGHTS = booleanPreferencesKey("biometric_lock_call_insights")
+        private val KEY_BIOMETRIC_LOCK_VAULT_BACKUP = booleanPreferencesKey("biometric_lock_vault_backup")
+        private val KEY_GUEST_DIALER_MODE_ENABLED = booleanPreferencesKey("guest_dialer_mode_enabled")
     }
 }

@@ -13,6 +13,16 @@ import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedCallLog
 import com.myphone.dialer.data.BlockedNumbersRepository
 import com.myphone.dialer.data.CallDurationNudgeMode
+import com.myphone.dialer.data.ContactCallPref
+import com.myphone.dialer.data.FlashOnRingMode
+import com.myphone.dialer.data.QuickSnippet
+import com.myphone.dialer.data.TalkingPointItem
+import com.myphone.dialer.data.VibrationPatternType
+import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
+import com.myphone.dialer.domain.calendar.CalendarFreeSlotResolver
+import com.myphone.dialer.domain.telecom.CallQueueItemStatus
+import com.myphone.dialer.domain.telecom.CallQueueReducer
+import com.myphone.dialer.domain.telecom.CallQueueState
 import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.CalendarEventSnapshot
 import com.myphone.dialer.data.CallbackReminder
@@ -231,6 +241,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _todayCalendarEvents = MutableStateFlow<List<CalendarEventSnapshot>>(emptyList())
     val todayCalendarEvents: StateFlow<List<CalendarEventSnapshot>> = _todayCalendarEvents.asStateFlow()
+
+    val quickSnippetsFlow: StateFlow<List<QuickSnippet>> = container.quickSnippetsRepository.snippetsFlow
+    val talkingPointsFlow: StateFlow<List<TalkingPointItem>> = container.talkingPointsRepository.talkingPointsFlow
+    val contactCallPrefsFlow: StateFlow<List<ContactCallPref>> = container.contactCallPrefsRepository.prefsFlow
+
+    private val _callQueueState = MutableStateFlow<CallQueueState?>(null)
+    val callQueueStateFlow: StateFlow<CallQueueState?> = _callQueueState.asStateFlow()
+
+    val calendarCallbackSuggestionsFlow: StateFlow<List<CalendarCallbackSuggestion>> = _todayCalendarEvents
+        .map { events -> CalendarFreeSlotResolver.resolveSuggestions(events) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _pendingSharedContact = MutableStateFlow<ParsedBusinessCard?>(null)
     val pendingSharedContact: StateFlow<ParsedBusinessCard?> = _pendingSharedContact.asStateFlow()
@@ -1409,6 +1430,115 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             container.settingsRepository.setWorkSimQuietSchedule(enabled, startMinute, endMinute, weekends)
         }
+    }
+
+    fun addQuickSnippet(label: String, value: String, sensitive: Boolean = true) {
+        container.quickSnippetsRepository.addOrUpdateSnippet(label = label, value = value, sensitive = sensitive)
+    }
+
+    fun deleteQuickSnippet(id: Long) {
+        container.quickSnippetsRepository.deleteSnippet(id)
+    }
+
+    fun addTalkingPoint(rawNumber: String, text: String) {
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
+        container.talkingPointsRepository.addItem(rawNumber = rawNumber, text = text, defaultCountryIso = iso)
+    }
+
+    fun setTalkingPointChecked(id: Long, checked: Boolean) {
+        container.talkingPointsRepository.setChecked(id, checked)
+    }
+
+    fun deleteTalkingPoint(id: Long) {
+        container.talkingPointsRepository.deleteItem(id)
+    }
+
+    fun saveContactCallPref(
+        rawNumber: String,
+        startMuted: Boolean,
+        vibrationPattern: VibrationPatternType,
+        ringtoneUri: String,
+    ) {
+        val iso = container.settingsRepository.resolveDefaultCountryIso()
+        container.contactCallPrefsRepository.setNumberPref(
+            rawNumber = rawNumber,
+            startMuted = startMuted,
+            vibrationPattern = vibrationPattern,
+            ringtoneUri = ringtoneUri,
+            defaultCountryIso = iso,
+        )
+    }
+
+    fun setTagVibrationPattern(tagName: String, pattern: VibrationPatternType) {
+        container.contactCallPrefsRepository.setTagVibrationPattern(tagName, pattern)
+    }
+
+    fun startCallQueue(title: String, targets: List<Pair<String, String>>) {
+        _callQueueState.value = CallQueueReducer.start(title, targets)
+    }
+
+    fun callNextInQueue(onDial: (String) -> Unit) {
+        val state = _callQueueState.value ?: return
+        val current = state.currentItem ?: return
+        onDial(current.phoneNumber)
+        _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.CALLED)
+    }
+
+    fun skipCurrentInQueue() {
+        val state = _callQueueState.value ?: return
+        _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.SKIPPED)
+    }
+
+    fun remindCurrentInQueueOneHour() {
+        val state = _callQueueState.value ?: return
+        val current = state.currentItem ?: return
+        scheduleCallbackReminder(
+            phoneNumber = current.phoneNumber,
+            displayName = current.displayName,
+            noteText = "From ${state.title}",
+            remindAtMillis = System.currentTimeMillis() + 60L * 60_000L,
+        )
+        _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.REMINDED)
+    }
+
+    fun endCallQueue() {
+        _callQueueState.value = null
+    }
+
+    fun setAutoMuteConferenceBridges(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setAutoMuteConferenceBridges(enabled) }
+    }
+
+    fun setAutoSpeakerHelplines(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setAutoSpeakerHelplines(enabled) }
+    }
+
+    fun setFlashOnRingMode(mode: FlashOnRingMode) {
+        viewModelScope.launch { container.settingsRepository.setFlashOnRingMode(mode) }
+    }
+
+    fun setRedactSensitiveSnippetsOnVaultExport(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setRedactSensitiveSnippetsOnVaultExport(enabled) }
+    }
+
+    fun setBiometricHubLocks(
+        paymentLedger: Boolean? = null,
+        voiceMemos: Boolean? = null,
+        callInsights: Boolean? = null,
+        vaultBackup: Boolean? = null,
+    ) {
+        viewModelScope.launch {
+            container.settingsRepository.setBiometricHubLocks(
+                paymentLedger = paymentLedger,
+                voiceMemos = voiceMemos,
+                callInsights = callInsights,
+                vaultBackup = vaultBackup,
+            )
+        }
+    }
+
+    fun setGuestDialerModeEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setGuestDialerModeEnabled(enabled) }
     }
 
     override fun onCleared() {

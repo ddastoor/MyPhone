@@ -6,17 +6,20 @@ import com.myphone.dialer.data.CallLogRepository
 import com.myphone.dialer.data.CallNotesRepository
 import com.myphone.dialer.data.CallbackRemindersRepository
 import com.myphone.dialer.data.CalendarRepository
+import com.myphone.dialer.data.ContactCallPrefsRepository
 import com.myphone.dialer.data.ContactTagsRepository
 import com.myphone.dialer.data.ContactUpiRepository
 import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.IvrShortcutsRepository
 import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PreferredSimRepository
+import com.myphone.dialer.data.QuickSnippetsRepository
 import com.myphone.dialer.data.SettingsRepository
 import com.myphone.dialer.data.SpamReputationRepository
 import com.myphone.dialer.data.SpeedDialRepository
 import com.myphone.dialer.data.StarredCallsRepository
 import com.myphone.dialer.data.StayInTouchRepository
+import com.myphone.dialer.data.TalkingPointsRepository
 import com.myphone.dialer.data.UnsavedNudgeRepository
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VoiceNotesRepository
@@ -74,6 +77,9 @@ class AppContainer(application: Application) {
     val starredCallsRepository = StarredCallsRepository(databaseHelper)
     val paymentLedgerRepository = PaymentLedgerRepository(databaseHelper)
     val unsavedNudgeRepository = UnsavedNudgeRepository(databaseHelper)
+    val quickSnippetsRepository = QuickSnippetsRepository(databaseHelper)
+    val talkingPointsRepository = TalkingPointsRepository(databaseHelper)
+    val contactCallPrefsRepository = ContactCallPrefsRepository(databaseHelper)
     val vaultBackupRepository = VaultBackupRepository(
         settingsRepository = settingsRepository,
         blockedNumbersRepository = blockedNumbersRepository,
@@ -89,6 +95,9 @@ class AppContainer(application: Application) {
         contactTagsRepository = contactTagsRepository,
         starredCallsRepository = starredCallsRepository,
         paymentLedgerRepository = paymentLedgerRepository,
+        quickSnippetsRepository = quickSnippetsRepository,
+        talkingPointsRepository = talkingPointsRepository,
+        contactCallPrefsRepository = contactCallPrefsRepository,
     )
 }
 

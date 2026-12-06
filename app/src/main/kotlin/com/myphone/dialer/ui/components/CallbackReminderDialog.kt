@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import java.time.Instant
@@ -105,14 +106,19 @@ fun CallbackReminderDialog(
     onDismiss: () -> Unit,
     onConfirm: (noteText: String, remindAtMillis: Long) -> Unit,
     onLaunchClockAlarm: ((hour: Int, minute: Int, message: String) -> Unit)? = null,
+    calendarSuggestions: List<CalendarCallbackSuggestion> = emptyList(),
+    onAddTalkingPoint: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var noteText by remember(phoneNumber, initialNote) { mutableStateOf(initialNote) }
+    var talkingPointText by remember(phoneNumber) { mutableStateOf("") }
     var selectedPreset by remember { mutableStateOf(CallbackPreset.FIFTEEN_MIN) }
+    var selectedCalendarSuggestion by remember { mutableStateOf<CalendarCallbackSuggestion?>(null) }
     var customMinutesText by remember { mutableStateOf("30") }
     var alsoSetClockAlarm by remember { mutableStateOf(false) }
 
     fun computeTargetMillis(): Long {
+        selectedCalendarSuggestion?.let { return it.remindAtMillis }
         val now = nowProvider()
         return when (selectedPreset) {
             CallbackPreset.FIFTEEN_MIN -> now + 15L * 60_000L
@@ -125,7 +131,8 @@ fun CallbackReminderDialog(
         }
     }
 
-    val isCustomValid = selectedPreset != CallbackPreset.CUSTOM ||
+    val isCustomValid = selectedCalendarSuggestion != null ||
+        selectedPreset != CallbackPreset.CUSTOM ||
         (customMinutesText.trim().toLongOrNull()?.let { it in 1L..10_080L } == true)
 
     AlertDialog(
@@ -161,32 +168,52 @@ fun CallbackReminderDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     RefinedFilterChip(
-                        selected = selectedPreset == CallbackPreset.FIFTEEN_MIN,
-                        onClick = { selectedPreset = CallbackPreset.FIFTEEN_MIN },
+                        selected = selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.FIFTEEN_MIN,
+                        onClick = {
+                            selectedCalendarSuggestion = null
+                            selectedPreset = CallbackPreset.FIFTEEN_MIN
+                        },
                         label = "15 min",
                         modifier = Modifier.testTag("callback_preset_15m"),
                     )
                     RefinedFilterChip(
-                        selected = selectedPreset == CallbackPreset.ONE_HOUR,
-                        onClick = { selectedPreset = CallbackPreset.ONE_HOUR },
+                        selected = selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.ONE_HOUR,
+                        onClick = {
+                            selectedCalendarSuggestion = null
+                            selectedPreset = CallbackPreset.ONE_HOUR
+                        },
                         label = "1 hour",
                         modifier = Modifier.testTag("callback_preset_1h"),
                     )
                     RefinedFilterChip(
-                        selected = selectedPreset == CallbackPreset.TONIGHT,
-                        onClick = { selectedPreset = CallbackPreset.TONIGHT },
+                        selected = selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.TONIGHT,
+                        onClick = {
+                            selectedCalendarSuggestion = null
+                            selectedPreset = CallbackPreset.TONIGHT
+                        },
                         label = "Tonight 8 PM",
                         modifier = Modifier.testTag("callback_preset_tonight"),
                     )
                     RefinedFilterChip(
-                        selected = selectedPreset == CallbackPreset.CUSTOM,
-                        onClick = { selectedPreset = CallbackPreset.CUSTOM },
+                        selected = selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.CUSTOM,
+                        onClick = {
+                            selectedCalendarSuggestion = null
+                            selectedPreset = CallbackPreset.CUSTOM
+                        },
                         label = "Custom",
                         modifier = Modifier.testTag("callback_preset_custom"),
                     )
+                    calendarSuggestions.forEach { suggestion ->
+                        RefinedFilterChip(
+                            selected = selectedCalendarSuggestion?.id == suggestion.id,
+                            onClick = { selectedCalendarSuggestion = suggestion },
+                            label = suggestion.label,
+                            modifier = Modifier.testTag("callback_preset_cal_${suggestion.id}"),
+                        )
+                    }
                 }
 
-                if (selectedPreset == CallbackPreset.CUSTOM) {
+                if (selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.CUSTOM) {
                     OutlinedTextField(
                         value = customMinutesText,
                         onValueChange = { ch -> customMinutesText = ch.filter { it.isDigit() }.take(5) },
@@ -209,6 +236,18 @@ fun CallbackReminderDialog(
                         .fillMaxWidth()
                         .testTag("callback_reminder_note_input"),
                 )
+
+                if (onAddTalkingPoint != null) {
+                    OutlinedTextField(
+                        value = talkingPointText,
+                        onValueChange = { talkingPointText = it },
+                        label = { Text("Don't forget to ask (talking point, optional)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("callback_talking_point_input"),
+                    )
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -254,6 +293,9 @@ fun CallbackReminderDialog(
                 onClick = {
                     val targetMillis = computeTargetMillis()
                     val cleanNote = noteText.trim()
+                    if (talkingPointText.isNotBlank()) {
+                        onAddTalkingPoint?.invoke(talkingPointText.trim())
+                    }
                     onConfirm(cleanNote, targetMillis)
                     if (alsoSetClockAlarm) {
                         val zoned = Instant.ofEpochMilli(targetMillis).atZone(ZoneId.systemDefault())

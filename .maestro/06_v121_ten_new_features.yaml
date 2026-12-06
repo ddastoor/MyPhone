@@ -1,0 +1,112 @@
+appId: com.myphone.dialer
+tags:
+  - v121
+  - regression
+---
+- launchApp
+
+# 1. Quick Reference Snippets: add masked GSTIN, verify masking & tap-to-reveal
+- tapOn: "More options"
+- tapOn: "Quick snippets"
+- assertVisible:
+    id: "quick_snippets_dialog"
+- tapOn:
+    id: "snippet_label_input"
+- inputText: "GSTIN"
+- tapOn:
+    id: "snippet_value_input"
+- inputText: "27AABCU9603R1ZM"
+- hideKeyboard
+- tapOn:
+    id: "snippet_add_button"
+- assertVisible: "••••R1ZM"
+- tapOn: "Reveal"
+- assertVisible: "27AABCU9603R1ZM"
+- tapOn: "Close"
+
+# 2. Offline Dialpad Area / STD Inspector: 009120255 -> Pune, Maharashtra (SIM-locale independent)
+- tapOn:
+    id: "main_dialpad_fab"
+- tapOn:
+    id: "dialpad_key_0"
+- tapOn:
+    id: "dialpad_key_0"
+- tapOn:
+    id: "dialpad_key_9"
+- tapOn:
+    id: "dialpad_key_1"
+- tapOn:
+    id: "dialpad_key_2"
+- tapOn:
+    id: "dialpad_key_0"
+- tapOn:
+    id: "dialpad_key_2"
+- tapOn:
+    id: "dialpad_key_5"
+- tapOn:
+    id: "dialpad_key_5"
+- assertVisible:
+    id: "dialpad_inspector_chip"
+- assertVisible: ".*Pune, Maharashtra.*"
+- pressKey: back
+
+# 3. Contacts -> Khushnaz E2E -> Talking Points & Call Alerts/Start Muted
+- tapOn:
+    id: "nav_tab_contacts"
+- scrollUntilVisible:
+    element: "Khushnaz E2E"
+    direction: DOWN
+- tapOn: "Khushnaz E2E"
+- scrollUntilVisible:
+    element:
+      id: "contact_talking_points_button"
+    direction: DOWN
+- tapOn:
+    id: "contact_talking_points_button"
+- assertVisible:
+    id: "talking_points_dialog"
+- tapOn:
+    id: "talking_point_input"
+- inputText: "Confirm Friday slot"
+- hideKeyboard
+- tapOn:
+    id: "talking_point_add_button"
+- assertVisible: "Confirm Friday slot"
+- tapOn: "Done"
+
+- tapOn:
+    id: "contact_call_prefs_button"
+- assertVisible:
+    id: "contact_call_prefs_dialog"
+- tapOn:
+    id: "contact_pref_start_muted_switch"
+- tapOn:
+    id: "contact_pref_vib_heartbeat"
+- tapOn:
+    id: "contact_pref_save_button"
+- pressKey: back
+
+# 4. Call Insights -> Dual-SIM Call-Drop & Carrier Quality card
+- tapOn:
+    id: "nav_tab_recents"
+- tapOn: "More options"
+- tapOn: "Call insights"
+- scrollUntilVisible:
+    element:
+      id: "insights_call_drop_card"
+    direction: DOWN
+- assertVisible:
+    id: "insights_call_drop_card"
+- tapOn: "Back"
+
+# 5. Guest Dialer Mode -> hides Recents/Contacts -> Unlock returns cleanly
+- tapOn: "More options"
+- tapOn: "Guest dialer mode"
+- assertVisible:
+    id: "guest_dialer_overlay"
+- assertNotVisible:
+    id: "nav_tab_contacts"
+- tapOn:
+    id: "guest_dialer_unlock_button"
+- assertVisible:
+    id: "nav_tab_recents"

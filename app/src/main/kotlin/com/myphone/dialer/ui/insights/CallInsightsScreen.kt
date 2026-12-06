@@ -53,11 +53,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.domain.calllog.CallInsightsReport
+import com.myphone.dialer.domain.calllog.CarrierQualityTier
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.TabularStatHeroStyle
@@ -159,6 +161,79 @@ fun CallInsightsScreen(
                     Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Export Call Log (Sheets / CSV)")
+                }
+            }
+
+            item {
+                TonalSurfaceCard(
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("insights_call_drop_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Dual-SIM Call-Drop & Carrier Quality",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = "${report.totalProbableDrops} drops",
+                                style = TabularLabelStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (report.simDropMetrics.isEmpty()) {
+                            Text(
+                                text = "No connected calls recorded yet to score carrier call-drop rates.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            report.simDropMetrics.forEachIndexed { idx, metric ->
+                                if (idx > 0) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("insights_sim_drop_row_$idx"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = metric.simLabel,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        Text(
+                                            text = "${metric.probableDrops} probable drop(s) in ${metric.connectedCalls} connected calls • ${"%.1f".format(metric.dropRatePercent)}%",
+                                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    val (badgeBg, badgeFg) = when (metric.qualityTier) {
+                                        CarrierQualityTier.EXCELLENT -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                                        CarrierQualityTier.FAIR -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                                        CarrierQualityTier.POOR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                                    }
+                                    StatusPillBadge(
+                                        text = metric.qualityTier.displayName,
+                                        containerColor = badgeBg,
+                                        contentColor = badgeFg,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Snooze
@@ -103,6 +105,7 @@ import com.myphone.dialer.data.StarredCallsRepository
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoiceNotesRepository
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
@@ -110,10 +113,12 @@ import com.myphone.dialer.domain.calllog.FrequentUnsavedCallerEvaluator
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
+import com.myphone.dialer.domain.notes.SmartNoteActionExtractor
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.spam.TraiDndReporter
 import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
+import com.myphone.dialer.domain.telecom.DialpadNumberInspector
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
@@ -134,6 +139,7 @@ import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.PreCallContextDialog
 import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.SmartNoteActionChipsRow
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.VideoCallChooserDialog
@@ -212,9 +218,15 @@ fun RecentsScreen(
     onSendMyInfo: ((number: String, displayName: String) -> Unit)? = null,
     dismissedUnsavedNudgeKeys: Set<String> = emptySet(),
     onDismissUnsavedNudge: ((String) -> Unit)? = null,
+    onOpenTalkingPoints: ((number: String, displayName: String) -> Unit)? = null,
+    onStartMissedCallQueue: ((List<Pair<String, String>>) -> Unit)? = null,
+    calendarSuggestions: List<CalendarCallbackSuggestion> = emptyList(),
+    onAddTalkingPoint: ((rawNumber: String, text: String) -> Unit)? = null,
+    onLogNotePayment: ((rawNumber: String, displayName: String, amountText: String, currencySymbol: String, noteText: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var actionModalKey by remember { mutableStateOf<String?>(null) }
+    var actedNoteKeys by remember { mutableStateOf(setOf<String>()) }
     var detailsGroup by remember { mutableStateOf<GroupedCallLogItem?>(null) }
     var smartBlockerNumber by remember { mutableStateOf<String?>(null) }
     var editingNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
@@ -288,6 +300,45 @@ fun RecentsScreen(
                     },
                     modifier = Modifier.testTag("recents_delivery_pass_chip"),
                 )
+            }
+        }
+
+        if (activeFilter == RecentsFilter.MISSED && onStartMissedCallQueue != null && groupedCalls.isNotEmpty()) {
+            val missedTargets = remember(groupedCalls) {
+                groupedCalls.mapNotNull { g ->
+                    val num = g.primaryEntry.number.trim()
+                    if (num.isEmpty()) null else num to (g.primaryEntry.cachedName?.takeIf { it.isNotBlank() } ?: num)
+                }
+            }
+            if (missedTargets.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onStartMissedCallQueue(missedTargets) }
+                        .testTag("recents_call_all_missed_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QueuePlayNext,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Call all missed (${missedTargets.size}) — Start Call Queue",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
             }
         }
 
@@ -466,6 +517,43 @@ fun RecentsScreen(
                                 onSaveFrequentUnsaved = { onCreateContact(item.primaryEntry.number) },
                                 onDismissFrequentUnsaved = onDismissUnsavedNudge?.let { cb ->
                                     { cb(item.primaryEntry.number) }
+                                },
+                                defaultCountryIso = defaultCountryIso,
+                                noteActed = "${item.primaryEntry.id}:${item.primaryEntry.note.orEmpty()}" in actedNoteKeys,
+                                onScheduleExtractedReminder = onScheduleReminder?.let { cb ->
+                                    { remindAtMillis, label ->
+                                        val entry = item.primaryEntry
+                                        cb(entry.number, entry.cachedName.orEmpty(), entry.note.orEmpty(), remindAtMillis)
+                                        actedNoteKeys = actedNoteKeys + "${entry.id}:${entry.note.orEmpty()}"
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Callback reminder set for $label",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
+                                onOpenExtractedCalendar = { startMillis, _ ->
+                                    val entry = item.primaryEntry
+                                    val intent = com.myphone.dialer.ui.components.CallbackPresetCalculator.buildCalendarInsertIntent(
+                                        phoneNumber = entry.number,
+                                        displayName = entry.cachedName.orEmpty(),
+                                        noteText = entry.note.orEmpty(),
+                                        remindAtMillis = startMillis,
+                                    )
+                                    actedNoteKeys = actedNoteKeys + "${entry.id}:${entry.note.orEmpty()}"
+                                    runCatching { context.startActivity(intent) }
+                                },
+                                onLogExtractedPayment = onLogNotePayment?.let { cb ->
+                                    { amountText, currencySymbol, cleanedNote ->
+                                        val entry = item.primaryEntry
+                                        cb(entry.number, entry.cachedName.orEmpty(), amountText, currencySymbol, cleanedNote)
+                                        actedNoteKeys = actedNoteKeys + "${entry.id}:${entry.note.orEmpty()}"
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Logged $currencySymbol$amountText in Payment Ledger",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
                                 },
                                 onToggleRecordVoiceNote = when {
                                     item.primaryEntry.number.isBlank() -> null
@@ -730,6 +818,16 @@ fun RecentsScreen(
                                 icon = Icons.Rounded.ContactPhone,
                                 onClick = { onSendMyInfo(entry.number, entry.cachedName.orEmpty()) },
                                 testTag = "recent_action_send_my_info_${entry.id}",
+                            ),
+                        )
+                    }
+                    if (onOpenTalkingPoints != null && entry.number.isNotBlank()) {
+                        add(
+                            ActionPopupItem(
+                                label = "Talking points",
+                                icon = Icons.Rounded.CheckBox,
+                                onClick = { onOpenTalkingPoints(entry.number, entry.cachedName.orEmpty()) },
+                                testTag = "recent_action_talking_points_${entry.id}",
                             ),
                         )
                     }
@@ -1031,6 +1129,10 @@ fun RecentsScreen(
                     )
                     reminderEntry = null
                 },
+                calendarSuggestions = calendarSuggestions,
+                onAddTalkingPoint = onAddTalkingPoint?.let { cb ->
+                    { text -> cb(entry.number, text) }
+                },
             )
         }
     }
@@ -1051,6 +1153,35 @@ fun RecentsScreen(
                     }
                 } else {
                     null
+                },
+                onScheduleExtractedReminder = onScheduleReminder?.let { cb ->
+                    { remindAtMillis, label, draftText ->
+                        cb(entry.number, entry.cachedName.orEmpty(), draftText, remindAtMillis)
+                        android.widget.Toast.makeText(
+                            context,
+                            "Callback reminder set for $label",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+                onOpenExtractedCalendar = { startMillis, draftText ->
+                    val intent = com.myphone.dialer.ui.components.CallbackPresetCalculator.buildCalendarInsertIntent(
+                        phoneNumber = entry.number,
+                        displayName = entry.cachedName.orEmpty(),
+                        noteText = draftText,
+                        remindAtMillis = startMillis,
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+                onLogExtractedPayment = onLogNotePayment?.let { cb ->
+                    { amountText, currencySymbol, cleanedNote ->
+                        cb(entry.number, entry.cachedName.orEmpty(), amountText, currencySymbol, cleanedNote)
+                        android.widget.Toast.makeText(
+                            context,
+                            "Logged $currencySymbol$amountText in Payment Ledger",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 },
             )
         }
@@ -1332,8 +1463,12 @@ internal fun CallNoteEditDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
     onDelete: (() -> Unit)? = null,
+    onScheduleExtractedReminder: ((remindAtMillis: Long, label: String, draftText: String) -> Unit)? = null,
+    onOpenExtractedCalendar: ((startMillis: Long, draftText: String) -> Unit)? = null,
+    onLogExtractedPayment: ((amountText: String, currencySymbol: String, cleanedNote: String) -> Unit)? = null,
 ) {
     var noteDraft by remember(initialNote) { mutableStateOf(initialNote) }
+    val extractedActions = remember(noteDraft) { SmartNoteActionExtractor.extract(noteDraft) }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.large,
@@ -1357,6 +1492,18 @@ internal fun CallNoteEditDialog(
                         .fillMaxWidth()
                         .testTag("call_note_input"),
                 )
+                if (extractedActions.hasAny) {
+                    SmartNoteActionChipsRow(
+                        actions = extractedActions,
+                        onScheduleReminder = onScheduleExtractedReminder?.let { cb ->
+                            { ms, label -> cb(ms, label, noteDraft) }
+                        },
+                        onOpenCalendar = onOpenExtractedCalendar?.let { cb ->
+                            { ms, _ -> cb(ms, noteDraft) }
+                        },
+                        onLogPayment = onLogExtractedPayment,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -1515,6 +1662,11 @@ private fun RecentCallRow(
     frequentUnsavedCount: Int = 0,
     onSaveFrequentUnsaved: (() -> Unit)? = null,
     onDismissFrequentUnsaved: (() -> Unit)? = null,
+    defaultCountryIso: String = "IN",
+    noteActed: Boolean = false,
+    onScheduleExtractedReminder: ((remindAtMillis: Long, label: String) -> Unit)? = null,
+    onOpenExtractedCalendar: ((startMillis: Long, label: String) -> Unit)? = null,
+    onLogExtractedPayment: ((amountText: String, currencySymbol: String, cleanedNote: String) -> Unit)? = null,
     onToggleRecordVoiceNote: (() -> Unit)? = null,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
 ) {
@@ -1632,6 +1784,12 @@ private fun RecentCallRow(
                                 } else if (!entry.geocodedLocation.isNullOrBlank()) {
                                     append(entry.geocodedLocation)
                                     append(" • ")
+                                } else {
+                                    val offlineRegion = DialpadNumberInspector.inspect(entry.number, defaultCountryIso)?.regionLabel
+                                    if (!offlineRegion.isNullOrBlank()) {
+                                        append(offlineRegion)
+                                        append(" • ")
+                                    }
                                 }
                                 append(PhoneDisplayFormatter.formatRelativeTimestamp(entry.timestampMillis))
                             }
@@ -1684,6 +1842,20 @@ private fun RecentCallRow(
                                 .semantics(mergeDescendants = true) {}
                                 .testTag("recent_call_note_${entry.id}"),
                         )
+                        if (!noteActed && (onScheduleExtractedReminder != null || onLogExtractedPayment != null)) {
+                            val rowNoteActions = remember(entry.note) {
+                                SmartNoteActionExtractor.extract(entry.note)
+                            }
+                            if (rowNoteActions.hasAny) {
+                                Spacer(Modifier.height(4.dp))
+                                SmartNoteActionChipsRow(
+                                    actions = rowNoteActions,
+                                    onScheduleReminder = onScheduleExtractedReminder,
+                                    onOpenCalendar = onOpenExtractedCalendar,
+                                    onLogPayment = onLogExtractedPayment,
+                                )
+                            }
+                        }
                     }
                     if (isRecordingThisRow && onToggleRecordVoiceNote != null) {
                         Spacer(Modifier.height(4.dp))
