@@ -3,8 +3,10 @@ package com.myphone.dialer.telecom
 import android.telecom.Call
 import android.telecom.CallScreeningService
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.CallBlockingEvaluator
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamVerdict
 
@@ -94,7 +96,25 @@ class PhoneCallScreeningService : CallScreeningService() {
                 val silenceSpam = spamAssessment.isSpam &&
                     settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER &&
                     (!deliveryPassActive || spamAssessment.verdict == SpamVerdict.USER_REPORTED_SPAM)
-                decision to allowResponse(silenceCall = silenceSpam || shieldSilenced)
+                val meetingSilenced = if (settings.autoSilenceUnknownDuringMeetings &&
+                    !isSavedContact &&
+                    !isVip &&
+                    !deliveryPassActive &&
+                    !PhoneNumberNormalizer.isEmergencyNumber(rawHandle)
+                ) {
+                    val events = container.calendarRepository.queryTodayAndUpcomingEvents()
+                    CalendarRepository.shouldSilenceCallerForBusyMeeting(
+                        autoSilenceEnabled = true,
+                        isSavedContact = false,
+                        isVipContact = false,
+                        isEmergencyNumber = false,
+                        deliveryPassActive = false,
+                        events = events,
+                    )
+                } else {
+                    false
+                }
+                decision to allowResponse(silenceCall = silenceSpam || shieldSilenced || meetingSilenced)
             }
         }
     }

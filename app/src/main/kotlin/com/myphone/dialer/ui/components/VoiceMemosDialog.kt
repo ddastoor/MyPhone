@@ -13,7 +13,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -55,6 +57,8 @@ fun VoiceMemosDialog(
     onShareVoiceNote: (VoiceCallNote, String?) -> Unit,
     onCallNumber: (String) -> Unit,
     onDeleteVoiceNote: (VoiceCallNote) -> Unit,
+    onSaveToDrive: ((VoiceCallNote, String?) -> Unit)? = null,
+    onPinHubToHome: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -64,7 +68,29 @@ fun VoiceMemosDialog(
             .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
-        title = { Text("Voice memos") },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Voice memos")
+                if (onPinHubToHome != null) {
+                    IconButton(
+                        onClick = onPinHubToHome,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("hub_pin_voice_memos_home"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.AddToHomeScreen,
+                            contentDescription = "Pin Voice Memos to Home screen",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -163,6 +189,20 @@ fun VoiceMemosDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                                if (onSaveToDrive != null) {
+                                    IconButton(
+                                        onClick = { onSaveToDrive(note, matchedContact?.displayName) },
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .testTag("hub_voice_note_drive_${note.id}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudUpload,
+                                            contentDescription = "Save to Google Drive",
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                                 IconButton(
                                     onClick = { onShareVoiceNote(note, matchedContact?.displayName) },

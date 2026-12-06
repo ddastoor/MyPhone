@@ -115,6 +115,7 @@ data class AppSettings(
     val deliveryPassEnabled: Boolean = false,
     val deliveryPassUntilMillis: Long = 0L,
     val vipUrgentRingMode: VipUrgentRingMode = VipUrgentRingMode.SECOND_CALL_WITHIN_2M,
+    val autoSilenceUnknownDuringMeetings: Boolean = false,
 ) {
     fun isStrictFocusShieldActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         strictFocusShieldEnabled && (strictFocusShieldUntilMillis == 0L || nowMillis < strictFocusShieldUntilMillis)
@@ -362,6 +363,10 @@ class SettingsRepository(
         updatePreference { it[KEY_VIP_URGENT_RING_MODE] = mode.name }
     }
 
+    suspend fun setAutoSilenceUnknownDuringMeetings(enabled: Boolean) {
+        updatePreference { it[KEY_AUTO_SILENCE_DURING_MEETINGS] = enabled }
+    }
+
     suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
         val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
         val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
@@ -423,6 +428,7 @@ class SettingsRepository(
             prefs[KEY_DELIVERY_PASS_ENABLED] = dto.deliveryPassEnabled
             prefs[KEY_DELIVERY_PASS_UNTIL] = dto.deliveryPassUntilMillis
             prefs[KEY_VIP_URGENT_RING_MODE] = vipUrgentMode.name
+            prefs[KEY_AUTO_SILENCE_DURING_MEETINGS] = dto.autoSilenceUnknownDuringMeetings
         }
     }
 
@@ -512,6 +518,7 @@ class SettingsRepository(
             deliveryPassEnabled = prefs[KEY_DELIVERY_PASS_ENABLED] ?: false,
             deliveryPassUntilMillis = prefs[KEY_DELIVERY_PASS_UNTIL] ?: 0L,
             vipUrgentRingMode = vipUrgentMode,
+            autoSilenceUnknownDuringMeetings = prefs[KEY_AUTO_SILENCE_DURING_MEETINGS] ?: false,
         )
     }
 
@@ -553,5 +560,6 @@ class SettingsRepository(
         private val KEY_DELIVERY_PASS_ENABLED = booleanPreferencesKey("delivery_pass_enabled")
         private val KEY_DELIVERY_PASS_UNTIL = longPreferencesKey("delivery_pass_until_millis")
         private val KEY_VIP_URGENT_RING_MODE = stringPreferencesKey("vip_urgent_ring_mode")
+        private val KEY_AUTO_SILENCE_DURING_MEETINGS = booleanPreferencesKey("auto_silence_unknown_during_meetings")
     }
 }

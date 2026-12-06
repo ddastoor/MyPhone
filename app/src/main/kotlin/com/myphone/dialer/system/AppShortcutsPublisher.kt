@@ -2,6 +2,7 @@ package com.myphone.dialer.system
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -102,5 +103,92 @@ object AppShortcutsPublisher {
             ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
             true
         }.getOrDefault(false)
+    }
+
+    fun buildPinnedContactShortcut(
+        context: Context,
+        contactId: Long,
+        displayName: String,
+        phoneNumber: String,
+    ): ShortcutInfoCompat? {
+        val cleanNumber = phoneNumber.trim()
+        if (cleanNumber.isEmpty()) return null
+        val label = displayName.trim().ifEmpty { cleanNumber }
+        val shortcutId = "pin_contact_${contactId}_${cleanNumber.filter { it.isDigit() }.takeLast(8)}"
+        return ShortcutInfoCompat.Builder(context, shortcutId)
+            .setShortLabel(label.take(18))
+            .setLongLabel("Call $label")
+            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_phone_notification))
+            .setIntent(
+                Intent(Intent.ACTION_DIAL, DialUriBuilder.buildTelUri(cleanNumber)).apply {
+                    setClass(context, MainActivity::class.java)
+                }
+            )
+            .build()
+    }
+
+    fun pinContactToHomeScreen(
+        context: Context,
+        contactId: Long,
+        displayName: String,
+        phoneNumber: String,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val shortcut = buildPinnedContactShortcut(context, contactId, displayName, phoneNumber)
+            ?: return false
+        return requestPinShortcutSafe(
+            context = context,
+            shortcut = shortcut,
+            successMessage = "Pinned ${displayName.trim().ifEmpty { phoneNumber }} to Home screen",
+            onFeedback = onFeedback,
+        )
+    }
+
+    fun buildPinnedVoiceMemosShortcut(context: Context): ShortcutInfoCompat {
+        return ShortcutInfoCompat.Builder(context, "pin_voice_memos_hub")
+            .setShortLabel("Voice Memos")
+            .setLongLabel("Open MyPhone Voice Memos")
+            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_phone_notification))
+            .setIntent(
+                Intent(context, MainActivity::class.java).apply {
+                    action = MainActivity.ACTION_OPEN_VOICE_MEMOS
+                }
+            )
+            .build()
+    }
+
+    fun pinVoiceMemosHubToHomeScreen(
+        context: Context,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val shortcut = buildPinnedVoiceMemosShortcut(context)
+        return requestPinShortcutSafe(
+            context = context,
+            shortcut = shortcut,
+            successMessage = "Pinned Voice Memos to Home screen",
+            onFeedback = onFeedback,
+        )
+    }
+
+    private fun requestPinShortcutSafe(
+        context: Context,
+        shortcut: ShortcutInfoCompat,
+        successMessage: String,
+        onFeedback: ((String) -> Unit)?,
+    ): Boolean {
+        val supported = runCatching {
+            ShortcutManagerCompat.isRequestPinShortcutSupported(context)
+        }.getOrDefault(false)
+        if (!supported) {
+            val msg = "Your launcher does not support pinning shortcuts"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val requested = runCatching {
+            ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+        }.getOrDefault(false)
+        val msg = if (requested) successMessage else "Unable to pin shortcut on this launcher"
+        onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        return requested
     }
 }

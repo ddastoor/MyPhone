@@ -58,6 +58,7 @@ data class VaultAppSettingsDto(
     val deliveryPassEnabled: Boolean = false,
     val deliveryPassUntilMillis: Long = 0L,
     val vipUrgentRingMode: String = VipUrgentRingMode.SECOND_CALL_WITHIN_2M.name,
+    val autoSilenceUnknownDuringMeetings: Boolean = false,
 )
 
 @Serializable
@@ -665,6 +666,7 @@ class VaultBackupRepository(
         deliveryPassEnabled = deliveryPassEnabled,
         deliveryPassUntilMillis = deliveryPassUntilMillis,
         vipUrgentRingMode = vipUrgentRingMode.name,
+        autoSilenceUnknownDuringMeetings = autoSilenceUnknownDuringMeetings,
     )
 
     companion object {

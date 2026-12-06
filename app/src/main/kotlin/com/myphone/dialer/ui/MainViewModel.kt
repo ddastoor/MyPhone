@@ -220,6 +220,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingSharedContact = MutableStateFlow<ParsedBusinessCard?>(null)
     val pendingSharedContact: StateFlow<ParsedBusinessCard?> = _pendingSharedContact.asStateFlow()
 
+    private val _openVoiceMemosRequested = MutableStateFlow(false)
+    val openVoiceMemosRequestedFlow: StateFlow<Boolean> = _openVoiceMemosRequested.asStateFlow()
+
     private var dismissedMeetingEventId: Long? = null
 
     private val _selectedTab = MutableStateFlow(PhoneTab.RECENTS)
@@ -411,6 +414,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissSharedContactImport() {
         _pendingSharedContact.value = null
+    }
+
+    fun requestOpenVoiceMemosHub() {
+        _openVoiceMemosRequested.value = true
+    }
+
+    fun consumeOpenVoiceMemosRequest() {
+        _openVoiceMemosRequested.value = false
     }
 
     fun dismissNextMeetingCard() {
@@ -934,6 +945,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setVipUrgentRingMode(mode: VipUrgentRingMode) = viewModelScope.launch {
         container.settingsRepository.setVipUrgentRingMode(mode)
     }
+
+    fun setAutoSilenceUnknownDuringMeetings(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setAutoSilenceUnknownDuringMeetings(enabled)
+    }
+
+    fun buildVaultBackupJson(): String = container.vaultBackupRepository.exportVaultJson()
 
     fun dismissOccasion(dismissKey: String) {
         _dismissedOccasionKeys.value = _dismissedOccasionKeys.value + dismissKey

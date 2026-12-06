@@ -161,6 +161,8 @@ fun SettingsScreen(
     contactTagsByPhoneKey: Map<String, Set<String>> = emptyMap(),
     onSetVipUrgentRingMode: (VipUrgentRingMode) -> Unit = {},
     onToggleVipContact: ((PhoneContact) -> Unit)? = null,
+    onSetAutoSilenceDuringMeetings: (Boolean) -> Unit = {},
+    onSaveVaultToDrive: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -640,6 +642,23 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.testTag("settings_calendar_context_row"),
                     )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Auto-silence unknown callers during meetings",
+                        subtitle = "Silences unknown non-VIP callers during busy Google Calendar meetings (contacts, VIPs & Delivery Pass still ring)",
+                        checked = settings.autoSilenceUnknownDuringMeetings,
+                        onCheckedChange = { enabled ->
+                            if (enabled && !hasCalendarPermission) {
+                                onRequestCalendarPermission?.invoke()
+                            }
+                            onSetAutoSilenceDuringMeetings(enabled)
+                        },
+                        modifier = Modifier.testTag("settings_auto_silence_meetings_switch"),
+                    )
                 }
             }
 
@@ -713,6 +732,19 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.testTag("settings_export_vault_button"),
                     )
+                    if (onSaveVaultToDrive != null) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                        SettingsNavRow(
+                            title = "Save MyPhone Vault to Google Drive",
+                            subtitle = "Upload myphone-vault.json directly into Google Drive",
+                            onClick = onSaveVaultToDrive,
+                            modifier = Modifier.testTag("settings_save_vault_drive_button"),
+                        )
+                    }
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         thickness = 0.5.dp,

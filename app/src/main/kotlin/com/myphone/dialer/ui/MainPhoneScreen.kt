@@ -1,6 +1,7 @@
 package com.myphone.dialer.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.KeyboardVoice
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Payments
@@ -132,6 +134,7 @@ import com.myphone.dialer.domain.export.CallDossierFormatter
 import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.domain.telecom.BusinessCardOcrParser
 import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.domain.telecom.GeminiPromptHelper
 import com.myphone.dialer.domain.telecom.GoogleLensHelper
 import com.myphone.dialer.domain.telecom.ParsedBusinessCard
@@ -140,8 +143,11 @@ import com.myphone.dialer.domain.telecom.PreCallContextChannel
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
+import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
+import com.myphone.dialer.ui.components.CallCalendarActionDialog
+import com.myphone.dialer.ui.components.CallCalendarActionRequest
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.data.CallbackReminder
@@ -236,6 +242,7 @@ fun MainPhoneScreen(
     val isDefaultDialer by viewModel.isDefaultDialer.collectAsState()
     val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsState()
     val prefillRulePattern by viewModel.prefillRulePattern.collectAsState()
+    val openVoiceMemosRequested by viewModel.openVoiceMemosRequestedFlow.collectAsState()
     val defaultCountryIso = remember(settings.defaultCountryIsoOverride) {
         viewModel.resolveDefaultCountryIso()
     }
@@ -248,6 +255,16 @@ fun MainPhoneScreen(
     var showReceiveUpiQrDialog by remember { mutableStateOf(false) }
     var showHelplinesDialog by remember { mutableStateOf(false) }
     var showVoiceMemosDialog by remember { mutableStateOf(false) }
+    var pendingCalendarAction by remember { mutableStateOf<CallCalendarActionRequest?>(null) }
+    var pendingDictateEntry by remember { mutableStateOf<com.myphone.dialer.domain.calllog.CallLogEntry?>(null) }
+    var pendingDictateFollowUp by remember { mutableStateOf<com.myphone.dialer.telecom.CompletedCallFollowUp?>(null) }
+
+    LaunchedEffect(openVoiceMemosRequested) {
+        if (openVoiceMemosRequested) {
+            showVoiceMemosDialog = true
+            viewModel.consumeOpenVoiceMemosRequest()
+        }
+    }
     var pendingVoiceNoteTarget by remember { mutableStateOf<Triple<String, Long?, Long?>?>(null) }
     var pendingPreCallSms by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
     var dueReminderAlert by remember { mutableStateOf<CallbackReminder?>(null) }
@@ -476,6 +493,138 @@ fun MainPhoneScreen(
         )
     }
 
+    fun saveVoiceNoteToDrive(note: VoiceCallNote, labelHint: String? = null) {
+        val matchedName = labelHint?.takeIf { it.isNotBlank() } ?: contacts.firstOrNull { c ->
+            c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, note.normalizedNumber, defaultCountryIso) }
+        }?.displayName
+        DocumentShareHelper.launchSaveVoiceNoteToDrive(
+            context = context,
+            note = note,
+            callerLabel = matchedName,
+        )
+    }
+
+    val dictateNoteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val entryTarget = pendingDictateEntry
+        val followUpTarget = pendingDictateFollowUp
+        pendingDictateEntry = null
+        pendingDictateFollowUp = null
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = WorkspaceActionsHelper.extractDictatedText(result.data)
+            if (!spoken.isNullOrBlank()) {
+                when {
+                    entryTarget != null -> {
+                        val merged = WorkspaceActionsHelper.appendDictatedNote(entryTarget.note, spoken)
+                        viewModel.saveCallLogNote(entryTarget, merged)
+                        android.widget.Toast.makeText(context, "Saved dictated note", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    followUpTarget != null -> {
+                        val matchedEntry = callLogs
+                            .filter { e ->
+                                PhoneNumberNormalizer.numbersMatch(e.number, followUpTarget.number, defaultCountryIso) &&
+                                    abs(e.timestampMillis - followUpTarget.endedAtMillis) <= 10 * 60 * 1000L
+                            }
+                            .minByOrNull { abs(it.timestampMillis - followUpTarget.endedAtMillis) }
+                        if (matchedEntry != null) {
+                            val merged = WorkspaceActionsHelper.appendDictatedNote(
+                                matchedEntry.note ?: followUpTarget.latestNote,
+                                spoken,
+                            )
+                            viewModel.saveCallLogNote(matchedEntry, merged)
+                        } else {
+                            val synthetic = com.myphone.dialer.domain.calllog.CallLogEntry(
+                                id = -followUpTarget.endedAtMillis,
+                                number = followUpTarget.number,
+                                cachedName = followUpTarget.displayName,
+                                type = followUpTarget.direction,
+                                timestampMillis = followUpTarget.endedAtMillis,
+                                durationSeconds = followUpTarget.durationSeconds,
+                                note = followUpTarget.latestNote,
+                            )
+                            val merged = WorkspaceActionsHelper.appendDictatedNote(followUpTarget.latestNote, spoken)
+                            viewModel.saveCallLogNote(synthetic, merged)
+                        }
+                        android.widget.Toast.makeText(context, "Saved dictated note", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    fun startDictateForEntry(entry: com.myphone.dialer.domain.calllog.CallLogEntry) {
+        pendingDictateFollowUp = null
+        pendingDictateEntry = entry
+        runCatching {
+            dictateNoteLauncher.launch(WorkspaceActionsHelper.buildDictateNoteIntent("Speak your call note"))
+        }.onFailure {
+            pendingDictateEntry = null
+            android.widget.Toast.makeText(
+                context,
+                "Speech recognition is not available on this device",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    fun startDictateForFollowUp(followUp: com.myphone.dialer.telecom.CompletedCallFollowUp) {
+        pendingDictateEntry = null
+        pendingDictateFollowUp = followUp
+        runCatching {
+            dictateNoteLauncher.launch(WorkspaceActionsHelper.buildDictateNoteIntent("Speak your follow-up note"))
+        }.onFailure {
+            pendingDictateFollowUp = null
+            android.widget.Toast.makeText(
+                context,
+                "Speech recognition is not available on this device",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    fun openCalendarForEntry(entry: com.myphone.dialer.domain.calllog.CallLogEntry) {
+        val matchedContact = contacts.firstOrNull { c ->
+            c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, entry.number, defaultCountryIso) }
+        }
+        val who = entry.cachedName?.takeIf { it.isNotBlank() }
+            ?: matchedContact?.displayName?.takeIf { it.isNotBlank() }
+            ?: PhoneDisplayFormatter.formatNumberForDisplay(entry.number)
+        pendingCalendarAction = CallCalendarActionRequest(
+            callerLabel = who,
+            phoneNumber = entry.number,
+            email = matchedContact?.email.orEmpty(),
+            directionLabel = entry.type.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() },
+            callStartMillis = entry.timestampMillis,
+            durationSeconds = entry.durationSeconds,
+            simLabel = entry.simLabel,
+            latestNote = entry.note.orEmpty(),
+        )
+    }
+
+    fun emailCallRecapForEntry(
+        entry: com.myphone.dialer.domain.calllog.CallLogEntry,
+        voiceNote: VoiceCallNote?,
+    ) {
+        val matchedContact = contacts.firstOrNull { c ->
+            c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, entry.number, defaultCountryIso) }
+        }
+        val who = entry.cachedName?.takeIf { it.isNotBlank() }
+            ?: matchedContact?.displayName?.takeIf { it.isNotBlank() }
+            ?: PhoneDisplayFormatter.formatNumberForDisplay(entry.number)
+        WorkspaceActionsHelper.launchCallRecapEmail(
+            context = context,
+            email = matchedContact?.email.orEmpty(),
+            callerLabel = who,
+            phoneNumber = entry.number,
+            latestNote = entry.note.orEmpty(),
+            voiceNote = voiceNote,
+            callTimestampMillis = entry.timestampMillis,
+            durationSeconds = entry.durationSeconds,
+            simLabel = entry.simLabel,
+        )
+    }
+
     fun placeCall(number: String) {
         DialerCallController.placeCall(
             context = context,
@@ -666,6 +815,11 @@ fun MainPhoneScreen(
                     contactTagsByPhoneKey = contactTags,
                     onSetVipUrgentRingMode = viewModel::setVipUrgentRingMode,
                     onToggleVipContact = viewModel::toggleVipContact,
+                    onSetAutoSilenceDuringMeetings = viewModel::setAutoSilenceUnknownDuringMeetings,
+                    onSaveVaultToDrive = {
+                        val json = viewModel.buildVaultBackupJson()
+                        DocumentShareHelper.launchSaveVaultToDrive(context, json)
+                    },
                 )
             }
 
@@ -789,8 +943,12 @@ fun MainPhoneScreen(
                         },
                         onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
                         onShareVoiceNote = ::shareVoiceNote,
+                        onSaveVoiceNoteToDrive = ::saveVoiceNoteToDrive,
                         onDeleteVoiceNote = viewModel::deleteVoiceNote,
                         onPayNumber = ::requestPayNumber,
+                        onCalendarAction = ::openCalendarForEntry,
+                        onDictateNoteForEntry = ::startDictateForEntry,
+                        onEmailCallRecap = ::emailCallRecapForEntry,
                     )
                 }
                 if (confirmClearAll) {
@@ -1110,14 +1268,48 @@ fun MainPhoneScreen(
                                                     },
                                                     modifier = Modifier.testTag("followup_action_google_keep"),
                                                 )
-                                                if (!followUp.contactEmail.isNullOrBlank()) {
+                                                AssistChip(
+                                                    onClick = {
+                                                        pendingCalendarAction = CallCalendarActionRequest(
+                                                            callerLabel = who,
+                                                            phoneNumber = followUp.number,
+                                                            email = followUp.contactEmail.orEmpty(),
+                                                            directionLabel = followUp.direction.name.lowercase(Locale.ROOT)
+                                                                .replaceFirstChar { it.uppercase() },
+                                                            callStartMillis = matchedFollowUpEntry?.timestampMillis
+                                                                ?: (followUp.endedAtMillis - followUp.durationSeconds * 1000L),
+                                                            durationSeconds = followUp.durationSeconds,
+                                                            simLabel = matchedFollowUpEntry?.simLabel,
+                                                            latestNote = followUp.latestNote.orEmpty(),
+                                                        )
+                                                    },
+                                                    label = { Text("Calendar") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    },
+                                                    modifier = Modifier.testTag("followup_action_calendar"),
+                                                )
+                                                AssistChip(
+                                                    onClick = { startDictateForFollowUp(followUp) },
+                                                    label = { Text("Dictate") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.KeyboardVoice, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    },
+                                                    modifier = Modifier.testTag("followup_action_dictate"),
+                                                )
+                                                if (!followUp.contactEmail.isNullOrBlank() || followUpVoiceNotes.isNotEmpty()) {
                                                     AssistChip(
                                                         onClick = {
-                                                            WorkspaceActionsHelper.launchFollowUpEmail(
+                                                            WorkspaceActionsHelper.launchCallRecapEmail(
                                                                 context = context,
-                                                                email = followUp.contactEmail,
+                                                                email = followUp.contactEmail.orEmpty(),
                                                                 callerLabel = who,
+                                                                phoneNumber = followUp.number,
                                                                 latestNote = followUp.latestNote.orEmpty(),
+                                                                voiceNote = followUpVoiceNotes.firstOrNull(),
+                                                                callTimestampMillis = followUpCallTs,
+                                                                durationSeconds = followUp.durationSeconds,
+                                                                simLabel = matchedFollowUpEntry?.simLabel,
                                                             )
                                                         },
                                                         label = { Text("Email") },
@@ -1450,8 +1642,12 @@ fun MainPhoneScreen(
                                             },
                                             onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
                                             onShareVoiceNote = ::shareVoiceNote,
+                                            onSaveVoiceNoteToDrive = ::saveVoiceNoteToDrive,
                                             onDeleteVoiceNote = viewModel::deleteVoiceNote,
                                             onPayNumber = ::requestPayNumber,
+                                            onCalendarAction = ::openCalendarForEntry,
+                                            onDictateNoteForEntry = ::startDictateForEntry,
+                                            onEmailCallRecap = ::emailCallRecapForEntry,
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -1709,11 +1905,16 @@ fun MainPhoneScreen(
                 WorkspaceActionsHelper.launchMapsNavigation(context, addr)
             },
             onFollowUpEmail = { c, note ->
-                WorkspaceActionsHelper.launchFollowUpEmail(
+                WorkspaceActionsHelper.launchCallRecapEmail(
                     context = context,
                     email = c.email,
                     callerLabel = c.displayName,
+                    phoneNumber = c.primaryNumber,
                     latestNote = note,
+                    voiceNote = contactVoiceNotes.firstOrNull(),
+                    callTimestampMillis = contactCalls.firstOrNull()?.timestampMillis,
+                    durationSeconds = contactCalls.firstOrNull()?.durationSeconds,
+                    simLabel = contactCalls.firstOrNull()?.simLabel,
                 )
             },
             onPayNumber = { number ->
@@ -1821,7 +2022,19 @@ fun MainPhoneScreen(
             },
             onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
             onShareVoiceNote = { note -> shareVoiceNote(note, freshContact.displayName) },
+            onSaveVoiceNoteToDrive = { note -> saveVoiceNoteToDrive(note, freshContact.displayName) },
             onDeleteVoiceNote = viewModel::deleteVoiceNote,
+            onSendMapPin = { c, pinText ->
+                if (c.primaryNumber.isNotBlank()) {
+                    DirectChatHelper.launchDirectChat(
+                        context = context,
+                        rawNumber = c.primaryNumber,
+                        platform = DirectChatPlatform.WHATSAPP,
+                        defaultCountryIso = defaultCountryIso,
+                        initialMessage = pinText,
+                    )
+                }
+            },
         )
     }
 
@@ -2094,6 +2307,36 @@ fun MainPhoneScreen(
             onShareVoiceNote = ::shareVoiceNote,
             onCallNumber = ::placeCall,
             onDeleteVoiceNote = viewModel::deleteVoiceNote,
+            onSaveToDrive = ::saveVoiceNoteToDrive,
+            onPinHubToHome = { AppShortcutsPublisher.pinVoiceMemosHubToHomeScreen(context) },
+        )
+    }
+
+    pendingCalendarAction?.let { calRequest ->
+        CallCalendarActionDialog(
+            request = calRequest,
+            onDismiss = { pendingCalendarAction = null },
+            onScheduleFollowUp = {
+                val intent = WorkspaceActionsHelper.buildScheduleFollowUpCalendarIntent(
+                    callerLabel = calRequest.callerLabel,
+                    phoneNumber = calRequest.phoneNumber,
+                    email = calRequest.email,
+                    latestNote = calRequest.latestNote,
+                )
+                WorkspaceActionsHelper.launchCalendarInsert(context, intent)
+            },
+            onLogCallTimeBlock = {
+                val intent = WorkspaceActionsHelper.buildLogCallCalendarIntent(
+                    callerLabel = calRequest.callerLabel,
+                    phoneNumber = calRequest.phoneNumber,
+                    directionLabel = calRequest.directionLabel,
+                    callStartMillis = calRequest.callStartMillis,
+                    durationSeconds = calRequest.durationSeconds,
+                    simLabel = calRequest.simLabel,
+                    latestNote = calRequest.latestNote,
+                )
+                WorkspaceActionsHelper.launchCalendarInsert(context, intent)
+            },
         )
     }
 

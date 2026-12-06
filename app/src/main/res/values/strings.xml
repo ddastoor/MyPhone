@@ -9,6 +9,7 @@
     <string name="process_text_dial_label">Dial / Chat</string>
     <string name="share_import_label">Import Contact</string>
     <string name="tile_spam_shield_label">Spam Shield</string>
+    <string name="tile_delivery_pass_label">Delivery Pass</string>
     <string name="widget_speed_dial_label">MyPhone Speed Dial</string>
     <string name="widget_followup_label">MyPhone Follow-Ups</string>
     <string name="whatsapp_accessibility_service_label">Phone WhatsApp Video Call Helper</string>

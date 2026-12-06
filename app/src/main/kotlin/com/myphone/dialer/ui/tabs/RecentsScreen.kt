@@ -35,16 +35,21 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardVoice
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Stop
@@ -104,6 +109,7 @@ import com.myphone.dialer.domain.telecom.PreCallContextChannel
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.VideoCallTarget
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -182,6 +188,10 @@ fun RecentsScreen(
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onUnblockNumber: ((String) -> Unit)? = null,
     onPayNumber: ((number: String, payeeName: String?) -> Unit)? = null,
+    onCalendarAction: ((CallLogEntry) -> Unit)? = null,
+    onDictateNoteForEntry: ((CallLogEntry) -> Unit)? = null,
+    onEmailCallRecap: ((CallLogEntry, VoiceCallNote?) -> Unit)? = null,
+    onSaveVoiceNoteToDrive: ((VoiceCallNote, String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
@@ -466,6 +476,18 @@ fun RecentsScreen(
                                 onTogglePlayVoiceNote = onTogglePlayVoiceNote,
                                 onShareVoiceNote = onShareVoiceNote?.let { cb ->
                                     { note -> cb(note, item.primaryEntry.cachedName) }
+                                },
+                                onSaveVoiceNoteToDrive = onSaveVoiceNoteToDrive?.let { cb ->
+                                    { note -> cb(note, item.primaryEntry.cachedName) }
+                                },
+                                onCalendarAction = onCalendarAction?.let { cb ->
+                                    { cb(item.primaryEntry) }
+                                },
+                                onDictateNote = onDictateNoteForEntry?.let { cb ->
+                                    { cb(item.primaryEntry) }
+                                },
+                                onEmailCallRecap = onEmailCallRecap?.let { cb ->
+                                    { cb(item.primaryEntry, rowVoiceNotes.firstOrNull()) }
                                 },
                                 onDeleteVoiceNote = onDeleteVoiceNote,
                                 onDelete = {
@@ -1132,7 +1154,11 @@ private fun RecentCallRow(
     onToggleRecordVoiceNote: (() -> Unit)? = null,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onShareVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onSaveVoiceNoteToDrive: ((VoiceCallNote) -> Unit)? = null,
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onCalendarAction: (() -> Unit)? = null,
+    onDictateNote: (() -> Unit)? = null,
+    onEmailCallRecap: (() -> Unit)? = null,
     onDelete: () -> Unit,
     onUnblock: (() -> Unit)? = null,
 ) {
@@ -1448,12 +1474,50 @@ private fun RecentCallRow(
                                     modifier = Modifier.testTag("recent_action_note_${entry.id}"),
                                 )
                             }
+                            if (onDictateNote != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.KeyboardVoice,
+                                    label = "Dictate",
+                                    onClick = onDictateNote,
+                                    modifier = Modifier.testTag("recent_action_dictate_${entry.id}"),
+                                )
+                            }
                             if (onToggleRecordVoiceNote != null) {
                                 ActionChip(
                                     icon = if (isRecordingThisRow) Icons.Rounded.Stop else Icons.Rounded.Mic,
                                     label = if (isRecordingThisRow) "Stop (${recordingVoiceSeconds}s)" else "Voice Memo",
                                     onClick = onToggleRecordVoiceNote,
                                     modifier = Modifier.testTag("recent_action_voice_memo_${entry.id}"),
+                                )
+                            }
+                            if (onCalendarAction != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.Event,
+                                    label = "Calendar",
+                                    onClick = onCalendarAction,
+                                    modifier = Modifier.testTag("recent_action_calendar_${entry.id}"),
+                                )
+                            }
+                            if (onEmailCallRecap != null) {
+                                ActionChip(
+                                    icon = Icons.Rounded.Email,
+                                    label = "Email",
+                                    onClick = onEmailCallRecap,
+                                    modifier = Modifier.testTag("recent_action_email_${entry.id}"),
+                                )
+                            }
+                            if (entry.cachedName.isNullOrBlank() && entry.number.isNotBlank()) {
+                                ActionChip(
+                                    icon = Icons.Rounded.Search,
+                                    label = "Search Google",
+                                    onClick = {
+                                        WorkspaceActionsHelper.launchSearchNumberOnGoogle(
+                                            context = context,
+                                            rawNumber = entry.number,
+                                            defaultCountryIso = defaultCountryIso,
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("recent_action_search_google_${entry.id}"),
                                 )
                             }
                             val showScamCheck = entry.isSpamEntry ||
@@ -1530,6 +1594,20 @@ private fun RecentCallRow(
                                                 style = TabularLabelStyle.withTabularNumerals(),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                        }
+                                        if (onSaveVoiceNoteToDrive != null) {
+                                            IconButton(
+                                                onClick = { onSaveVoiceNoteToDrive(note) },
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .testTag("recent_voice_note_drive_${note.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CloudUpload,
+                                                    contentDescription = "Save to Google Drive",
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
                                         }
                                         if (onShareVoiceNote != null) {
                                             IconButton(

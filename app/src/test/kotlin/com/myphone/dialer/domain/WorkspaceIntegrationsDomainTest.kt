@@ -497,12 +497,23 @@ class WorkspaceIntegrationsDomainTest {
         assertTrue(DocumentShareHelper.launchOpenInDocs(recCtx, "dossier-test.md", md))
         assertEquals(Intent.ACTION_CHOOSER, launched.last().action)
 
-        // Installed Docs -> targeted VIEW intent with grant read permission
+        // Installed Docs -> targeted VIEW intent with real .docx MIME type and grant read permission
         launched.clear()
-        val docsIntent = DocumentShareHelper.buildOpenInDocsIntent(uri, "text/markdown", "Contact Call Dossier", DocumentShareHelper.GOOGLE_DOCS_PACKAGE)
+        val docxUri = DocumentShareHelper.writeBinaryExportFileAndGetUri(
+            context,
+            "dossier-test.docx",
+            com.myphone.dialer.domain.export.DocxWriter.fromMarkdown("Contact Call Dossier", md),
+        )!!
+        val docsIntent = DocumentShareHelper.buildOpenInDocsIntent(
+            docxUri,
+            com.myphone.dialer.domain.export.DocxWriter.DOCX_MIME_TYPE,
+            "Contact Call Dossier",
+            DocumentShareHelper.GOOGLE_DOCS_PACKAGE,
+        )
         registerResolvableActivity(context, docsIntent, DocumentShareHelper.GOOGLE_DOCS_PACKAGE)
         assertTrue(DocumentShareHelper.launchOpenInDocs(recCtx, "dossier-test.md", md))
         assertEquals(DocumentShareHelper.GOOGLE_DOCS_PACKAGE, launched.single().`package`)
+        assertEquals(com.myphone.dialer.domain.export.DocxWriter.DOCX_MIME_TYPE, launched.single().type)
         assertTrue((launched.single().flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
 
         // writeTextToUri writes file:// and fails cleanly on invalid URI

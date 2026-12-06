@@ -1,11 +1,24 @@
 package com.myphone.dialer.domain.telecom
 
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.ContactsContract
+import android.speech.RecognizerIntent
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import com.myphone.dialer.data.VoiceCallNote
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.export.DocumentShareHelper
+import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Intent builders and safe launchers for Google Tasks, Google Keep, Maps (`geo:`),
@@ -14,6 +27,10 @@ import java.time.LocalDate
 object WorkspaceActionsHelper {
 
     const val GOOGLE_TASKS_PACKAGE = "com.google.android.apps.tasks"
+    const val GOOGLE_CALENDAR_PACKAGE = "com.google.android.calendar"
+    const val GMAIL_PACKAGE = "com.google.android.gm"
+    const val GOOGLE_CONTACTS_PACKAGE = "com.google.android.contacts"
+    const val CHROME_PACKAGE = "com.android.chrome"
     val GOOGLE_KEEP_PACKAGES = listOf("com.google.android.apps.keep", "com.google.android.keep")
 
     fun buildGoogleTasksIntent(
@@ -266,6 +283,424 @@ object WorkspaceActionsHelper {
         val msg = "No Clock app available to set alarm"
         onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         return false
+    }
+
+    /**
+     * Computes a sensible default follow-up calendar slot: +1 hour rounded up to the
+     * next 15-minute boundary during daytime (before 17:00), or tomorrow at 10:00 AM.
+     */
+    fun defaultFollowUpSlotMillis(
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val nowZoned = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+        val slot = if (nowZoned.hour >= 17) {
+            nowZoned.toLocalDate().plusDays(1).atTime(10, 0).atZone(zoneId)
+        } else {
+            val plusOne = nowZoned.plusHours(1).withSecond(0).withNano(0)
+            val mod = plusOne.minute % 15
+            if (mod == 0) plusOne else plusOne.plusMinutes((15 - mod).toLong())
+        }
+        return slot.toInstant().toEpochMilli()
+    }
+
+    fun buildScheduleFollowUpCalendarIntent(
+        callerLabel: String,
+        phoneNumber: String,
+        email: String = "",
+        latestNote: String = "",
+        startMillis: Long = defaultFollowUpSlotMillis(),
+        durationMinutes: Int = 30,
+        packageName: String? = GOOGLE_CALENDAR_PACKAGE,
+    ): Intent {
+        val who = callerLabel.trim().ifEmpty { phoneNumber.trim().ifEmpty { "Caller" } }
+        val cleanPhone = phoneNumber.trim()
+        val cleanNote = latestNote.trim()
+        val cleanEmail = email.trim()
+        val description = buildString {
+            if (cleanPhone.isNotEmpty()) {
+                append("Phone: ").append(cleanPhone)
+            }
+            if (cleanNote.isNotEmpty()) {
+                if (isNotEmpty()) append("\n\n")
+                append("Call notes:\n").append(cleanNote)
+            }
+        }
+        return Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, "Follow up with $who")
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
+            putExtra(
+                CalendarContract.EXTRA_EVENT_END_TIME,
+                startMillis + durationMinutes.coerceAtLeast(15) * 60_000L,
+            )
+            if (description.isNotEmpty()) {
+                putExtra(CalendarContract.Events.DESCRIPTION, description)
+            }
+            if (cleanEmail.isNotEmpty()) {
+                putExtra(Intent.EXTRA_EMAIL, cleanEmail)
+            }
+            if (!packageName.isNullOrBlank()) {
+                setPackage(packageName)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun buildLogCallCalendarIntent(
+        callerLabel: String,
+        phoneNumber: String,
+        directionLabel: String,
+        callStartMillis: Long,
+        durationSeconds: Long,
+        simLabel: String? = null,
+        latestNote: String = "",
+        packageName: String? = GOOGLE_CALENDAR_PACKAGE,
+    ): Intent {
+        val who = callerLabel.trim().ifEmpty { phoneNumber.trim().ifEmpty { "Caller" } }
+        val cleanPhone = phoneNumber.trim()
+        val cleanNote = latestNote.trim()
+        val cleanSim = simLabel?.trim().orEmpty()
+        val endMillis = callStartMillis + durationSeconds.coerceAtLeast(60L) * 1000L
+        val description = buildString {
+            append("Direction: ").append(directionLabel.trim().ifEmpty { "Call" })
+            if (cleanPhone.isNotEmpty()) {
+                append("\nPhone: ").append(cleanPhone)
+            }
+            append("\nDuration: ").append(formatDurationReadable(durationSeconds))
+            if (cleanSim.isNotEmpty()) {
+                append("\nSIM: ").append(cleanSim)
+            }
+            if (cleanNote.isNotEmpty()) {
+                append("\n\nNotes:\n").append(cleanNote)
+            }
+        }
+        return Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, "Call: $who")
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, callStartMillis)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
+            putExtra(CalendarContract.Events.DESCRIPTION, description)
+            if (!packageName.isNullOrBlank()) {
+                setPackage(packageName)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun launchCalendarInsert(
+        context: Context,
+        intent: Intent,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val targeted = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!targeted.`package`.isNullOrBlank() && isResolvable(context, targeted)) {
+            val started = runCatching {
+                context.startActivity(targeted)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        val generic = Intent(intent).apply {
+            setPackage(null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val started = runCatching {
+            context.startActivity(generic)
+            true
+        }.getOrDefault(false)
+        if (started) return true
+
+        val msg = "No Calendar app available on this device"
+        onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    fun buildDictateNoteIntent(prompt: String = "Speak your call note"): Intent =
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+
+    fun extractDictatedText(resultIntent: Intent?): String? {
+        val results = resultIntent?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+        return results?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun appendDictatedNote(existingNote: String?, dictatedText: String): String {
+        val cleanDictated = dictatedText.trim()
+        val cleanExisting = existingNote?.trim().orEmpty()
+        return when {
+            cleanDictated.isEmpty() -> cleanExisting
+            cleanExisting.isEmpty() -> cleanDictated
+            else -> "$cleanExisting\n$cleanDictated"
+        }
+    }
+
+    fun buildGoogleNumberSearchUri(
+        rawNumber: String,
+        defaultCountryIso: String = "US",
+    ): Uri? {
+        val normalized = PhoneNumberNormalizer.normalizeLookupKey(rawNumber, defaultCountryIso)
+            .ifEmpty { PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber) }
+            .ifEmpty { rawNumber.trim() }
+        if (normalized.isEmpty()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .authority("www.google.com")
+            .path("search")
+            .appendQueryParameter("q", "\"$normalized\"")
+            .build()
+    }
+
+    fun buildGoogleNumberSearchIntent(
+        rawNumber: String,
+        defaultCountryIso: String = "US",
+        packageName: String? = null,
+    ): Intent? {
+        val uri = buildGoogleNumberSearchUri(rawNumber, defaultCountryIso) ?: return null
+        return Intent(Intent.ACTION_VIEW, uri).apply {
+            if (!packageName.isNullOrBlank()) {
+                setPackage(packageName)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun launchSearchNumberOnGoogle(
+        context: Context,
+        rawNumber: String,
+        defaultCountryIso: String = "US",
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val chromeIntent = buildGoogleNumberSearchIntent(rawNumber, defaultCountryIso, CHROME_PACKAGE)
+            ?: return false
+        if (isResolvable(context, chromeIntent)) {
+            val started = runCatching {
+                context.startActivity(chromeIntent)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        val genericIntent = buildGoogleNumberSearchIntent(rawNumber, defaultCountryIso, packageName = null)
+            ?: return false
+        val started = runCatching {
+            context.startActivity(genericIntent)
+            true
+        }.getOrDefault(false)
+        if (started) return true
+
+        val msg = "No browser available to search number"
+        onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    fun buildCallRecapBody(
+        callerLabel: String,
+        phoneNumber: String = "",
+        callTimestampMillis: Long? = null,
+        durationSeconds: Long? = null,
+        simLabel: String? = null,
+        latestNote: String = "",
+        hasVoiceMemoAttachment: Boolean = false,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val cleanCaller = callerLabel.trim().ifEmpty { "there" }
+        val cleanPhone = phoneNumber.trim()
+        val cleanSim = simLabel?.trim().orEmpty()
+        val cleanNote = latestNote.trim()
+        val timeFmt = DateTimeFormatter.ofPattern("MMM d, yyyy h:mm a", Locale.getDefault())
+        return buildString {
+            append("Hi ").append(cleanCaller).append(",\n\n")
+            append("Call recap:\n")
+            if (cleanPhone.isNotEmpty()) {
+                append("- Number: ").append(cleanPhone).append('\n')
+            }
+            if (callTimestampMillis != null && callTimestampMillis > 0L) {
+                val formatted = Instant.ofEpochMilli(callTimestampMillis).atZone(zoneId).format(timeFmt)
+                append("- Time: ").append(formatted).append('\n')
+            }
+            if (durationSeconds != null && durationSeconds >= 0L) {
+                append("- Duration: ").append(formatDurationReadable(durationSeconds)).append('\n')
+            }
+            if (cleanSim.isNotEmpty()) {
+                append("- SIM: ").append(cleanSim).append('\n')
+            }
+            if (cleanNote.isNotEmpty()) {
+                append("\nNotes:\n").append(cleanNote).append('\n')
+            }
+            if (hasVoiceMemoAttachment) {
+                append("\nAttached: Voice memo (.m4a)\n")
+            }
+        }
+    }
+
+    fun launchCallRecapEmail(
+        context: Context,
+        email: String,
+        callerLabel: String,
+        phoneNumber: String = "",
+        latestNote: String = "",
+        voiceNote: VoiceCallNote? = null,
+        callTimestampMillis: Long? = null,
+        durationSeconds: Long? = null,
+        simLabel: String? = null,
+        date: LocalDate = LocalDate.now(),
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val cleanEmail = email.trim()
+        val memoFile = voiceNote?.filePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        val subject = "Call recap: ${callerLabel.trim().ifEmpty { phoneNumber.trim().ifEmpty { "Call" } }} ($date)"
+        val body = buildCallRecapBody(
+            callerLabel = callerLabel,
+            phoneNumber = phoneNumber,
+            callTimestampMillis = callTimestampMillis,
+            durationSeconds = durationSeconds,
+            simLabel = simLabel,
+            latestNote = latestNote,
+            hasVoiceMemoAttachment = memoFile != null,
+        )
+
+        if (memoFile != null) {
+            val streamUri = DocumentShareHelper.getVoiceNoteUri(context, memoFile)
+            if (streamUri != null) {
+                val buildSendIntent = { pkg: String? ->
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "audio/mp4"
+                        if (cleanEmail.isNotEmpty()) {
+                            putExtra(Intent.EXTRA_EMAIL, arrayOf(cleanEmail))
+                        }
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, body)
+                        putExtra(Intent.EXTRA_STREAM, streamUri)
+                        if (!pkg.isNullOrBlank()) {
+                            setPackage(pkg)
+                        }
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                val gmailIntent = buildSendIntent(GMAIL_PACKAGE)
+                if (isResolvable(context, gmailIntent)) {
+                    val started = runCatching {
+                        context.startActivity(gmailIntent)
+                        true
+                    }.getOrDefault(false)
+                    if (started) return true
+                }
+                val genericSend = buildSendIntent(null)
+                return launchChooserFallback(
+                    context = context,
+                    intent = genericSend,
+                    chooserTitle = "Send call recap & voice memo",
+                    unavailableMessage = "No email app available on this device",
+                    onFeedback = onFeedback,
+                )
+            }
+        }
+
+        if (cleanEmail.isNotEmpty()) {
+            val mailtoUri = Uri.parse(
+                "mailto:${Uri.encode(cleanEmail)}?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"
+            )
+            val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(cleanEmail))
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, body)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val started = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+
+        val textSend = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            if (cleanEmail.isNotEmpty()) {
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(cleanEmail))
+            }
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val gmailText = Intent(textSend).setPackage(GMAIL_PACKAGE)
+        if (isResolvable(context, gmailText)) {
+            val started = runCatching {
+                context.startActivity(gmailText)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        return launchChooserFallback(
+            context = context,
+            intent = textSend,
+            chooserTitle = "Send call recap email",
+            unavailableMessage = "No email app available on this device",
+            onFeedback = onFeedback,
+        )
+    }
+
+    fun buildOpenInGoogleContactsIntent(
+        contactId: Long,
+        packageName: String? = GOOGLE_CONTACTS_PACKAGE,
+    ): Intent? {
+        if (contactId <= 0L) return null
+        val contactUri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+        return Intent(Intent.ACTION_VIEW, contactUri).apply {
+            if (!packageName.isNullOrBlank()) {
+                setPackage(packageName)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun launchOpenInGoogleContacts(
+        context: Context,
+        contactId: Long,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val targeted = buildOpenInGoogleContactsIntent(contactId, GOOGLE_CONTACTS_PACKAGE) ?: return false
+        if (isResolvable(context, targeted)) {
+            val started = runCatching {
+                context.startActivity(targeted)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        val generic = buildOpenInGoogleContactsIntent(contactId, packageName = null) ?: return false
+        val started = runCatching {
+            context.startActivity(generic)
+            true
+        }.getOrDefault(false)
+        if (started) return true
+
+        val msg = "No Contacts app available on this device"
+        onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    fun buildMapsPinShareText(
+        displayName: String,
+        postalAddress: String,
+    ): String {
+        val cleanAddr = postalAddress.trim()
+        if (cleanAddr.isEmpty()) return ""
+        val cleanName = displayName.trim()
+        val mapsUrl = "https://maps.google.com/?q=${Uri.encode(cleanAddr)}"
+        return if (cleanName.isNotEmpty()) {
+            "$cleanName — $cleanAddr\n$mapsUrl"
+        } else {
+            "$cleanAddr\n$mapsUrl"
+        }
+    }
+
+    private fun formatDurationReadable(durationSeconds: Long): String {
+        val secs = durationSeconds.coerceAtLeast(0L)
+        val mins = secs / 60L
+        val rem = secs % 60L
+        return if (mins > 0L) "${mins}m ${rem}s" else "${rem}s"
     }
 
     private fun launchChooserFallback(

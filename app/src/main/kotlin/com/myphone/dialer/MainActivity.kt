@@ -137,7 +137,8 @@ class MainActivity : ComponentActivity() {
     private fun isDirectUtilityLaunch(intent: Intent?): Boolean =
         intent?.action == ACTION_PROCESS_TEXT_DIAL ||
             intent?.action == ACTION_TOGGLE_SPAM_SHIELD ||
-            intent?.action == ACTION_IMPORT_SHARED_CONTACT
+            intent?.action == ACTION_IMPORT_SHARED_CONTACT ||
+            intent?.action == ACTION_OPEN_VOICE_MEMOS
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
@@ -172,6 +173,9 @@ class MainActivity : ComponentActivity() {
             ACTION_TOGGLE_SPAM_SHIELD -> {
                 mainViewModel.toggleStrictFocusShield()
             }
+            ACTION_OPEN_VOICE_MEMOS -> {
+                mainViewModel.requestOpenVoiceMemosHub()
+            }
             Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
                 val data: Uri? = intent.data
                 val type = intent.type
@@ -194,6 +198,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_PROCESS_TEXT_DIAL = "com.myphone.dialer.action.PROCESS_TEXT_DIAL"
         const val ACTION_TOGGLE_SPAM_SHIELD = "com.myphone.dialer.action.TOGGLE_SPAM_SHIELD"
         const val ACTION_IMPORT_SHARED_CONTACT = "com.myphone.dialer.action.IMPORT_SHARED_CONTACT"
+        const val ACTION_OPEN_VOICE_MEMOS = "com.myphone.dialer.action.OPEN_VOICE_MEMOS"
         const val EXTRA_DIAL_NUMBER = "extra_dial_number"
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val EXTRA_SHARED_NAME = "extra_shared_name"

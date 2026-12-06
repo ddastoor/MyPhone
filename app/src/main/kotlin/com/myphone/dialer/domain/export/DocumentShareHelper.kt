@@ -22,18 +22,29 @@ object DocumentShareHelper {
 
     const val GOOGLE_DOCS_PACKAGE = "com.google.android.apps.docs.editors.docs"
     const val GOOGLE_SHEETS_PACKAGE = "com.google.android.apps.docs.editors.sheets"
+    const val GOOGLE_DRIVE_PACKAGE = "com.google.android.apps.docs"
 
     fun writeExportFileAndGetUri(
         context: Context,
         fileName: String,
         content: String,
+    ): Uri? = writeBinaryExportFileAndGetUri(
+        context = context,
+        fileName = fileName,
+        bytes = content.toByteArray(Charsets.UTF_8),
+    )
+
+    fun writeBinaryExportFileAndGetUri(
+        context: Context,
+        fileName: String,
+        bytes: ByteArray,
     ): Uri? {
         return runCatching {
             val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 .ifBlank { "export.txt" }
             val outFile = File(exportsDir, safeName)
-            outFile.writeText(content, Charsets.UTF_8)
+            outFile.writeBytes(bytes)
             val authority = "${context.packageName}.fileprovider"
             try {
                 FileProvider.getUriForFile(context, authority, outFile)
@@ -46,7 +57,7 @@ object DocumentShareHelper {
 
     fun buildOpenInDocsIntent(
         uri: Uri,
-        mimeType: String = "text/markdown",
+        mimeType: String = DocxWriter.DOCX_MIME_TYPE,
         title: String = "Contact Call Dossier",
         packageName: String? = GOOGLE_DOCS_PACKAGE,
     ): Intent {
@@ -64,18 +75,26 @@ object DocumentShareHelper {
         context: Context,
         fileName: String,
         content: String,
-        mimeType: String = "text/markdown",
+        mimeType: String = DocxWriter.DOCX_MIME_TYPE,
         title: String = "Contact Call Dossier",
         onFeedback: ((String) -> Unit)? = null,
     ): Boolean {
-        val uri = writeExportFileAndGetUri(context, fileName, content)
+        val baseName = fileName.substringBeforeLast('.').ifBlank { "contact-call-dossier" }
+        val docxName = "$baseName.docx"
+        val effectiveMime = if (mimeType == "text/markdown" || mimeType == "text/plain") {
+            DocxWriter.DOCX_MIME_TYPE
+        } else {
+            mimeType
+        }
+        val docxBytes = DocxWriter.fromMarkdown(title = title, markdownContent = content)
+        val uri = writeBinaryExportFileAndGetUri(context, docxName, docxBytes)
         if (uri == null) {
             val msg = "Unable to prepare dossier file"
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             return false
         }
 
-        val viewDocs = buildOpenInDocsIntent(uri, mimeType, title, GOOGLE_DOCS_PACKAGE)
+        val viewDocs = buildOpenInDocsIntent(uri, effectiveMime, title, GOOGLE_DOCS_PACKAGE)
         if (isResolvable(context, viewDocs)) {
             val started = runCatching {
                 context.startActivity(viewDocs)
@@ -84,11 +103,24 @@ object DocumentShareHelper {
             if (started) return true
         }
 
+        val editDocs = Intent(Intent.ACTION_EDIT).apply {
+            setDataAndType(uri, effectiveMime)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            setPackage(GOOGLE_DOCS_PACKAGE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (isResolvable(context, editDocs)) {
+            val started = runCatching {
+                context.startActivity(editDocs)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+
         val sendDocs = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
+            type = effectiveMime
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, content)
             setPackage(GOOGLE_DOCS_PACKAGE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -101,10 +133,9 @@ object DocumentShareHelper {
         }
 
         val genericSend = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
+            type = effectiveMime
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, content)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val startedChooser = runCatching {
@@ -119,6 +150,120 @@ object DocumentShareHelper {
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
         return startedChooser
+    }
+
+    fun buildSaveToDriveIntent(
+        uri: Uri,
+        mimeType: String,
+        title: String,
+        packageName: String? = GOOGLE_DRIVE_PACKAGE,
+    ): Intent {
+        return Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (!packageName.isNullOrBlank()) {
+                setPackage(packageName)
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun getVoiceNoteUri(context: Context, file: File): Uri? {
+        if (!file.exists() || file.length() <= 0L) return null
+        return runCatching {
+            val authority = "${context.packageName}.fileprovider"
+            try {
+                FileProvider.getUriForFile(context, authority, file)
+            } catch (_: IllegalArgumentException) {
+                evictFileProviderCache(authority)
+                FileProvider.getUriForFile(context, authority, file)
+            }
+        }.getOrNull()
+    }
+
+    fun launchSaveVoiceNoteToDrive(
+        context: Context,
+        note: VoiceCallNote,
+        callerLabel: String? = null,
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        val file = File(note.filePath)
+        if (!file.exists() || file.length() <= 0L) {
+            val msg = "Voice memo audio file not found"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val uri = getVoiceNoteUri(context, file)
+        if (uri == null) {
+            val msg = "Unable to prepare voice memo for Google Drive"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val who = callerLabel?.trim()?.takeIf { it.isNotEmpty() } ?: note.normalizedNumber
+        val subject = "Voice memo - $who (${note.durationSeconds}s)"
+        val driveIntent = buildSaveToDriveIntent(uri, "audio/mp4", subject, GOOGLE_DRIVE_PACKAGE)
+        if (isResolvable(context, driveIntent)) {
+            val started = runCatching {
+                context.startActivity(driveIntent)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        val fallback = buildSaveToDriveIntent(uri, "audio/mp4", subject, packageName = null)
+        val chooserOk = runCatching {
+            val chooser = Intent.createChooser(fallback, "Save voice memo to Drive").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+        if (!chooserOk) {
+            val msg = "Google Drive is not installed on this device"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+        return chooserOk
+    }
+
+    fun launchSaveVaultToDrive(
+        context: Context,
+        jsonContent: String,
+        fileName: String = "myphone-vault.json",
+        onFeedback: ((String) -> Unit)? = null,
+    ): Boolean {
+        if (jsonContent.isBlank()) {
+            val msg = "Vault backup is empty"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val uri = writeExportFileAndGetUri(context, fileName, jsonContent)
+        if (uri == null) {
+            val msg = "Unable to prepare Vault backup file"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val title = "MyPhone Vault Backup"
+        val driveIntent = buildSaveToDriveIntent(uri, "application/json", title, GOOGLE_DRIVE_PACKAGE)
+        if (isResolvable(context, driveIntent)) {
+            val started = runCatching {
+                context.startActivity(driveIntent)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        val fallback = buildSaveToDriveIntent(uri, "application/json", title, packageName = null)
+        val chooserOk = runCatching {
+            val chooser = Intent.createChooser(fallback, "Save Vault backup to Drive").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+        if (!chooserOk) {
+            val msg = "Google Drive is not installed on this device"
+            onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+        return chooserOk
     }
 
     fun buildOpenInSheetsIntent(

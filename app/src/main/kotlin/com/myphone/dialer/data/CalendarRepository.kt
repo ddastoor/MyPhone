@@ -202,6 +202,26 @@ class CalendarRepository(
                 .minByOrNull { it.endMillis }
         }
 
+        /**
+         * Determines whether an incoming call's ringer should be silenced automatically
+         * because a non-all-day busy Google Calendar meeting is currently in progress.
+         * Never silences saved contacts, VIPs, emergency numbers, or callers during an
+         * active Delivery / Ride Pass.
+         */
+        fun shouldSilenceCallerForBusyMeeting(
+            autoSilenceEnabled: Boolean,
+            isSavedContact: Boolean,
+            isVipContact: Boolean,
+            isEmergencyNumber: Boolean,
+            deliveryPassActive: Boolean,
+            events: List<CalendarEventSnapshot>,
+            nowMillis: Long = System.currentTimeMillis(),
+        ): Boolean {
+            if (!autoSilenceEnabled) return false
+            if (isSavedContact || isVipContact || isEmergencyNumber || deliveryPassActive) return false
+            return findActiveBusyEvent(events, nowMillis) != null
+        }
+
         fun buildBusySmartDeclineMessage(
             event: CalendarEventSnapshot,
             zoneId: ZoneId = ZoneId.systemDefault(),

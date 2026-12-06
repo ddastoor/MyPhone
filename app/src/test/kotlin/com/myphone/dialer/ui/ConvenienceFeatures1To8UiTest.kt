@@ -849,9 +849,9 @@ class ConvenienceFeatures1To8UiTest {
             assertTrue(insightsOpened)
 
             // Feature 8 SAF Vault export & import
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_export_vault_button"))
             composeRule.mainClock.autoAdvance = false
 
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_export_vault_button"))
             nextResultCode = Activity.RESULT_OK
             nextUri = Uri.fromFile(exportFile)
             composeRule.onNodeWithTag("settings_export_vault_button").performClick()
@@ -871,7 +871,9 @@ class ConvenienceFeatures1To8UiTest {
                 blockedRepo.getRulesSnapshot().forEach { blockedRepo.deleteRule(it.id) }
                 speedDialRepo.clear(2)
             }
+            composeRule.mainClock.autoAdvance = true
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_import_vault_button"))
+            composeRule.mainClock.autoAdvance = false
             nextResultCode = Activity.RESULT_OK
             nextUri = Uri.fromFile(exportFile)
             composeRule.onNodeWithTag("settings_import_vault_button").performClick()

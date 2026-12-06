@@ -32,13 +32,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
@@ -129,6 +132,7 @@ import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
+import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.SimAccountOption
 import kotlinx.coroutines.launch
 import com.myphone.dialer.ui.components.CallbackReminderDialog
@@ -429,7 +433,9 @@ fun ContactDetailSheet(
     onStartStopVoiceNote: (() -> Unit)? = null,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onShareVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onSaveVoiceNoteToDrive: ((VoiceCallNote) -> Unit)? = null,
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onSendMapPin: ((PhoneContact, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -850,6 +856,68 @@ fun ContactDetailSheet(
                         modifier = Modifier.testTag("contact_action_followup_email"),
                     )
                 }
+                val contactPostalAddr = contact.postalAddress?.trim().orEmpty()
+                if (contactPostalAddr.isNotEmpty()) {
+                    AssistChip(
+                        onClick = {
+                            val pinText = WorkspaceActionsHelper.buildMapsPinShareText(
+                                displayName = contact.displayName,
+                                postalAddress = contactPostalAddr,
+                            )
+                            if (pinText.isNotBlank()) {
+                                if (onSendMapPin != null) {
+                                    onSendMapPin(contact, pinText)
+                                } else {
+                                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(android.content.Intent.EXTRA_TEXT, pinText)
+                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent.createChooser(sendIntent, "Send Map Pin")
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        label = { Text("Send Map Pin") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_send_map_pin"),
+                    )
+                }
+                if (!contact.isLocalOnly && contact.id > 0L) {
+                    AssistChip(
+                        onClick = {
+                            WorkspaceActionsHelper.launchOpenInGoogleContacts(context, contact.id)
+                        },
+                        label = { Text("Open in Google Contacts") },
+                        leadingIcon = {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_open_google_contacts"),
+                    )
+                }
+                if (contact.primaryNumber.isNotBlank()) {
+                    AssistChip(
+                        onClick = {
+                            AppShortcutsPublisher.pinContactToHomeScreen(
+                                context = context,
+                                contactId = contact.id,
+                                displayName = contact.displayName,
+                                phoneNumber = contact.primaryNumber,
+                            )
+                        },
+                        label = { Text("Pin to Home") },
+                        leadingIcon = {
+                            Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.testTag("contact_action_pin_home"),
+                    )
+                }
                 AssistChip(
                     onClick = { showExportDocsDialog = true },
                     label = { Text("Export Brief to Docs") },
@@ -1242,6 +1310,18 @@ fun ContactDetailSheet(
                                         style = TabularLabelStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                }
+                                if (onSaveVoiceNoteToDrive != null) {
+                                    IconButton(
+                                        onClick = { onSaveVoiceNoteToDrive(note) },
+                                        modifier = Modifier.testTag("voice_note_drive_${note.id}"),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.CloudUpload,
+                                            contentDescription = "Save to Google Drive",
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                                 if (onShareVoiceNote != null) {
                                     IconButton(

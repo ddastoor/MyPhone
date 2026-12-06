@@ -1,10 +1,14 @@
 package com.myphone.dialer.ui.incall
 
+import android.app.Activity
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.telecom.Call
 import android.view.HapticFeedbackConstants
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
@@ -50,6 +54,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Pause
@@ -1364,6 +1369,16 @@ fun InCallScreen(
 
     if (showNoteDialog) {
         var noteDraft by remember(currentNote) { mutableStateOf(currentNote) }
+        val inCallDictateLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val spoken = WorkspaceActionsHelper.extractDictatedText(result.data)
+                if (!spoken.isNullOrBlank()) {
+                    noteDraft = WorkspaceActionsHelper.appendDictatedNote(noteDraft, spoken)
+                }
+            }
+        }
         AlertDialog(
             onDismissRequest = { showNoteDialog = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1373,7 +1388,40 @@ fun InCallScreen(
             containerColor = Color.White,
             titleContentColor = InCallOnBackground,
             textContentColor = InCallOnBackground,
-            title = { Text("Call note", color = InCallOnBackground) },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Call note", color = InCallOnBackground)
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                inCallDictateLauncher.launch(
+                                    WorkspaceActionsHelper.buildDictateNoteIntent("Speak your call note"),
+                                )
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "Speech recognition is not available on this device",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.testTag("incall_note_dictate_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Dictate note",
+                            tint = InCallStatusAccent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Dictate", color = InCallStatusAccent)
+                    }
+                }
+            },
             text = {
                 Column(
                     modifier = Modifier.testTag("incall_note_dialog"),
