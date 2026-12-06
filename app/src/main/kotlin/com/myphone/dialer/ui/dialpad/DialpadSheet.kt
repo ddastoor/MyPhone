@@ -141,6 +141,7 @@ fun DialpadSheet(
     onSetMorningAlarm: ((hour: Int, minute: Int, label: String) -> Unit)? = null,
     onLaunchDirectChatWithMessage: ((DirectChatPlatform, String, String) -> Unit)? = null,
     onOpenHelplines: (() -> Unit)? = null,
+    onPayNumber: ((number: String, payeeName: String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -685,6 +686,9 @@ fun DialpadSheet(
                 }
             },
             onSelectPlatformWithMessage = onLaunchDirectChatWithMessage,
+            onPayNumber = onPayNumber?.let { cb ->
+                { num -> cb(num, matchedContact?.displayName?.takeIf { it.isNotBlank() }) }
+            },
             payeeName = matchedContact?.displayName?.takeIf { it.isNotBlank() },
             noteOrVpaHint = matchedContact?.notes?.takeIf { it.isNotBlank() },
         )

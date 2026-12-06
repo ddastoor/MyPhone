@@ -152,6 +152,7 @@ import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.SharedContactImportDialog
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.UpiAppPickerDialog
 import com.myphone.dialer.ui.components.VoiceMemosDialog
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallActivity
@@ -302,16 +303,27 @@ fun MainPhoneScreen(
         }
     }
 
+    var pendingUpiPicker by remember { mutableStateOf<PaymentLaunchHelper.UpiPickerRequest?>(null) }
+
+    fun requestPayNumber(rawNumber: String, payeeName: String? = null) {
+        pendingUpiPicker = PaymentLaunchHelper.preparePayNumber(
+            context = context,
+            rawNumber = rawNumber,
+            defaultCountryIso = defaultCountryIso,
+            payeeName = payeeName?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
     fun triggerPayUpi(upiId: String, phone: String, name: String) {
         val cleanName = name.trim().takeIf { it.isNotEmpty() }
-        if (upiId.isNotBlank()) {
-            PaymentLaunchHelper.launchPayUpiAddress(
+        pendingUpiPicker = if (upiId.isNotBlank()) {
+            PaymentLaunchHelper.preparePayUpiAddress(
                 context = context,
                 upiAddress = upiId,
                 payeeName = cleanName,
             )
         } else {
-            PaymentLaunchHelper.launchPayNumber(
+            PaymentLaunchHelper.preparePayNumber(
                 context = context,
                 rawNumber = phone,
                 defaultCountryIso = defaultCountryIso,
@@ -755,6 +767,7 @@ fun MainPhoneScreen(
                         onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
                         onShareVoiceNote = ::shareVoiceNote,
                         onDeleteVoiceNote = viewModel::deleteVoiceNote,
+                        onPayNumber = ::requestPayNumber,
                     )
                 }
                 if (confirmClearAll) {
@@ -1076,17 +1089,11 @@ fun MainPhoneScreen(
                                                                 )
                                                             }
                                                         }
-                                                        PaymentLaunchHelper.launchPayNumber(
-                                                            context = context,
+                                                        val resolvedPayeeName = followUp.displayName?.takeIf { it.isNotBlank() }
+                                                            ?: matchedContact?.displayName?.takeIf { it.isNotBlank() }
+                                                        requestPayNumber(
                                                             rawNumber = followUp.number,
-                                                            defaultCountryIso = defaultCountryIso,
-                                                            payeeName = followUp.displayName?.takeIf { it.isNotBlank() }
-                                                                ?: matchedContact?.displayName?.takeIf { it.isNotBlank() },
-                                                            noteOrVpaHint = listOfNotNull(
-                                                                followUp.latestNote?.takeIf { it.isNotBlank() },
-                                                                matchedContact?.notes?.takeIf { it.isNotBlank() },
-                                                            ).joinToString("\n").takeIf { it.isNotBlank() },
-                                                            savedUpiId = viewModel.getUpiIdForNumber(followUp.number),
+                                                            payeeName = resolvedPayeeName,
                                                         )
                                                     },
                                                     label = { Text("Pay Number") },
@@ -1382,6 +1389,7 @@ fun MainPhoneScreen(
                                             onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
                                             onShareVoiceNote = ::shareVoiceNote,
                                             onDeleteVoiceNote = viewModel::deleteVoiceNote,
+                                            onPayNumber = ::requestPayNumber,
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -1485,6 +1493,7 @@ fun MainPhoneScreen(
                                 )
                             },
                             onOpenHelplines = { showHelplinesDialog = true },
+                            onPayNumber = ::requestPayNumber,
                         )
                     }
                 }
@@ -1646,18 +1655,9 @@ fun MainPhoneScreen(
                 )
             },
             onPayNumber = { number ->
-                val vpaHint = listOfNotNull(
-                    contactCalls.firstOrNull { !it.note.isNullOrBlank() }?.note,
-                    contactNotes.firstOrNull { it.noteText.isNotBlank() }?.noteText,
-                    freshContact.notes.takeIf { it.isNotBlank() },
-                ).joinToString("\n").takeIf { it.isNotBlank() }
-                PaymentLaunchHelper.launchPayNumber(
-                    context = context,
+                requestPayNumber(
                     rawNumber = number,
-                    defaultCountryIso = defaultCountryIso,
                     payeeName = freshContact.displayName.takeIf { it.isNotBlank() },
-                    noteOrVpaHint = vpaHint,
-                    savedUpiId = viewModel.getUpiIdForNumber(number) ?: contactUpiId.takeIf { it.isNotBlank() },
                 )
             },
             defaultCountryIso = defaultCountryIso,
@@ -1959,6 +1959,21 @@ fun MainPhoneScreen(
             onQuickPayUpi = { upiId, phone, name ->
                 showLensHubDialog = false
                 triggerPayUpi(upiId, phone, name)
+            },
+        )
+    }
+
+    pendingUpiPicker?.let { request ->
+        UpiAppPickerDialog(
+            request = request,
+            onDismiss = { pendingUpiPicker = null },
+            onSelectApp = { target ->
+                pendingUpiPicker = null
+                PaymentLaunchHelper.launchUpiAppNormally(
+                    context = context,
+                    target = target,
+                    copiedText = request.copiedText,
+                )
             },
         )
     }

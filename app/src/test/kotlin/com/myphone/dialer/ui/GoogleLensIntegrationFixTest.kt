@@ -149,7 +149,7 @@ class GoogleLensIntegrationFixTest {
         assertEquals("ravi@acme.in", cardParsed.email)
         assertEquals("ravi@ybl", cardParsed.upiId)
 
-        // PaymentLaunchHelper.launchPayUpiAddress pays VPA directly even without a phone number
+        // PaymentLaunchHelper.launchPayUpiAddress copies VPA and opens app normally without auto-pay
         val upiViewIntent = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay"))
         registerResolvableActivity(baseContext, upiViewIntent, PaymentLaunchHelper.PHONEPE_PACKAGE)
         val ok = PaymentLaunchHelper.launchPayUpiAddress(
@@ -158,8 +158,9 @@ class GoogleLensIntegrationFixTest {
             payeeName = "Sharma General Store",
         )
         assertTrue(ok)
-        assertTrue(launched.single().data.toString().contains("pa=sharma.store%40okicici") ||
-            launched.single().data.toString().contains("pa=sharma.store@okicici"))
+        assertEquals(Intent.ACTION_MAIN, launched.single().action)
+        assertEquals(PaymentLaunchHelper.PHONEPE_PACKAGE, launched.single().`package` ?: launched.single().component?.packageName)
+        assertTrue("Must NOT auto-pay with upi://pay URI", launched.single().data == null)
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         assertEquals("sharma.store@okicici", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }

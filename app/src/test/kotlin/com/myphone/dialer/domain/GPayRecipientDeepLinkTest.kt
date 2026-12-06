@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -277,7 +278,7 @@ class GPayRecipientDeepLinkTest {
     }
 
     @Test
-    fun `Google Pay India with both MAIN LAUNCHER and ACTION_VIEW upi pay launches ACTION_VIEW recipient screen instead of ACTION_MAIN`() {
+    fun `Google Pay India with both MAIN LAUNCHER and ACTION_VIEW upi pay launches normally via ACTION_MAIN without auto-pay`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -297,23 +298,20 @@ class GPayRecipientDeepLinkTest {
         ) { feedback += it }
 
         assertTrue(ok)
-        assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
         val intent = launched.single()
-        assertNotEquals("Must NOT fall back to ACTION_MAIN when upi://pay is registered", Intent.ACTION_MAIN, intent.action)
-        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertNotEquals("Must NOT auto-pay with ACTION_VIEW", Intent.ACTION_VIEW, intent.action)
+        assertEquals(Intent.ACTION_MAIN, intent.action)
+        assertTrue(intent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
         assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(intent))
         assertTrue((intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
-        assertEquals("upi", intent.data?.scheme)
-        assertEquals("pay", intent.data?.host)
-        assertEquals("9876543210@mapper.npci", intent.data?.getQueryParameter("pa"))
-        assertEquals("Rahul Sharma", intent.data?.getQueryParameter("pn"))
-        assertEquals("INR", intent.data?.getQueryParameter("cu"))
-        assertEquals("Copied 9876543210 \u2022 Opening Google Pay", feedback.single())
+        assertNull("Must NOT pass upi://pay auto-pay URI", intent.data)
+        assertEquals("Copied +919876543210 \u2022 Opening Google Pay", feedback.single())
     }
 
     @Test
-    fun `Google Pay India uses explicit VPA when present and tez deep-link when only tez scheme is registered`() {
+    fun `Google Pay India with tez scheme still copies full country-code number and opens app normally`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -345,20 +343,17 @@ class GPayRecipientDeepLinkTest {
         ) {}
 
         assertTrue(ok)
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
         val intent = launched.single()
-        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(Intent.ACTION_MAIN, intent.action)
+        assertTrue(intent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
         assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(intent))
-        assertEquals("tez", intent.data?.scheme)
-        assertEquals("upi", intent.data?.host)
-        assertEquals("/pay", intent.data?.path)
-        assertEquals("rahul@okicici", intent.data?.getQueryParameter("pa"))
-        assertEquals("Rahul Sharma", intent.data?.getQueryParameter("pn"))
-        assertEquals("INR", intent.data?.getQueryParameter("cu"))
+        assertNull("Must NOT auto-pay via tez://upi/pay", intent.data)
     }
 
     @Test
-    fun `Multi UPI app chooser carries ACTION_VIEW recipient upi URI on both EXTRA_INTENT and EXTRA_INITIAL_INTENTS`() {
+    fun `Multi UPI app chooser carries normal ACTION_MAIN launcher intents on both EXTRA_INTENT and EXTRA_INITIAL_INTENTS`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -390,7 +385,7 @@ class GPayRecipientDeepLinkTest {
         ) { feedback += it }
 
         assertTrue(ok)
-        assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
 
         val chooser = launched.single()
@@ -413,21 +408,18 @@ class GPayRecipientDeepLinkTest {
 
         allIntents.forEach { targetIntent ->
             assertEquals(
-                "Every chooser entry must use ACTION_VIEW instead of ACTION_MAIN",
-                Intent.ACTION_VIEW,
+                "Every chooser entry must launch app normally via ACTION_MAIN without auto-pay",
+                Intent.ACTION_MAIN,
                 targetIntent.action,
             )
-            assertEquals("upi", targetIntent.data?.scheme)
-            assertEquals("pay", targetIntent.data?.host)
-            assertEquals("9876543210@mapper.npci", targetIntent.data?.getQueryParameter("pa"))
-            assertEquals("Rahul Sharma", targetIntent.data?.getQueryParameter("pn"))
-            assertEquals("INR", targetIntent.data?.getQueryParameter("cu"))
+            assertTrue(targetIntent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
+            assertNull("Must NOT carry auto-pay upi://pay URI", targetIntent.data)
         }
-        assertEquals("Copied 9876543210 \u2014 choose a payment app", feedback.single())
+        assertEquals("Copied +919876543210 \u2014 choose a payment app", feedback.single())
     }
 
     @Test
-    fun `Non-UPI Google Wallet with MAIN LAUNCHER only falls back cleanly to launcher and copies digits`() {
+    fun `Non-UPI Google Wallet with MAIN LAUNCHER only launches normally and copies full country-code number`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -450,22 +442,28 @@ class GPayRecipientDeepLinkTest {
         ) { feedback += it }
 
         assertTrue(ok)
-        assertEquals("4155550199", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("+14155550199", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
         val intent = launched.single()
         assertEquals(Intent.ACTION_MAIN, intent.action)
         assertTrue(intent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
         assertEquals(PaymentLaunchHelper.GOOGLE_PAY_GLOBAL_PACKAGE, targetPackageOf(intent))
-        assertEquals("Copied 4155550199 \u2022 Opening Google Pay", feedback.single())
+        assertNull(intent.data)
+        assertEquals("Copied +14155550199 \u2022 Opening Google Pay", feedback.single())
     }
 
     @Test
-    fun `MainPhoneScreen post_call_followup_card Pay button dispatches ACTION_VIEW recipient deep-link with caller name and VPA`() {
+    fun `MainPhoneScreen post_call_followup_card Pay button copies full number, shows UPI picker for multiple apps, and launches chosen app normally`() {
         val app = ApplicationProvider.getApplicationContext<MyPhoneApplication>()
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
 
-        registerGPayWithLauncherAndUpiFilter(app)
+        registerGPayWithLauncherAndUpiFilter(app, appLabel = "Google Pay")
+        registerLauncherActivity(
+            context = app,
+            packageName = PaymentLaunchHelper.PHONEPE_PACKAGE,
+            appLabel = "PhonePe",
+        )
 
         val lastCallField = CallManager::class.java.getDeclaredField("_lastCompletedCall").apply {
             isAccessible = true
@@ -513,17 +511,26 @@ class GPayRecipientDeepLinkTest {
             composeRule.onNodeWithTag("action_pay_number").performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
-            assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            val prematureIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
+                ?: shadowOf(app).nextStartedActivity
+            assertNull("Must NOT auto-launch before user chooses UPI app", prematureIntent)
+
+            composeRule.onNodeWithTag("upi_app_picker_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("upi_picker_copied_banner").assertTextContains("Copied +919876543210", substring = true)
+            composeRule.onNodeWithTag("upi_picker_app_${PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE}").assertIsDisplayed()
+            composeRule.onNodeWithTag("upi_picker_app_${PaymentLaunchHelper.PHONEPE_PACKAGE}")
+                .assertIsDisplayed()
+                .performClick()
+            composeRule.waitForIdle()
+
             val startedIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
                 ?: shadowOf(app).nextStartedActivity
-            assertNotNull("Expected Google Pay ACTION_VIEW intent from post_call_followup_card", startedIntent)
-            assertEquals(Intent.ACTION_VIEW, startedIntent!!.action)
-            assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(startedIntent))
-            assertEquals("upi", startedIntent.data?.scheme)
-            assertEquals("pay", startedIntent.data?.host)
-            assertEquals("rahul@okicici", startedIntent.data?.getQueryParameter("pa"))
-            assertEquals("Rahul Sharma", startedIntent.data?.getQueryParameter("pn"))
-            assertEquals("INR", startedIntent.data?.getQueryParameter("cu"))
+            assertNotNull("Expected PhonePe normal launch from UPI picker", startedIntent)
+            assertEquals(Intent.ACTION_MAIN, startedIntent!!.action)
+            assertTrue(startedIntent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
+            assertEquals(PaymentLaunchHelper.PHONEPE_PACKAGE, targetPackageOf(startedIntent))
+            assertNull("Must NOT send upi://pay auto-pay intent", startedIntent.data)
         } finally {
             CallManager.clearLastCompletedCall()
             ShadowToast.reset()
@@ -531,7 +538,7 @@ class GPayRecipientDeepLinkTest {
     }
 
     @Test
-    fun `DirectChatChooserDialog Pay Number dispatches ACTION_VIEW recipient deep-link with mapper npci fallback`() {
+    fun `DirectChatChooserDialog Pay Number copies full number, opens Material 3 UPI picker, and launches chosen app normally`() {
         val app = ApplicationProvider.getApplicationContext<MyPhoneApplication>()
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -567,24 +574,32 @@ class GPayRecipientDeepLinkTest {
             composeRule.onNodeWithTag("action_pay_number").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
-            assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            val prematureIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
+                ?: shadowOf(app).nextStartedActivity
+            assertNull("Must NOT auto-launch before user chooses app in picker", prematureIntent)
+
+            composeRule.onNodeWithTag("upi_app_picker_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("upi_picker_copied_banner").assertTextContains("Copied +919876543210", substring = true)
+            composeRule.onNodeWithTag("upi_picker_app_${PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE}")
+                .assertIsDisplayed()
+                .performClick()
+            composeRule.waitForIdle()
+
             val startedIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
                 ?: shadowOf(app).nextStartedActivity
-            assertNotNull("Expected Google Pay ACTION_VIEW intent from DirectChatChooserDialog", startedIntent)
-            assertEquals(Intent.ACTION_VIEW, startedIntent!!.action)
+            assertNotNull("Expected Google Pay normal launch from DirectChatChooserDialog", startedIntent)
+            assertEquals(Intent.ACTION_MAIN, startedIntent!!.action)
+            assertTrue(startedIntent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
             assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(startedIntent))
-            assertEquals("upi", startedIntent.data?.scheme)
-            assertEquals("pay", startedIntent.data?.host)
-            assertEquals("9876543210@mapper.npci", startedIntent.data?.getQueryParameter("pa"))
-            assertEquals("Rahul Sharma", startedIntent.data?.getQueryParameter("pn"))
-            assertEquals("INR", startedIntent.data?.getQueryParameter("cu"))
+            assertNull("Must NOT send upi://pay auto-pay intent", startedIntent.data)
         } finally {
             ShadowToast.reset()
         }
     }
 
     @Test
-    fun `ContactDetailSheet Pay Number dispatches ACTION_VIEW recipient deep-link with contact name and VPA note`() {
+    fun `ContactDetailSheet Pay Number copies full number, opens Material 3 UPI picker, and launches chosen app normally`() {
         val app = ApplicationProvider.getApplicationContext<MyPhoneApplication>()
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -633,18 +648,96 @@ class GPayRecipientDeepLinkTest {
             composeRule.onNodeWithTag("action_pay_number").performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
-            assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            val prematureIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
+                ?: shadowOf(app).nextStartedActivity
+            assertNull("Must NOT auto-launch before user chooses app in picker", prematureIntent)
+
+            composeRule.onNodeWithTag("upi_app_picker_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("upi_picker_copied_banner").assertTextContains("Copied +919876543210", substring = true)
+            composeRule.onNodeWithTag("upi_picker_app_${PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE}")
+                .assertIsDisplayed()
+                .performClick()
+            composeRule.waitForIdle()
+
             val startedIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
                 ?: shadowOf(app).nextStartedActivity
-            assertNotNull("Expected Google Pay ACTION_VIEW intent from ContactDetailSheet", startedIntent)
-            assertEquals(Intent.ACTION_VIEW, startedIntent!!.action)
+            assertNotNull("Expected Google Pay normal launch from ContactDetailSheet", startedIntent)
+            assertEquals(Intent.ACTION_MAIN, startedIntent!!.action)
+            assertTrue(startedIntent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
             assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(startedIntent))
-            assertEquals("upi", startedIntent.data?.scheme)
-            assertEquals("pay", startedIntent.data?.host)
-            assertEquals("rahul@ybl", startedIntent.data?.getQueryParameter("pa"))
-            assertEquals("Rahul Sharma", startedIntent.data?.getQueryParameter("pn"))
-            assertEquals("INR", startedIntent.data?.getQueryParameter("cu"))
+            assertNull("Must NOT send upi://pay auto-pay intent", startedIntent.data)
         } finally {
+            ShadowToast.reset()
+        }
+    }
+
+    @Test
+    fun `MainPhoneScreen Lens Pay UPI copies VPA, opens Material 3 UPI picker, and opens chosen app normally without auto-pay`() {
+        val app = ApplicationProvider.getApplicationContext<MyPhoneApplication>()
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText(
+                "UPI Card",
+                "Sharma Store\n+91 98200-11223\nUPI: sharma.store@okicici",
+            ),
+        )
+
+        registerGPayWithLauncherAndUpiFilter(app, appLabel = "Google Pay")
+
+        var hostContext: Context? = null
+        try {
+            val vm = MainViewModel(app)
+            composeRule.setContent {
+                hostContext = LocalContext.current
+                MyPhoneTheme(dynamicColor = false) {
+                    MainPhoneScreen(
+                        viewModel = vm,
+                        onRequestDefaultDialer = {},
+                        onRequestCallScreeningRole = {},
+                    )
+                }
+            }
+
+            composeRule.onNodeWithTag("search_bar_lens_button").assertIsDisplayed().performClick()
+            composeRule.onNodeWithTag("lens_hub_use_clip_button").performScrollTo().performClick()
+            composeRule.onNodeWithTag("shared_contact_import_dialog").assertIsDisplayed()
+
+            while (shadowOf(app).nextStartedActivity != null) {
+                // drain unrelated intents
+            }
+            (hostContext as? Activity)?.let { act ->
+                while (shadowOf(act).nextStartedActivity != null) {
+                    // drain unrelated intents
+                }
+            }
+            ShadowToast.reset()
+
+            composeRule.onNodeWithTag("shared_import_pay_upi_button").performScrollTo().performClick()
+            composeRule.waitForIdle()
+
+            assertEquals("sharma.store@okicici", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            val prematureIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
+                ?: shadowOf(app).nextStartedActivity
+            assertNull("Lens Pay UPI must NOT auto-pay before user picks an app", prematureIntent)
+
+            composeRule.onNodeWithTag("upi_app_picker_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("upi_picker_copied_banner")
+                .assertTextContains("Copied sharma.store@okicici", substring = true)
+            composeRule.onNodeWithTag("upi_picker_app_${PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE}")
+                .assertIsDisplayed()
+                .performClick()
+            composeRule.waitForIdle()
+
+            val startedIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
+                ?: shadowOf(app).nextStartedActivity
+            assertNotNull("Expected Google Pay normal launch from Lens Pay UPI", startedIntent)
+            assertEquals(Intent.ACTION_MAIN, startedIntent!!.action)
+            assertTrue(startedIntent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
+            assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(startedIntent))
+            assertNull("Lens Pay UPI must NOT auto-pay with upi://pay URI", startedIntent.data)
+        } finally {
+            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
             ShadowToast.reset()
         }
     }

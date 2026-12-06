@@ -17,6 +17,7 @@ import android.content.pm.ResolveInfo
 import android.os.Build
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -247,7 +249,7 @@ class UpiGooglePayLaunchFixTest {
     }
 
     @Test
-    fun `Google Pay India installed with MAIN LAUNCHER activity without upi scheme copies 10 digits and launches Google Pay cleanly`() {
+    fun `Google Pay India installed with MAIN LAUNCHER activity without upi scheme copies full E164 number and launches Google Pay cleanly`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -269,19 +271,20 @@ class UpiGooglePayLaunchFixTest {
         val ok = PaymentLaunchHelper.launchPayNumber(recCtx, "+91 98765-43210", "IN") { feedback += it }
 
         assertTrue("Expected Google Pay India launch to succeed", ok)
-        assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
         val intent = launched.single()
         assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(intent))
         assertEquals(Intent.ACTION_MAIN, intent.action)
         assertTrue(intent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
+        assertNull("Normal app launch must NOT carry a upi://pay data URI", intent.data)
         assertTrue((intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
-        assertEquals("Copied 9876543210 \u2022 Opening Google Pay", feedback.single())
+        assertEquals("Copied +919876543210 \u2022 Opening Google Pay", feedback.single())
         assertFalse(feedback.single().contains("no UPI app installed", ignoreCase = true))
     }
 
     @Test
-    fun `Google Pay India installed alongside upi pay filter launches ACTION_VIEW recipient deep-link instead of ACTION_MAIN`() {
+    fun `Google Pay India installed alongside upi pay filter still launches normally via ACTION_MAIN without auto-pay URI`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -305,22 +308,20 @@ class UpiGooglePayLaunchFixTest {
         val ok = PaymentLaunchHelper.launchPayNumber(recCtx, "09876543210", "IN") { feedback += it }
 
         assertTrue(ok)
-        assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
         val intent = launched.single()
-        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(Intent.ACTION_MAIN, intent.action)
+        assertTrue(intent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
         assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(intent))
         assertTrue((intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
-        assertEquals("upi", intent.data?.scheme)
-        assertEquals("pay", intent.data?.host)
-        assertEquals("9876543210@mapper.npci", intent.data?.getQueryParameter("pa"))
-        assertEquals("INR", intent.data?.getQueryParameter("cu"))
+        assertNull("Must NOT auto-pay with upi://pay URI", intent.data)
         assertTrue(feedback.single().contains("Opening Google Pay"))
         assertFalse(feedback.single().contains("no UPI app installed", ignoreCase = true))
     }
 
     @Test
-    fun `Google Pay Wallet Global installed without upi pay launches Google Pay cleanly and copies subscriber number`() {
+    fun `Google Pay Wallet Global installed without upi pay launches Google Pay cleanly and copies full country-code number`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -338,17 +339,19 @@ class UpiGooglePayLaunchFixTest {
         val ok = PaymentLaunchHelper.launchPayNumber(recCtx, "+1 (415) 555-0199", "US") { feedback += it }
 
         assertTrue(ok)
-        assertEquals("4155550199", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("+14155550199", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
         val intent = launched.single()
         assertEquals(PaymentLaunchHelper.GOOGLE_PAY_GLOBAL_PACKAGE, targetPackageOf(intent))
+        assertEquals(Intent.ACTION_MAIN, intent.action)
+        assertNull(intent.data)
         assertTrue((intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
-        assertEquals("Copied 4155550199 \u2022 Opening Google Pay", feedback.single())
+        assertEquals("Copied +14155550199 \u2022 Opening Google Pay", feedback.single())
         assertFalse(feedback.single().contains("no UPI app installed", ignoreCase = true))
     }
 
     @Test
-    fun `Multiple installed UPI apps launch ACTION_CHOOSER containing installed payment apps and copy number`() {
+    fun `Multiple installed UPI apps launch ACTION_CHOOSER containing normal launcher intents and copy full number`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -371,7 +374,7 @@ class UpiGooglePayLaunchFixTest {
         val ok = PaymentLaunchHelper.launchPayNumber(recCtx, "+91 98765-43210", "IN") { feedback += it }
 
         assertTrue(ok)
-        assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
 
         val chooser = launched.single()
@@ -386,9 +389,8 @@ class UpiGooglePayLaunchFixTest {
             Intent::class.java,
         )?.filterIsInstance<Intent>().orEmpty()
 
-        val allTargetPackages = (listOfNotNull(primaryIntent) + initialIntents)
-            .mapNotNull(::targetPackageOf)
-            .toSet()
+        val allIntents = listOfNotNull(primaryIntent) + initialIntents
+        val allTargetPackages = allIntents.mapNotNull(::targetPackageOf).toSet()
 
         assertTrue(
             "Chooser targets must include Google Pay, got $allTargetPackages",
@@ -398,12 +400,16 @@ class UpiGooglePayLaunchFixTest {
             "Chooser targets must include PhonePe, got $allTargetPackages",
             PaymentLaunchHelper.PHONEPE_PACKAGE in allTargetPackages,
         )
-        assertEquals("Copied 9876543210 \u2014 choose a payment app", feedback.single())
+        allIntents.forEach { targetIntent ->
+            assertEquals(Intent.ACTION_MAIN, targetIntent.action)
+            assertNull("Normal launch intent must not contain auto-pay URI", targetIntent.data)
+        }
+        assertEquals("Copied +919876543210 \u2014 choose a payment app", feedback.single())
         assertFalse(feedback.single().contains("no UPI app installed", ignoreCase = true))
     }
 
     @Test
-    fun `Generic third-party bank UPI app registered only via ACTION_VIEW upi pay is detected and launched cleanly`() {
+    fun `Generic third-party bank UPI app registered via ACTION_VIEW upi pay is discovered and launched normally via ACTION_MAIN`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -421,15 +427,18 @@ class UpiGooglePayLaunchFixTest {
         val ok = PaymentLaunchHelper.launchPayNumber(recCtx, "+91 98765-43210", "IN") { feedback += it }
 
         assertTrue(ok)
-        assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(1, launched.size)
-        assertEquals(Intent.ACTION_CHOOSER, launched.single().action)
-        assertTrue(feedback.single().contains("9876543210"))
+        val intent = launched.single()
+        assertEquals(Intent.ACTION_MAIN, intent.action)
+        assertEquals("com.example.bankupi", targetPackageOf(intent))
+        assertNull("Must NOT auto-pay via upi://pay", intent.data)
+        assertTrue(feedback.single().contains("+919876543210"))
         assertFalse(feedback.single().contains("no UPI app installed", ignoreCase = true))
     }
 
     @Test
-    fun `Genuine zero UPI apps installed copies clean digits and emits clipboard-only fallback without crashing`() {
+    fun `Genuine zero UPI apps installed copies full number and emits clipboard-only fallback without crashing`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -442,8 +451,8 @@ class UpiGooglePayLaunchFixTest {
 
         assertFalse(ok)
         assertTrue(launched.isEmpty())
-        assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
-        assertEquals("Copied 9876543210 to clipboard (no UPI app installed)", feedback.single())
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("Copied +919876543210 to clipboard (no UPI app installed)", feedback.single())
 
         feedback.clear()
         val blankOk = PaymentLaunchHelper.launchPayNumber(recCtx, "   ", "IN") { feedback += it }
@@ -453,7 +462,7 @@ class UpiGooglePayLaunchFixTest {
     }
 
     @Test
-    fun `MainPhoneScreen post_call_followup_card Pay button launches Google Pay and does not show no UPI app installed`() {
+    fun `MainPhoneScreen post_call_followup_card Pay button copies full number, shows Material 3 UPI picker even for 1 app, and launches Google Pay normally`() {
         val app = ApplicationProvider.getApplicationContext<MyPhoneApplication>()
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
@@ -510,16 +519,32 @@ class UpiGooglePayLaunchFixTest {
             composeRule.onNodeWithTag("action_pay_number").performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
-            assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            // Immediately copies full E.164 number and opens the in-app picker without jumping out
+            assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            val prematureIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
+                ?: shadowOf(app).nextStartedActivity
+            assertNull("Must NOT auto-launch UPI app before user selects it in the picker", prematureIntent)
+
+            composeRule.onNodeWithTag("upi_app_picker_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("upi_picker_copied_banner").assertTextContains("Copied +919876543210", substring = true)
+
+            // User selects Google Pay -> launches normally via ACTION_MAIN without upi://pay
+            composeRule.onNodeWithTag("upi_picker_app_${PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE}")
+                .assertIsDisplayed()
+                .performClick()
+            composeRule.waitForIdle()
 
             val startedIntent = (hostContext as? Activity)?.let { shadowOf(it).nextStartedActivity }
                 ?: shadowOf(app).nextStartedActivity
-            assertNotNull("Expected Google Pay activity launch from follow-up card Pay button", startedIntent)
+            assertNotNull("Expected Google Pay normal launch after selecting it in picker", startedIntent)
             assertEquals(PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE, targetPackageOf(startedIntent!!))
+            assertEquals(Intent.ACTION_MAIN, startedIntent.action)
+            assertTrue(startedIntent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
+            assertNull("Selected UPI app must be opened normally without upi://pay URI", startedIntent.data)
 
             val toastText = ShadowToast.getTextOfLatestToast()
             assertNotNull("Expected positive launch Toast feedback", toastText)
-            assertTrue("Expected copied number in feedback, got: $toastText", toastText!!.contains("9876543210"))
+            assertTrue("Expected copied number in feedback, got: $toastText", toastText!!.contains("+919876543210"))
             assertTrue("Expected Google Pay launch feedback, got: $toastText", toastText.contains("Opening Google Pay"))
             assertFalse(
                 "Must NOT report 'no UPI app installed' when Google Pay is installed, got: $toastText",

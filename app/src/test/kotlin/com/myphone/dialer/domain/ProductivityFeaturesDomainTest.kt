@@ -200,7 +200,7 @@ class ProductivityFeaturesDomainTest {
         assertNull(noAmount.getQueryParameter("tn"))
         assertNull(PaymentLaunchHelper.buildPersonalReceiveUpiUri("invalid-vpa"))
 
-        // End-to-end launchPayNumber uses savedUpiId
+        // End-to-end launchPayNumber copies full E.164 number and opens the UPI app normally without auto-pay
         val base = ApplicationProvider.getApplicationContext<Context>()
         val shadowPm = shadowOf(base.packageManager)
         val gpayPkg = PaymentLaunchHelper.GOOGLE_PAY_INDIA_PACKAGE
@@ -251,7 +251,9 @@ class ProductivityFeaturesDomainTest {
                 savedUpiId = "rahul.biz@hdfcbank",
             ),
         )
-        assertEquals("rahul.biz@hdfcbank", launched.last().data?.getQueryParameter("pa"))
+        assertEquals(Intent.ACTION_MAIN, launched.last().action)
+        assertEquals(gpayPkg, launched.last().`package` ?: launched.last().component?.packageName)
+        assertNull("Pay Number must open the UPI app normally without auto-pay URI", launched.last().data)
     }
 
     @Test

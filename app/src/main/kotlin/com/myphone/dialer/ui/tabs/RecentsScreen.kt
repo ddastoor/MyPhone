@@ -178,6 +178,7 @@ fun RecentsScreen(
     onShareVoiceNote: ((VoiceCallNote, String?) -> Unit)? = null,
     onDeleteVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onUnblockNumber: ((String) -> Unit)? = null,
+    onPayNumber: ((number: String, payeeName: String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
@@ -601,6 +602,7 @@ fun RecentsScreen(
             latestNote = latestNoteForNumber,
             contactAddress = matchedContact?.postalAddress.orEmpty(),
             onSelectPlatformWithMessage = onLaunchDirectChatWithMessage,
+            onPayNumber = onPayNumber?.let { cb -> { num -> cb(num, resolvedPayeeName) } },
             payeeName = resolvedPayeeName,
             noteOrVpaHint = combinedVpaHint,
         )

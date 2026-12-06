@@ -62,6 +62,27 @@ fun DirectChatChooserDialog(
     val normalized = DirectChatHelper.normalizeE164ForChat(rawNumber, defaultCountryIso)
         .ifEmpty { rawNumber.trim() }
     var draftMessage by remember(rawNumber) { mutableStateOf("") }
+    var pendingUpiPicker by remember(rawNumber) { mutableStateOf<PaymentLaunchHelper.UpiPickerRequest?>(null) }
+
+    pendingUpiPicker?.let { pickerRequest ->
+        UpiAppPickerDialog(
+            request = pickerRequest,
+            onDismiss = {
+                pendingUpiPicker = null
+                onDismiss()
+            },
+            onSelectApp = { target ->
+                pendingUpiPicker = null
+                PaymentLaunchHelper.launchUpiAppNormally(
+                    context = context,
+                    target = target,
+                    copiedText = pickerRequest.copiedText,
+                )
+                onDismiss()
+            },
+        )
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -204,19 +225,20 @@ fun DirectChatChooserDialog(
                         ) {
                             if (onPayNumber != null) {
                                 onPayNumber(rawNumber)
+                                onDismiss()
                             } else {
-                                PaymentLaunchHelper.launchPayNumber(
+                                val req = PaymentLaunchHelper.preparePayNumber(
                                     context = context,
                                     rawNumber = rawNumber,
                                     defaultCountryIso = defaultCountryIso,
                                     payeeName = payeeName?.takeIf { it.isNotBlank() },
-                                    noteOrVpaHint = listOfNotNull(
-                                        noteOrVpaHint?.takeIf { it.isNotBlank() },
-                                        latestNote.takeIf { it.isNotBlank() },
-                                    ).joinToString("\n").takeIf { it.isNotBlank() },
                                 )
+                                if (req != null) {
+                                    pendingUpiPicker = req
+                                } else {
+                                    onDismiss()
+                                }
                             }
-                            onDismiss()
                         },
                 ) {
                     Row(
@@ -236,7 +258,7 @@ fun DirectChatChooserDialog(
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = "Copy subscriber digits & open UPI payment app",
+                                text = "Copy number & choose a UPI app to open",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

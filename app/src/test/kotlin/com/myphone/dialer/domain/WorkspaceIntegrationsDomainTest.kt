@@ -653,24 +653,29 @@ class WorkspaceIntegrationsDomainTest {
         assertEquals("9876543210", PaymentLaunchHelper.extractPayableNumber("09876543210", "IN"))
         assertEquals("4155550199", PaymentLaunchHelper.extractPayableNumber("+1 (415) 555-0199", "US"))
         assertEquals("", PaymentLaunchHelper.extractPayableNumber("   ", "US"))
+        assertEquals("+919876543210", PaymentLaunchHelper.extractClipboardPhoneNumber("+91 98765-43210", "IN"))
+        assertEquals("+919876543210", PaymentLaunchHelper.extractClipboardPhoneNumber("09876543210", "IN"))
+        assertEquals("+14155550199", PaymentLaunchHelper.extractClipboardPhoneNumber("+1 (415) 555-0199", "US"))
+        assertEquals("", PaymentLaunchHelper.extractClipboardPhoneNumber("   ", "US"))
 
         val clipboard = baseContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
 
         launched.clear()
         feedback.clear()
-        // Without UPI handler -> copies digits to clipboard, emits fallback message, returns false
+        // Without UPI handler -> copies full E.164 number to clipboard, emits fallback message, returns false
         assertFalse(PaymentLaunchHelper.launchPayNumber(recCtx, "+91 98765-43210", "IN") { feedback += it })
-        assertEquals("9876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
-        assertEquals("Copied 9876543210 to clipboard (no UPI app installed)", feedback.single())
+        assertEquals("+919876543210", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("Copied +919876543210 to clipboard (no UPI app installed)", feedback.single())
         assertTrue(launched.isEmpty())
 
-        // With UPI handler registered -> copies digits & opens chooser
+        // With UPI handler registered -> copies full E.164 number & launches app normally via ACTION_MAIN
         registerResolvableActivity(baseContext, PaymentLaunchHelper.buildUpiIntent(), "com.example.upi")
         feedback.clear()
         assertTrue(PaymentLaunchHelper.launchPayNumber(recCtx, "+91 98765-43210", "IN") { feedback += it })
-        assertEquals(Intent.ACTION_CHOOSER, launched.single().action)
-        assertTrue(feedback.single().contains("9876543210"))
+        assertEquals(Intent.ACTION_MAIN, launched.single().action)
+        assertTrue(launched.single().data == null)
+        assertTrue(feedback.single().contains("+919876543210"))
     }
 
     @Test

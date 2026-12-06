@@ -140,6 +140,7 @@ import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.UpiAppPickerDialog
 import com.myphone.dialer.ui.components.VideoCallChooserDialog
 import com.myphone.dialer.ui.components.rememberVideoCallUiLauncher
 import com.myphone.dialer.ui.components.tactilePress
@@ -444,6 +445,7 @@ fun ContactDetailSheet(
     var showPreCallContextDialog by remember { mutableStateOf(false) }
     var showAddCustomTagDialog by remember { mutableStateOf(false) }
     var videoCallTargets by remember { mutableStateOf<List<VideoCallTarget>?>(null) }
+    var pendingUpiPicker by remember { mutableStateOf<PaymentLaunchHelper.UpiPickerRequest?>(null) }
 
     val latestNoteText = remember(recentCalls, contactCallNotes) {
         recentCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
@@ -804,16 +806,11 @@ fun ContactDetailSheet(
                             if (onPayNumber != null) {
                                 onPayNumber(contact.primaryNumber)
                             } else {
-                                PaymentLaunchHelper.launchPayNumber(
+                                pendingUpiPicker = PaymentLaunchHelper.preparePayNumber(
                                     context = context,
                                     rawNumber = contact.primaryNumber,
                                     defaultCountryIso = defaultCountryIso,
                                     payeeName = contact.displayName.takeIf { it.isNotBlank() },
-                                    noteOrVpaHint = listOfNotNull(
-                                        latestNoteText.takeIf { it.isNotBlank() },
-                                        contact.notes.takeIf { it.isNotBlank() },
-                                    ).joinToString("\n").takeIf { it.isNotBlank() },
-                                    savedUpiId = contactUpiId.takeIf { it.isNotBlank() },
                                 )
                             }
                         },
@@ -1841,6 +1838,21 @@ fun ContactDetailSheet(
             onSelectTarget = { target ->
                 videoCallTargets = null
                 videoCallLauncher.launchTarget(target)
+            },
+        )
+    }
+
+    pendingUpiPicker?.let { request ->
+        UpiAppPickerDialog(
+            request = request,
+            onDismiss = { pendingUpiPicker = null },
+            onSelectApp = { target ->
+                pendingUpiPicker = null
+                PaymentLaunchHelper.launchUpiAppNormally(
+                    context = context,
+                    target = target,
+                    copiedText = request.copiedText,
+                )
             },
         )
     }
