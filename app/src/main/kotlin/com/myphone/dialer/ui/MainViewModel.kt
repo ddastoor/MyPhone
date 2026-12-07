@@ -469,6 +469,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.spamReputationRepository.refresh()
         container.callbackRemindersRepository.refresh()
         CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
+        val curSettings = settingsFlow.value
+        if (curSettings.dailyDigestEnabled) {
+            com.myphone.dialer.telecom.DailyDigestScheduler.syncSchedule(
+                context = app,
+                enabled = true,
+                hour = curSettings.dailyDigestHour,
+                minute = curSettings.dailyDigestMinute,
+            )
+        }
+        com.myphone.dialer.telecom.SafeExitCallScheduler.resyncIfScheduled(app)
+        AutoRedialController.restorePendingIfNeeded(app)
         container.stayInTouchRepository.refresh()
         container.starredCallsRepository.refresh()
         container.paymentLedgerRepository.refresh()
@@ -1526,12 +1537,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             maxAttempts = maxAttempts,
             intervalSeconds = intervalSeconds,
             autoSpeakerOnConnect = autoSpeakerOnConnect,
+            context = app,
             onDial = dialer,
         )
     }
 
     fun cancelAutoRedial() {
-        AutoRedialController.cancel()
+        AutoRedialController.cancel(app)
     }
 
     fun setWhisperPinnedNoteOnHeadset(enabled: Boolean) {

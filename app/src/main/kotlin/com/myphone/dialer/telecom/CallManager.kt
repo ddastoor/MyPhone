@@ -283,7 +283,7 @@ object CallManager {
                         if (state == Call.STATE_ACTIVE) {
                             val defaultIso = (context.applicationContext as? MyPhoneApplication)
                                 ?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "IN"
-                            if (AutoRedialController.onCallConnected(session.number, defaultIso)) {
+                            if (AutoRedialController.onCallConnected(session.number, defaultIso, context.applicationContext)) {
                                 setAudioRoute(AudioRouteOption.SPEAKER)
                             }
                         }
@@ -360,6 +360,7 @@ object CallManager {
                 disconnectedNumber = removedSession.number,
                 wasEverConnected = removedSession.wasAnswered,
                 defaultCountryIso = defaultIso,
+                context = context.applicationContext,
             )
         }
         callCallbacks.remove(id)?.let { cb -> runCatching { call.unregisterCallback(cb) } }

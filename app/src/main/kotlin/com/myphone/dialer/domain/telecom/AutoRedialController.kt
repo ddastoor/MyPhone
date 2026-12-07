@@ -1,6 +1,9 @@
 package com.myphone.dialer.domain.telecom
 
+import android.content.Context
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.telecom.AutoRedialAlarmScheduler
+import com.myphone.dialer.telecom.DialerCallController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,10 +23,14 @@ data class AutoRedialState(
     val autoSpeakerOnConnect: Boolean,
     val secondsUntilNextAttempt: Int = 0,
     val isDialing: Boolean = true,
+    val nextAttemptAtMillis: Long = 0L,
 )
 
 /**
  * Coordinates automatic redialing until a busy/unanswered call connects (`STATE_ACTIVE`).
+ * Backed by [AutoRedialAlarmScheduler] (`AlarmManager.setAlarmClock` / `setExactAndAllowWhileIdle`)
+ * and wall-clock timestamps when an Android [Context] is supplied so retries survive screen-off Doze
+ * and Android 14+ Cached App Freezer reliably.
  * Hard-blocks emergency numbers and automatically cancels on connect or manual user cancel.
  */
 object AutoRedialController {
@@ -34,6 +41,7 @@ object AutoRedialController {
     private var countdownJob: Job? = null
     private var dialInvoker: ((String) -> Unit)? = null
     private var pendingAutoSpeakerForNumber: String? = null
+    private var appContext: Context? = null
 
     fun start(
         rawNumber: String,
@@ -41,6 +49,7 @@ object AutoRedialController {
         maxAttempts: Int = 5,
         intervalSeconds: Int = 20,
         autoSpeakerOnConnect: Boolean = true,
+        context: Context? = null,
         onDial: (String) -> Unit,
     ): Boolean {
         val clean = rawNumber.trim()
@@ -49,10 +58,12 @@ object AutoRedialController {
         }
         val clampedAttempts = maxAttempts.coerceIn(2, 10)
         val clampedInterval = intervalSeconds.coerceIn(5, 120)
-        cancel()
+        val resolvedCtx = context?.applicationContext
+        cancel(resolvedCtx)
+        appContext = resolvedCtx
         dialInvoker = onDial
         pendingAutoSpeakerForNumber = if (autoSpeakerOnConnect) clean else null
-        _state.value = AutoRedialState(
+        val initial = AutoRedialState(
             targetNumber = clean,
             displayName = displayName.trim().ifBlank { clean },
             currentAttempt = 1,
@@ -61,7 +72,13 @@ object AutoRedialController {
             autoSpeakerOnConnect = autoSpeakerOnConnect,
             secondsUntilNextAttempt = 0,
             isDialing = true,
+            nextAttemptAtMillis = 0L,
         )
+        _state.value = initial
+        if (resolvedCtx != null) {
+            AutoRedialAlarmScheduler.persistState(resolvedCtx, initial)
+            AutoRedialAlarmScheduler.showStatusNotification(resolvedCtx, initial)
+        }
         runCatching { onDial(clean) }
         return true
     }
@@ -70,67 +87,180 @@ object AutoRedialController {
      * Called when an outgoing call enters STATE_ACTIVE.
      * Stops further retries and returns true if speakerphone should be enabled automatically.
      */
-    fun onCallConnected(connectedNumber: String?, defaultCountryIso: String = "IN"): Boolean {
-        val active = _state.value ?: return false
+    fun onCallConnected(
+        connectedNumber: String?,
+        defaultCountryIso: String = "IN",
+        context: Context? = null,
+    ): Boolean {
+        val resolvedCtx = context?.applicationContext ?: appContext
+        val active = _state.value ?: resolvedCtx?.let { AutoRedialAlarmScheduler.readPersistedState(it) }
+            ?: return false
         val matches = connectedNumber.isNullOrBlank() ||
             PhoneNumberNormalizer.numbersMatch(active.targetNumber, connectedNumber, defaultCountryIso)
         if (!matches) return false
-        val enableSpeaker = active.autoSpeakerOnConnect && pendingAutoSpeakerForNumber != null
-        cancel()
+        val enableSpeaker = active.autoSpeakerOnConnect &&
+            (pendingAutoSpeakerForNumber != null || active.autoSpeakerOnConnect)
+        cancel(resolvedCtx)
         return enableSpeaker
     }
 
     /**
      * Called when a call disconnects. If the call never connected and attempts remain,
-     * schedules the next retry countdown; otherwise finishes cleanly.
+     * schedules the next retry via AlarmManager + wall-clock ticker; otherwise finishes cleanly.
      */
     fun onCallDisconnected(
         disconnectedNumber: String?,
         wasEverConnected: Boolean,
         defaultCountryIso: String = "IN",
+        context: Context? = null,
     ) {
-        val active = _state.value ?: return
+        val resolvedCtx = context?.applicationContext ?: appContext
+        val active = _state.value ?: resolvedCtx?.let { AutoRedialAlarmScheduler.readPersistedState(it) }
+            ?: return
         val matches = disconnectedNumber.isNullOrBlank() ||
             PhoneNumberNormalizer.numbersMatch(active.targetNumber, disconnectedNumber, defaultCountryIso)
         if (!matches) return
 
         if (wasEverConnected || active.currentAttempt >= active.maxAttempts) {
-            cancel()
+            cancel(resolvedCtx)
             return
         }
 
+        val triggerAt = System.currentTimeMillis() + active.intervalSeconds * 1_000L
+        val waitingState = active.copy(
+            isDialing = false,
+            secondsUntilNextAttempt = active.intervalSeconds,
+            nextAttemptAtMillis = triggerAt,
+        )
+        _state.value = waitingState
+        if (resolvedCtx != null) {
+            appContext = resolvedCtx
+            AutoRedialAlarmScheduler.persistState(resolvedCtx, waitingState)
+            AutoRedialAlarmScheduler.scheduleNextAttempt(resolvedCtx, triggerAt)
+            AutoRedialAlarmScheduler.showStatusNotification(resolvedCtx, waitingState)
+        }
+        startCountdownTicker(expectedTriggerAt = triggerAt, context = resolvedCtx)
+    }
+
+    /**
+     * Called by [com.myphone.dialer.telecom.AutoRedialAlarmReceiver] when the OS wakeup alarm fires.
+     */
+    fun onAlarmTriggered(context: Context) {
+        val resolvedCtx = context.applicationContext
+        appContext = resolvedCtx
+        val active = _state.value ?: AutoRedialAlarmScheduler.readPersistedState(resolvedCtx) ?: run {
+            AutoRedialAlarmScheduler.cancelStatusNotification(resolvedCtx)
+            return
+        }
+        if (active.isDialing) return
+        executeNextAttempt(expectedTriggerAt = active.nextAttemptAtMillis, context = resolvedCtx)
+    }
+
+    /**
+     * Restores an active waiting Auto-Redial schedule on app startup/boot if the process was killed
+     * mid-countdown. Ignores stale (>5 min old) sessions so old retries never fire unexpectedly.
+     */
+    fun restorePendingIfNeeded(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val resolvedCtx = context.applicationContext
+        if (_state.value != null) return true
+        val persisted = AutoRedialAlarmScheduler.readPersistedState(resolvedCtx) ?: return false
+        if (persisted.isDialing || persisted.nextAttemptAtMillis <= 0L) {
+            cancel(resolvedCtx)
+            return false
+        }
+        val overdueMs = nowMillis - persisted.nextAttemptAtMillis
+        if (overdueMs > STALE_RESTORE_CUTOFF_MS) {
+            cancel(resolvedCtx)
+            return false
+        }
+        appContext = resolvedCtx
+        pendingAutoSpeakerForNumber = if (persisted.autoSpeakerOnConnect) persisted.targetNumber else null
+        _state.value = persisted
+        if (overdueMs >= 0L) {
+            executeNextAttempt(expectedTriggerAt = persisted.nextAttemptAtMillis, context = resolvedCtx)
+        } else {
+            AutoRedialAlarmScheduler.scheduleNextAttempt(resolvedCtx, persisted.nextAttemptAtMillis)
+            AutoRedialAlarmScheduler.showStatusNotification(resolvedCtx, persisted)
+            startCountdownTicker(expectedTriggerAt = persisted.nextAttemptAtMillis, context = resolvedCtx)
+        }
+        return true
+    }
+
+    private fun startCountdownTicker(expectedTriggerAt: Long, context: Context?) {
         countdownJob?.cancel()
         countdownJob = scope.launch {
-            var remaining = active.intervalSeconds
-            while (remaining > 0) {
+            while (true) {
                 val cur = _state.value ?: return@launch
-                _state.value = cur.copy(
-                    isDialing = false,
-                    secondsUntilNextAttempt = remaining,
-                )
+                if (cur.isDialing || cur.nextAttemptAtMillis != expectedTriggerAt) {
+                    return@launch
+                }
+                val remaining = (((expectedTriggerAt - System.currentTimeMillis()) + 999L) / 1_000L)
+                    .toInt()
+                    .coerceAtLeast(0)
+                if (remaining <= 0) {
+                    break
+                }
+                if (cur.secondsUntilNextAttempt != remaining) {
+                    val updated = cur.copy(secondsUntilNextAttempt = remaining)
+                    _state.value = updated
+                }
                 delay(1_000L)
-                remaining--
             }
-            val cur = _state.value ?: return@launch
-            val nextAttempt = cur.currentAttempt + 1
-            if (nextAttempt > cur.maxAttempts) {
-                cancel()
-                return@launch
-            }
-            _state.value = cur.copy(
-                currentAttempt = nextAttempt,
-                isDialing = true,
-                secondsUntilNextAttempt = 0,
-            )
-            runCatching { dialInvoker?.invoke(cur.targetNumber) }
+            executeNextAttempt(expectedTriggerAt = expectedTriggerAt, context = context)
         }
     }
 
-    fun cancel() {
+    private fun executeNextAttempt(expectedTriggerAt: Long, context: Context?) {
+        val resolvedCtx = context?.applicationContext ?: appContext
+        val cur = _state.value ?: resolvedCtx?.let { AutoRedialAlarmScheduler.readPersistedState(it) }
+            ?: return
+        if (cur.isDialing) return
+        if (expectedTriggerAt > 0L && cur.nextAttemptAtMillis != expectedTriggerAt) return
+
+        val nextAttempt = cur.currentAttempt + 1
+        if (nextAttempt > cur.maxAttempts) {
+            cancel(resolvedCtx)
+            return
+        }
+        countdownJob?.cancel()
+        countdownJob = null
+        val dialingState = cur.copy(
+            currentAttempt = nextAttempt,
+            isDialing = true,
+            secondsUntilNextAttempt = 0,
+            nextAttemptAtMillis = 0L,
+        )
+        _state.value = dialingState
+        if (resolvedCtx != null) {
+            AutoRedialAlarmScheduler.cancelScheduledAlarm(resolvedCtx)
+            AutoRedialAlarmScheduler.persistState(resolvedCtx, dialingState)
+            AutoRedialAlarmScheduler.showStatusNotification(resolvedCtx, dialingState)
+        }
+        val invoker = dialInvoker
+        if (invoker != null) {
+            runCatching { invoker.invoke(dialingState.targetNumber) }
+        } else if (resolvedCtx != null) {
+            runCatching { DialerCallController.placeCall(resolvedCtx, dialingState.targetNumber) }
+        }
+    }
+
+    fun cancel(context: Context? = null) {
+        val resolvedCtx = context?.applicationContext ?: appContext
         countdownJob?.cancel()
         countdownJob = null
         dialInvoker = null
         pendingAutoSpeakerForNumber = null
+        appContext = null
         _state.value = null
+        if (resolvedCtx != null) {
+            AutoRedialAlarmScheduler.cancelScheduledAlarm(resolvedCtx)
+            AutoRedialAlarmScheduler.clearPersistedState(resolvedCtx)
+            AutoRedialAlarmScheduler.cancelStatusNotification(resolvedCtx)
+        }
     }
+
+    private const val STALE_RESTORE_CUTOFF_MS = 5L * 60L * 1_000L
 }

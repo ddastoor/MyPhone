@@ -1,8 +1,12 @@
 package com.myphone.dialer.telecom
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -10,6 +14,17 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.TelecomManager
+
+data class BackgroundReliabilityStatus(
+    val batteryUnrestricted: Boolean,
+    val backgroundRestricted: Boolean,
+    val exactAlarmsAllowed: Boolean,
+    val fullScreenAllowed: Boolean,
+    val hasOemAutoStartScreen: Boolean,
+) {
+    val isFullyProtected: Boolean
+        get() = batteryUnrestricted && !backgroundRestricted && exactAlarmsAllowed && fullScreenAllowed
+}
 
 object DefaultDialerHelper {
 
@@ -82,6 +97,26 @@ object DefaultDialerHelper {
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    fun isBackgroundRestricted(context: Context): Boolean {
+        val am = context.getSystemService(ActivityManager::class.java) ?: return false
+        return runCatching { am.isBackgroundRestricted }.getOrDefault(false)
+    }
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(AlarmManager::class.java) ?: return true
+        return runCatching { am.canScheduleExactAlarms() }.getOrDefault(true)
+    }
+
+    fun readBackgroundReliabilityStatus(context: Context): BackgroundReliabilityStatus =
+        BackgroundReliabilityStatus(
+            batteryUnrestricted = isIgnoringBatteryOptimizations(context),
+            backgroundRestricted = isBackgroundRestricted(context),
+            exactAlarmsAllowed = canScheduleExactAlarms(context),
+            fullScreenAllowed = canUseFullScreenIntent(context),
+            hasOemAutoStartScreen = hasDedicatedOemAutoStartScreen(context),
+        )
+
     fun buildBatteryOptimizationIntents(context: Context): List<Intent> = listOf(
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
         Intent(
@@ -91,8 +126,139 @@ object DefaultDialerHelper {
         Intent(Settings.ACTION_SETTINGS),
     )
 
+    @SuppressLint("BatteryLife")
+    fun buildDirectBatteryUnrestrictedIntents(context: Context): List<Intent> = buildList {
+        if (!isIgnoringBatteryOptimizations(context)) {
+            add(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${context.packageName}"),
+                ),
+            )
+        }
+        addAll(buildBatteryOptimizationIntents(context))
+    }
+
     fun openBatteryOptimizationSettings(context: Context): Boolean =
         launchFirstResolvable(context, buildBatteryOptimizationIntents(context))
+
+    fun requestBatteryUnrestricted(context: Context): Boolean =
+        launchFirstResolvable(context, buildDirectBatteryUnrestrictedIntents(context))
+
+    fun buildExactAlarmSettingsIntents(context: Context): List<Intent> = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(
+                Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.fromParts("package", context.packageName, null),
+                ),
+            )
+        }
+        add(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ),
+        )
+        add(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    fun openExactAlarmSettings(context: Context): Boolean =
+        launchFirstResolvable(context, buildExactAlarmSettingsIntents(context))
+
+    fun buildOemAutoStartIntents(context: Context): List<Intent> = listOf(
+        // Xiaomi / Redmi / POCO (MIUI / HyperOS)
+        Intent().setComponent(
+            ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            ),
+        ),
+        // Samsung One UI Device Care / Sleeping Apps
+        Intent().setComponent(
+            ComponentName(
+                "com.samsung.android.lool",
+                "com.samsung.android.sm.battery.ui.BatteryActivity",
+            ),
+        ),
+        Intent().setComponent(
+            ComponentName(
+                "com.samsung.android.sm",
+                "com.samsung.android.sm.battery.ui.BatteryActivity",
+            ),
+        ),
+        // OnePlus / Oppo / Realme (ColorOS / OxygenOS)
+        Intent().setComponent(
+            ComponentName(
+                "com.coloros.safecenter",
+                "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            ),
+        ),
+        Intent().setComponent(
+            ComponentName(
+                "com.oplus.safecenter",
+                "com.oplus.safecenter.permission.startup.StartupAppListActivity",
+            ),
+        ),
+        Intent().setComponent(
+            ComponentName(
+                "com.oneplus.security",
+                "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity",
+            ),
+        ),
+        // Vivo / iQOO (Funtouch / OriginOS)
+        Intent().setComponent(
+            ComponentName(
+                "com.iqoo.secure",
+                "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+            ),
+        ),
+        Intent().setComponent(
+            ComponentName(
+                "com.vivo.permissionmanager",
+                "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+            ),
+        ),
+        // Asus / Huawei / Honor
+        Intent().setComponent(
+            ComponentName(
+                "com.asus.mobilemanager",
+                "com.asus.mobilemanager.autostart.AutoStartActivity",
+            ),
+        ),
+        Intent().setComponent(
+            ComponentName(
+                "com.huawei.systemmanager",
+                "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            ),
+        ),
+    )
+
+    fun hasDedicatedOemAutoStartScreen(context: Context): Boolean {
+        val pm = context.packageManager ?: return false
+        return buildOemAutoStartIntents(context).any { intent ->
+            runCatching { pm.resolveActivity(intent, 0) != null }.getOrDefault(false)
+        }
+    }
+
+    fun openOemAutoStartSettings(context: Context): Boolean {
+        val pm = context.packageManager
+        val resolvedOem = if (pm != null) {
+            buildOemAutoStartIntents(context).filter { intent ->
+                runCatching { pm.resolveActivity(intent, 0) != null }.getOrDefault(false)
+            }
+        } else {
+            emptyList()
+        }
+        val candidates = resolvedOem + listOf(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        return launchFirstResolvable(context, candidates)
+    }
 
     fun buildFullScreenIntentSettingsIntents(context: Context): List<Intent> = buildList {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

@@ -27,9 +27,11 @@ import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VoiceNotesRepository
 import com.myphone.dialer.data.VoicemailRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.domain.telecom.AutoRedialController
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.CallNotificationManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
+import com.myphone.dialer.telecom.SafeExitCallScheduler
 
 class AppContainer(application: Application) {
     val databaseHelper = AppDatabaseHelper(application)
@@ -114,6 +116,8 @@ class MyPhoneApplication : Application() {
         container = AppContainer(this)
         CallNotificationManager.ensureChannels(this)
         CallbackReminderScheduler.syncPendingReminders(this, container.callbackRemindersRepository)
+        SafeExitCallScheduler.resyncIfScheduled(this)
+        AutoRedialController.restorePendingIfNeeded(this)
         AppShortcutsPublisher.publish(this)
     }
 

@@ -120,6 +120,21 @@ object SafeExitCallScheduler {
         return SafeExitScheduleState(name, subtitle, triggerAt)
     }
 
+    fun resyncIfScheduled(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val pending = getScheduledState(context, nowMillis) ?: return false
+        val remainingSec = pending.remainingSeconds(nowMillis).coerceAtLeast(2)
+        return schedule(
+            context = context,
+            callerName = pending.callerName,
+            callerSubtitle = pending.callerSubtitle,
+            delaySeconds = remainingSec,
+            nowMillis = nowMillis,
+        ) != null
+    }
+
     fun cancel(context: Context) {
         val alarmManager = context.getSystemService(AlarmManager::class.java)
         val pi = buildAlarmPendingIntent(

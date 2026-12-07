@@ -204,6 +204,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
 
@@ -421,6 +422,10 @@
 
         <receiver
             android:name=".telecom.SafeExitCallReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".telecom.AutoRedialAlarmReceiver"
             android:exported="false" />
 
         <service

@@ -26,6 +26,8 @@ class CallbackReminderBootReceiver : BroadcastReceiver() {
             hour = settings.dailyDigestHour,
             minute = settings.dailyDigestMinute,
         )
+        SafeExitCallScheduler.resyncIfScheduled(app)
+        com.myphone.dialer.domain.telecom.AutoRedialController.restorePendingIfNeeded(app)
     }
 
     companion object {

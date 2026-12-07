@@ -323,10 +323,14 @@ fun SettingsScreen(
     var isWhatsAppAutoCallEnabled by remember(context) {
         mutableStateOf(WhatsAppCallAccessibilityService.isServiceEnabled(context))
     }
+    var reliabilityStatus by remember(context) {
+        mutableStateOf(DefaultDialerHelper.readBackgroundReliabilityStatus(context))
+    }
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isWhatsAppAutoCallEnabled = WhatsAppCallAccessibilityService.isServiceEnabled(context)
+                reliabilityStatus = DefaultDialerHelper.readBackgroundReliabilityStatus(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1147,24 +1151,48 @@ fun SettingsScreen(
 
                 if (showDeviceSection) {
                 item {
-                    val batteryUnrestricted = DefaultDialerHelper.isIgnoringBatteryOptimizations(context)
-                    val fullScreenAllowed = DefaultDialerHelper.canUseFullScreenIntent(context)
+                    val batteryUnrestricted = reliabilityStatus.batteryUnrestricted
+                    val backgroundRestricted = reliabilityStatus.backgroundRestricted
+                    val exactAlarmsAllowed = reliabilityStatus.exactAlarmsAllowed
+                    val fullScreenAllowed = reliabilityStatus.fullScreenAllowed
+                    val hasOemAutoStart = reliabilityStatus.hasOemAutoStartScreen
                     SettingsGroupCard(title = "Device & background reliability", icon = Icons.Rounded.BatterySaver) {
                     SettingsNavRow(
-                        title = "Background call screening",
-                        subtitle = if (batteryUnrestricted) {
-                            "Unrestricted — call screening stays active on all OEMs"
-                        } else {
-                            "Battery optimization active — tap to set Unrestricted (recommended on Samsung, Xiaomi, OnePlus, Vivo)"
+                        title = "Background call screening & battery",
+                        subtitle = when {
+                            backgroundRestricted ->
+                                "Background restricted by Android — tap to allow Unrestricted so call screening, Auto-Redial & reminders never stall"
+                            batteryUnrestricted ->
+                                "Unrestricted — call screening, Auto-Redial & reminders stay reliable in Doze"
+                            else ->
+                                "Battery optimization active — tap for 1-tap Unrestricted exemption (recommended on Samsung, Xiaomi, OnePlus, Vivo)"
                         },
-                        onClick = { DefaultDialerHelper.openBatteryOptimizationSettings(context) },
+                        onClick = { DefaultDialerHelper.requestBatteryUnrestricted(context) },
+                        modifier = Modifier.testTag("settings_battery_optimization_row"),
                     )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                        SettingsNavRow(
+                            title = "Exact alarms (Reminders, Safe Exit & Auto-Redial)",
+                            subtitle = if (exactAlarmsAllowed) {
+                                "Allowed — wakeups fire on time even during Doze"
+                            } else {
+                                "Restricted — tap to allow exact alarms so reminders & Auto-Redial fire on time"
+                            },
+                            onClick = { DefaultDialerHelper.openExactAlarmSettings(context) },
+                            modifier = Modifier.testTag("settings_exact_alarms_row"),
+                        )
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-                    )
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
                         SettingsNavRow(
                             title = "Full-screen incoming call alerts",
                             subtitle = if (fullScreenAllowed) {
@@ -1173,6 +1201,20 @@ fun SettingsScreen(
                                 "Restricted — tap to allow full-screen call notifications"
                             },
                             onClick = { DefaultDialerHelper.openFullScreenIntentSettings(context) },
+                            modifier = Modifier.testTag("settings_fullscreen_intent_row"),
+                        )
+                    }
+                    if (hasOemAutoStart) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                        SettingsNavRow(
+                            title = "OEM Auto-Start & background protection",
+                            subtitle = "Prevent Samsung, Xiaomi, OnePlus, Oppo & Vivo from freezing call screening or Accessibility",
+                            onClick = { DefaultDialerHelper.openOemAutoStartSettings(context) },
+                            modifier = Modifier.testTag("settings_oem_autostart_row"),
                         )
                     }
                 }
