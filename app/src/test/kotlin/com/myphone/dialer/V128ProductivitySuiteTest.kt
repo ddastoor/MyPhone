@@ -412,28 +412,27 @@ class V128ProductivitySuiteTest {
     }
 
     // -------------------------------------------------------------------------
-    // Feature #6: In-Call Timestamp Bookmark + Instant Regex Code Extraction (Zero STT)
+    // Feature #6: Automatic Smart Extraction (Zero STT, No Timestamp Clutter)
     // -------------------------------------------------------------------------
 
     @Test
-    fun feature6_smartNoteExtractorExtractsTimestampPhonesEmailsAndRefCodesOffline() {
-        assertEquals("[00:00] ", SmartNoteActionExtractor.formatTimestampBookmark(0L))
-        assertEquals("[04:12] ", SmartNoteActionExtractor.formatTimestampBookmark(252L))
-        assertEquals("[1:02:05] ", SmartNoteActionExtractor.formatTimestampBookmark(3725L))
-
-        val note = "[04:12] Ticket #48219 PNR: ZX89K2 Ref INV-2049 email support@acme.co call +91 98200 11223 tomorrow 4pm Paid ₹500"
+    fun feature6_smartNoteExtractorExtractsPhonesEmailsSupportIdsAndIgnoresUpiAsEmail() {
+        val note = "Ticket #48219 PNR: ZX89K2 Ref INV-2049 SR 774120 email support@acme.co upi shop@okicici call +91 98200 11223 tomorrow 4pm Paid ₹500"
         val actions = SmartNoteActionExtractor.extract(note)
 
         assertNotNull(actions.reminderAction)
         assertNotNull(actions.paymentAction)
         assertEquals(listOf("+919820011223"), actions.phoneNumbers.map { it.dialableNumber })
         assertEquals(listOf("support@acme.co"), actions.emails.map { it.email })
-        assertEquals(listOf("48219", "ZX89K2", "INV-2049"), actions.referenceCodes.map { it.code })
+        assertEquals(listOf("48219", "ZX89K2", "INV-2049", "774120"), actions.referenceCodes.map { it.code })
+
+        val bookingNote = "Booking ABCDE Complaint #99812"
+        val bookingActions = SmartNoteActionExtractor.extract(bookingNote)
+        assertEquals(listOf("ABCDE", "99812"), bookingActions.referenceCodes.map { it.code })
     }
 
     @Test
-    fun feature6_inCallNoteDialogTimestampMarkAndSmartCodeChips() {
-        var savedNote = ""
+    fun feature6_inCallNoteDialogShowsSmartHintAndAutomaticExtractionWithoutTimestampButton() {
         val activeState = InCallUiState(
             primaryCall = ManagedCallUi(
                 id = "call_1",
@@ -445,7 +444,7 @@ class V128ProductivitySuiteTest {
                 isConference = false,
                 verificationStatus = android.telecom.Connection.VERIFICATION_STATUS_NOT_VERIFIED,
             ),
-            elapsedSeconds = 252L, // 04:12
+            elapsedSeconds = 252L,
             audioRoute = AudioRouteOption.EARPIECE,
         )
 
@@ -463,19 +462,51 @@ class V128ProductivitySuiteTest {
                 onMergeCalls = {},
                 onAddCall = {},
                 onPlayDtmf = {},
-                currentNote = "Ticket #48219 support@acme.co",
-                onSaveNote = { savedNote = it },
+                currentNote = "",
+                onSaveNote = {},
             )
         }
 
         composeRule.onNodeWithTag("incall_action_note").performClick()
         composeRule.onNodeWithTag("incall_note_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("incall_note_action_ref_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("incall_note_action_email_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("incall_note_mark_timestamp_button").performClick()
-        composeRule.onNodeWithTag("incall_note_save_button").performClick()
+        // Timestamp button must be removed
+        composeRule.onNodeWithTag("incall_note_mark_timestamp_button").assertDoesNotExist()
+        // Helpful discoverability hint displays when note has no smart tokens yet
+        composeRule.onNodeWithTag("incall_note_smart_hint").assertIsDisplayed()
 
-        assertTrue("Expected [04:12] bookmark in saved note, got: $savedNote", savedNote.contains("[04:12] "))
+        // Typing naturally surfaces automatic 1-tap Copy chips and hides hint
+        composeRule.onNodeWithTag("incall_note_input")
+            .performTextInput("Ticket #48219 claims@hdfc.com +91 98200 11223")
+        composeRule.onNodeWithTag("incall_note_smart_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("incall_note_action_ref_0").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("incall_note_action_email_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("incall_note_action_phone_0").assertIsDisplayed()
+
+        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+        assertEquals("48219", cm?.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    fun feature6_postCallSmartNoteActionChipsRowCopiesExtractedRefEmailAndPhone() {
+        val actions = SmartNoteActionExtractor.extract(
+            "Complaint #99812 email claims@hdfc.com call +91 98200 11223",
+        )
+        composeRule.setContent {
+            com.myphone.dialer.ui.components.SmartNoteActionChipsRow(
+                actions = actions,
+            )
+        }
+
+        composeRule.onNodeWithText("Copy Complaint 99812").assertIsDisplayed()
+        composeRule.onNodeWithTag("smart_note_action_ref_0").performClick()
+        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+        assertEquals("99812", cm?.primaryClip?.getItemAt(0)?.text?.toString())
+
+        composeRule.onNodeWithTag("smart_note_action_email_0").performClick()
+        assertEquals("claims@hdfc.com", cm?.primaryClip?.getItemAt(0)?.text?.toString())
+
+        composeRule.onNodeWithTag("smart_note_action_phone_0").performClick()
+        assertEquals("+919820011223", cm?.primaryClip?.getItemAt(0)?.text?.toString())
     }
 
     // -------------------------------------------------------------------------

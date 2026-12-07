@@ -899,7 +899,7 @@ fun SmartNoteActionChipsRow(
                         modifier = Modifier.size(15.dp),
                     )
                 },
-                label = { Text("${ref.label} ${ref.code}") },
+                label = { Text("Copy ${ref.label} ${ref.code}") },
                 modifier = Modifier.testTag("smart_note_action_ref_$idx"),
             )
         }
@@ -922,7 +922,7 @@ fun SmartNoteActionChipsRow(
                         modifier = Modifier.size(15.dp),
                     )
                 },
-                label = { Text(ph.dialableNumber) },
+                label = { Text("Copy ${ph.dialableNumber}") },
                 modifier = Modifier.testTag("smart_note_action_phone_$idx"),
             )
         }
@@ -945,7 +945,7 @@ fun SmartNoteActionChipsRow(
                         modifier = Modifier.size(15.dp),
                     )
                 },
-                label = { Text(em.email) },
+                label = { Text("Copy ${em.email}") },
                 modifier = Modifier.testTag("smart_note_action_email_$idx"),
             )
         }

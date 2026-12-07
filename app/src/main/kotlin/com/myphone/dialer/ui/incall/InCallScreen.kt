@@ -1812,36 +1812,6 @@ fun InCallScreen(
                     modifier = Modifier.testTag("incall_note_dialog"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val markStamp = SmartNoteActionExtractor.formatTimestampBookmark(state.elapsedSeconds)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = GoogleBluePrimaryContainerLight,
-                            modifier = Modifier
-                                .clickable {
-                                    noteDraft = if (noteDraft.isBlank()) {
-                                        markStamp
-                                    } else if (noteDraft.endsWith("\n")) {
-                                        "$noteDraft$markStamp"
-                                    } else {
-                                        "$noteDraft\n$markStamp"
-                                    }
-                                }
-                                .testTag("incall_note_mark_timestamp_button"),
-                        ) {
-                            Text(
-                                text = "+ ${markStamp.trim()} Mark",
-                                color = GoogleBlueOnPrimaryContainerLight,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
                     OutlinedTextField(
                         value = noteDraft,
                         onValueChange = { noteDraft = it },
@@ -1861,6 +1831,14 @@ fun InCallScreen(
                     )
                     val extractedNoteActions = remember(noteDraft) {
                         SmartNoteActionExtractor.extract(noteDraft)
+                    }
+                    if (!extractedNoteActions.hasAny) {
+                        Text(
+                            text = "Tip: Type a time (tomorrow 4pm), Ticket #1234, email, phone, or ₹500 for instant 1-tap actions.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InCallOnBackgroundSecondary,
+                            modifier = Modifier.testTag("incall_note_smart_hint"),
+                        )
                     }
                     if (extractedNoteActions.hasAny) {
                         Row(

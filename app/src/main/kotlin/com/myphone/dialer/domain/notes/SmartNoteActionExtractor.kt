@@ -86,21 +86,9 @@ object SmartNoteActionExtractor {
     )
 
     private val REFERENCE_CODE_REGEX = Regex(
-        """\b(ticket|pnr|ref(?:erence)?|order|conf(?:irmation)?|case|invoice|inv|policy|awb|claim|id|code|otp)\s*(?:no\.?|number|id)?\s*[:#-]?\s*([A-Z0-9][A-Z0-9\-/]{2,19})\b""",
+        """\b(ticket|pnr|ref(?:erence)?|order|conf(?:irmation)?|case|invoice|inv|policy|awb|claim|complaint|docket|tracking|booking|sr|crn|arn|id|code|otp)\s*(?:no\.?|number|id)?\s*[:#-]?\s*([A-Z0-9][A-Z0-9\-/]{2,19})\b""",
         RegexOption.IGNORE_CASE,
     )
-
-    fun formatTimestampBookmark(elapsedSeconds: Long): String {
-        val safe = elapsedSeconds.coerceAtLeast(0L)
-        val hours = safe / 3600L
-        val mins = (safe % 3600L) / 60L
-        val secs = safe % 60L
-        return if (hours > 0L) {
-            String.format(Locale.US, "[%d:%02d:%02d] ", hours, mins, secs)
-        } else {
-            String.format(Locale.US, "[%02d:%02d] ", mins, secs)
-        }
-    }
 
     fun extract(
         noteText: String,
@@ -159,8 +147,10 @@ object SmartNoteActionExtractor {
             val code = match.groupValues[2].trim().trimEnd('.', ',', ';', ')')
             // Require at least one digit OR uppercase alphanumeric PNR-style code (>= 5 chars)
             val hasDigit = code.any { it.isDigit() }
-            val isAlphaPnr = rawLabel.equals("pnr", ignoreCase = true) && code.length in 5..10 && code.all { it.isLetterOrDigit() }
-            if (!hasDigit && !isAlphaPnr) continue
+            val isAlphaBooking = (rawLabel.equals("pnr", ignoreCase = true) ||
+                rawLabel.equals("booking", ignoreCase = true)) &&
+                code.length in 5..10 && code.all { it.isLetterOrDigit() }
+            if (!hasDigit && !isAlphaBooking) continue
             // Skip if it's purely a long phone number already extracted
             val digitsOnly = code.filter { it.isDigit() }
             if (digitsOnly.length >= 10 && code.all { it.isDigit() || it == '-' }) continue
