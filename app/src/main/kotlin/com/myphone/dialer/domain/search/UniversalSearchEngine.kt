@@ -126,9 +126,9 @@ object UniversalSearchEngine {
         ),
         AppQuickAction(
             id = AppQuickActionId.VAULT_BACKUP,
-            title = "MyPhone Vault Backup",
-            subtitle = "Export or restore rules, notes, snippets & settings",
-            keywords = listOf("vault", "backup", "export", "restore", "import", "json", "drive"),
+            title = "Google Drive Backup & Restore",
+            subtitle = "Encrypted .myphone & .json backup to Google Drive",
+            keywords = listOf("vault", "backup", "export", "restore", "import", "json", "drive", "google", "myphone"),
         ),
         AppQuickAction(
             id = AppQuickActionId.SETTINGS,

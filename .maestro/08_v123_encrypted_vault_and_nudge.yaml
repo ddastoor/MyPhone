@@ -1,60 +1,56 @@
 appId: com.myphone.dialer
 tags:
   - v123
+  - v125
   - regression
 ---
 - launchApp
 - assertVisible:
     id: "search_bar_lens_button"
 
-# Navigate to Settings -> Insights & Vault backup
+# Navigate to Settings -> Insights & Vault backup -> Google Drive Backup & Restore Hub
 - tapOn: "More options"
 - tapOn: "Settings"
 - assertVisible: "Settings"
-- scrollUntilVisible:
-    element:
-      id: "settings_export_vault_button"
-    direction: DOWN
-    speed: 65
-    timeout: 40000
-- assertVisible: "Export MyPhone Vault (.myphone / .json)"
-
-# Open Encrypted Vault Export dialog & verify passphrase validation
 - tapOn:
-    id: "settings_export_vault_button"
+    id: "settings_search_input"
+- inputText: "drive"
+- hideKeyboard
 - assertVisible:
-    id: "vault_passphrase_export_dialog"
-- assertVisible: "Encrypt MyPhone Vault"
+    id: "settings_google_drive_backup_hub_row"
 - tapOn:
-    id: "vault_export_passphrase_input"
+    id: "settings_google_drive_backup_hub_row"
+
+# Verify Google Drive Backup & Restore Hub opens with live categories, encryption validation, & restore action
+- assertVisible:
+    id: "google_drive_backup_hub_dialog"
+- assertVisible: "Google Drive Backup & Restore"
+- assertVisible:
+    id: "backup_category_checkbox_BLOCKING_AND_SPAM"
+- tapOn:
+    id: "drive_hub_passphrase_input"
 - inputText: "short"
-- assertVisible:
-    id: "vault_export_validation_error"
-- tapOn:
-    id: "vault_export_confirm_input"
-- inputText: "mismatch"
-- assertVisible:
-    id: "vault_export_validation_error"
-- tapOn: "Cancel"
-- assertNotVisible:
-    id: "vault_passphrase_export_dialog"
-
-# Verify Google Drive encrypted vault flow also opens the passphrase dialog
+- hideKeyboard
 - scrollUntilVisible:
     element:
-      id: "settings_save_vault_drive_button"
+      id: "drive_hub_validation_error"
     direction: DOWN
-    speed: 65
-    timeout: 20000
-- tapOn:
-    id: "settings_save_vault_drive_button"
 - assertVisible:
-    id: "vault_passphrase_export_dialog"
-- assertVisible: "Save Encrypted Vault to Drive"
-- assertVisible: "Save Unencrypted (.json)"
-- tapOn: "Cancel"
+    id: "drive_hub_validation_error"
+- scrollUntilVisible:
+    element:
+      id: "drive_hub_restore_button"
+    direction: DOWN
+- assertVisible:
+    id: "drive_hub_backup_to_drive_button"
+- assertVisible:
+    id: "drive_hub_save_saf_button"
+- assertVisible:
+    id: "drive_hub_restore_button"
+- tapOn:
+    id: "drive_hub_close_button"
 - assertNotVisible:
-    id: "vault_passphrase_export_dialog"
+    id: "google_drive_backup_hub_dialog"
 - tapOn: "Back"
 - assertVisible:
     id: "search_bar_lens_button"

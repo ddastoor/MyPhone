@@ -114,10 +114,16 @@ import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
 import com.myphone.dialer.data.VaultPassphraseRequiredException
 import com.myphone.dialer.data.VibrationPatternType
+import com.myphone.dialer.domain.export.VaultBackupCapabilityAdapter
+import com.myphone.dialer.domain.export.VaultBackupCategory
 import com.myphone.dialer.domain.export.VaultBackupNudgeEvaluator
+import com.myphone.dialer.domain.export.VaultBackupPreview
+import com.myphone.dialer.domain.export.VaultInventorySnapshot
+import com.myphone.dialer.ui.components.GoogleDriveBackupHubDialog
 import com.myphone.dialer.ui.components.VaultBackupNudgeCard
 import com.myphone.dialer.ui.components.VaultPassphraseExportDialog
 import com.myphone.dialer.ui.components.VaultPassphraseUnlockDialog
+import com.myphone.dialer.ui.components.VaultRestorePreviewDialog
 import com.myphone.dialer.data.VipUrgentRingMode
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.calllog.CallLogEntry
@@ -239,6 +245,11 @@ fun SettingsScreen(
     onSaveEncryptedVaultToDrive: ((String) -> Unit)? = null,
     hasLocalVaultData: Boolean = false,
     onDismissVaultBackupNudge: (() -> Unit)? = null,
+    vaultInventory: VaultInventorySnapshot? = null,
+    onSaveVaultToDriveWithOptions: ((selectedCategories: Set<VaultBackupCategory>, passphrase: String?) -> Unit)? = null,
+    onExportVaultWithOptionsToUri: (suspend (Uri, Set<VaultBackupCategory>, String?) -> Result<VaultExportSummary>)? = null,
+    onInspectVaultFromUri: (suspend (Uri, String?) -> Result<VaultBackupPreview>)? = null,
+    onApplyVaultPreview: (suspend (VaultBackupPreview, Set<VaultBackupCategory>, Boolean) -> Result<VaultImportSummary>)? = null,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -267,20 +278,31 @@ fun SettingsScreen(
     var showFlashOnRingDialog by remember { mutableStateOf(false) }
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
+    var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
     var settingsSearchQuery by remember { mutableStateOf("") }
     var vaultExportForDrive by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
+    var pendingExportCategories by remember { mutableStateOf(VaultBackupCategory.entries.toSet()) }
     var pendingEncryptedImportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingEncryptedImportError by remember { mutableStateOf<String?>(null) }
+    var pendingRestorePreview by remember { mutableStateOf<VaultBackupPreview?>(null) }
+    val resolvedVaultInventory = remember(vaultInventory) {
+        vaultInventory ?: VaultInventorySnapshot(
+            countsByCategory = VaultBackupCategory.entries.associateWith { cat ->
+                if (cat == VaultBackupCategory.APP_SETTINGS) 1 else 0
+            },
+        )
+    }
+    val effectiveHasLocalVaultData = hasLocalVaultData || resolvedVaultInventory.totalDataItems > 0
     val vaultBackupNudge = remember(
         settings.lastVaultBackupAtMillis,
         settings.vaultBackupNudgeDismissedAtMillis,
-        hasLocalVaultData,
+        effectiveHasLocalVaultData,
     ) {
         VaultBackupNudgeEvaluator.evaluate(
             lastBackupAtMillis = settings.lastVaultBackupAtMillis,
             nudgeDismissedAtMillis = settings.vaultBackupNudgeDismissedAtMillis,
-            hasLocalDataToProtect = hasLocalVaultData,
+            hasLocalDataToProtect = effectiveHasLocalVaultData,
         )
     }
     val resolvedHygieneReport = remember(contactHygieneReport, contacts, defaultCountryIso) {
@@ -303,11 +325,17 @@ fun SettingsScreen(
     val exportVaultLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        if (uri == null || onExportVaultToUri == null) return@rememberLauncherForActivityResult
+        val categories = pendingExportCategories
+        if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            onExportVaultToUri(uri).fold(
+            val result = when {
+                onExportVaultWithOptionsToUri != null -> onExportVaultWithOptionsToUri(uri, categories, null)
+                onExportVaultToUri != null -> onExportVaultToUri(uri)
+                else -> return@launch
+            }
+            result.fold(
                 onSuccess = { summary ->
-                    snackbarHostState.showSnackbar("Exported MyPhone Vault (${summary.totalRecords} items)")
+                    snackbarHostState.showSnackbar("Saved MyPhone Vault (${summary.totalRecords} items)")
                 },
                 onFailure = { error ->
                     snackbarHostState.showSnackbar("Vault export failed: ${error.message ?: "Unable to write file"}")
@@ -320,14 +348,20 @@ fun SettingsScreen(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
         val pass = pendingExportPassphrase
+        val categories = pendingExportCategories
         pendingExportPassphrase = null
-        if (uri == null || pass.isNullOrEmpty() || onExportEncryptedVaultToUri == null) {
+        if (uri == null || pass.isNullOrEmpty()) {
             return@rememberLauncherForActivityResult
         }
         scope.launch {
-            onExportEncryptedVaultToUri(uri, pass).fold(
+            val result = when {
+                onExportVaultWithOptionsToUri != null -> onExportVaultWithOptionsToUri(uri, categories, pass)
+                onExportEncryptedVaultToUri != null -> onExportEncryptedVaultToUri(uri, pass)
+                else -> return@launch
+            }
+            result.fold(
                 onSuccess = { summary ->
-                    snackbarHostState.showSnackbar("Exported encrypted Vault (${summary.totalRecords} items)")
+                    snackbarHostState.showSnackbar("Saved encrypted Vault (${summary.totalRecords} items)")
                 },
                 onFailure = { error ->
                     snackbarHostState.showSnackbar("Encrypted Vault export failed: ${error.message ?: "Unable to write file"}")
@@ -339,21 +373,37 @@ fun SettingsScreen(
     val importVaultLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri == null || onImportVaultFromUri == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            onImportVaultFromUri(uri).fold(
-                onSuccess = { summary ->
-                    snackbarHostState.showSnackbar("Restored MyPhone Vault (${summary.totalRestored} items)")
-                },
-                onFailure = { error ->
-                    if (error is VaultPassphraseRequiredException && onImportEncryptedVaultFromUri != null) {
-                        pendingEncryptedImportUri = uri
-                        pendingEncryptedImportError = null
-                    } else {
-                        snackbarHostState.showSnackbar("Vault import failed: ${error.message ?: "Invalid Vault file"}")
-                    }
-                },
-            )
+            if (onInspectVaultFromUri != null && onApplyVaultPreview != null) {
+                onInspectVaultFromUri(uri, null).fold(
+                    onSuccess = { preview ->
+                        pendingRestorePreview = preview
+                    },
+                    onFailure = { error ->
+                        if (error is VaultPassphraseRequiredException) {
+                            pendingEncryptedImportUri = uri
+                            pendingEncryptedImportError = null
+                        } else {
+                            snackbarHostState.showSnackbar("Vault restore failed: ${error.message ?: "Invalid Vault file"}")
+                        }
+                    },
+                )
+            } else if (onImportVaultFromUri != null) {
+                onImportVaultFromUri(uri).fold(
+                    onSuccess = { summary ->
+                        snackbarHostState.showSnackbar("Restored MyPhone Vault (${summary.totalRestored} items)")
+                    },
+                    onFailure = { error ->
+                        if (error is VaultPassphraseRequiredException && onImportEncryptedVaultFromUri != null) {
+                            pendingEncryptedImportUri = uri
+                            pendingEncryptedImportError = null
+                        } else {
+                            snackbarHostState.showSnackbar("Vault import failed: ${error.message ?: "Invalid Vault file"}")
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -1145,14 +1195,11 @@ fun SettingsScreen(
                         VaultBackupNudgeCard(
                             status = vaultBackupNudge,
                             onBackUpNow = {
-                                val openDialog = {
-                                    vaultExportForDrive = false
-                                    showVaultExportPassphraseDialog = true
-                                }
+                                val openHub = { showGoogleDriveBackupHub = true }
                                 if (settings.biometricLockVaultBackup && onRequireVaultAuth != null) {
-                                    onRequireVaultAuth { openDialog() }
+                                    onRequireVaultAuth { openHub() }
                                 } else {
-                                    openDialog()
+                                    openHub()
                                 }
                             },
                             onDismissNudge = { onDismissVaultBackupNudge?.invoke() },
@@ -1160,30 +1207,17 @@ fun SettingsScreen(
                         )
                     }
                     SettingsNavRow(
-                        title = "Export MyPhone Vault (.myphone / .json)",
-                        subtitle = "${vaultBackupNudge.statusLabel} • AES-256-GCM encrypted or plain JSON",
+                        title = "Google Drive Backup & Restore",
+                        subtitle = "${vaultBackupNudge.statusLabel} • ${resolvedVaultInventory.totalDataItems} saved item(s) • Encrypted .myphone or .json",
                         onClick = {
-                            val runExport = {
-                                if (onExportEncryptedVaultToUri != null) {
-                                    vaultExportForDrive = false
-                                    showVaultExportPassphraseDialog = true
-                                } else {
-                                    runCatching {
-                                        exportVaultLauncher.launch(VaultBackupRepository.DEFAULT_EXPORT_FILENAME)
-                                    }.onFailure {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("No file manager app available on this device")
-                                        }
-                                    }
-                                }
-                            }
+                            val openHub = { showGoogleDriveBackupHub = true }
                             if (settings.biometricLockVaultBackup && onRequireVaultAuth != null) {
-                                onRequireVaultAuth { runExport() }
+                                onRequireVaultAuth { openHub() }
                             } else {
-                                runExport()
+                                openHub()
                             }
                         },
-                        modifier = Modifier.testTag("settings_export_vault_button"),
+                        modifier = Modifier.testTag("settings_google_drive_backup_hub_row"),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -1196,66 +1230,6 @@ fun SettingsScreen(
                         checked = settings.redactSensitiveSnippetsOnVaultExport,
                         onCheckedChange = onSetRedactSensitiveSnippetsOnVaultExport,
                         switchModifier = Modifier.testTag("settings_redact_snippets_vault_switch"),
-                    )
-                    if (onSaveVaultToDrive != null) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-                        )
-                        SettingsNavRow(
-                            title = "Save MyPhone Vault to Google Drive",
-                            subtitle = "Upload encrypted .myphone (recommended) or plain .json directly to Drive",
-                            onClick = {
-                                val runDrive = {
-                                    if (onSaveEncryptedVaultToDrive != null) {
-                                        vaultExportForDrive = true
-                                        showVaultExportPassphraseDialog = true
-                                    } else {
-                                        onSaveVaultToDrive()
-                                    }
-                                }
-                                if (settings.biometricLockVaultBackup && onRequireVaultAuth != null) {
-                                    onRequireVaultAuth { runDrive() }
-                                } else {
-                                    runDrive()
-                                }
-                            },
-                            modifier = Modifier.testTag("settings_save_vault_drive_button"),
-                        )
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-                    )
-                    SettingsNavRow(
-                        title = "Import MyPhone Vault (.myphone / .json)",
-                        subtitle = "Restore encrypted or plain Vault backups offline",
-                        onClick = {
-                            val runImport = {
-                                runCatching {
-                                    importVaultLauncher.launch(
-                                        arrayOf(
-                                            "application/json",
-                                            "text/plain",
-                                            "application/octet-stream",
-                                            "*/*",
-                                        )
-                                    )
-                                }.onFailure {
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("No file manager app available on this device")
-                                    }
-                                }
-                            }
-                            if (settings.biometricLockVaultBackup && onRequireVaultAuth != null) {
-                                onRequireVaultAuth { runImport() }
-                            } else {
-                                runImport()
-                            }
-                        },
-                        modifier = Modifier.testTag("settings_import_vault_button"),
                     )
                 }
                 }
@@ -1548,22 +1522,134 @@ fun SettingsScreen(
         )
     }
 
+    if (showGoogleDriveBackupHub) {
+        GoogleDriveBackupHubDialog(
+            inventory = resolvedVaultInventory,
+            backupStatus = vaultBackupNudge,
+            onBackUpToGoogleDrive = { categories, pass ->
+                showGoogleDriveBackupHub = false
+                when {
+                    onSaveVaultToDriveWithOptions != null -> onSaveVaultToDriveWithOptions(categories, pass)
+                    pass != null && onSaveEncryptedVaultToDrive != null -> onSaveEncryptedVaultToDrive(pass)
+                    onSaveVaultToDrive != null -> onSaveVaultToDrive()
+                    else -> {
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Google Drive backup is not available on this screen")
+                        }
+                    }
+                }
+            },
+            onSaveViaSaf = { categories, pass ->
+                showGoogleDriveBackupHub = false
+                pendingExportCategories = categories
+                if (pass != null) {
+                    pendingExportPassphrase = pass
+                    runCatching {
+                        exportEncryptedVaultLauncher.launch(
+                            VaultBackupCapabilityAdapter.buildTimestampedFilename(encrypted = true),
+                        )
+                    }.onFailure {
+                        pendingExportPassphrase = null
+                        scope.launch {
+                            snackbarHostState.showSnackbar("No file manager app available on this device")
+                        }
+                    }
+                } else {
+                    runCatching {
+                        exportVaultLauncher.launch(
+                            VaultBackupCapabilityAdapter.buildTimestampedFilename(encrypted = false),
+                        )
+                    }.onFailure {
+                        scope.launch {
+                            snackbarHostState.showSnackbar("No file manager app available on this device")
+                        }
+                    }
+                }
+            },
+            onRestoreFromDriveOrFiles = {
+                showGoogleDriveBackupHub = false
+                runCatching {
+                    importVaultLauncher.launch(
+                        arrayOf(
+                            "application/json",
+                            "text/plain",
+                            "application/octet-stream",
+                            "*/*",
+                        ),
+                    )
+                }.onFailure {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("No file manager app available on this device")
+                    }
+                }
+            },
+            onDismiss = { showGoogleDriveBackupHub = false },
+        )
+    }
+
+    pendingRestorePreview?.let { preview ->
+        VaultRestorePreviewDialog(
+            preview = preview,
+            onConfirmRestore = { categories, replaceExisting ->
+                val applier = onApplyVaultPreview ?: return@VaultRestorePreviewDialog
+                pendingRestorePreview = null
+                scope.launch {
+                    applier(preview, categories, replaceExisting).fold(
+                        onSuccess = { summary ->
+                            val skippedNote = if (summary.skippedCategories.isNotEmpty()) {
+                                " (skipped: ${summary.skippedCategories.joinToString()})"
+                            } else {
+                                ""
+                            }
+                            val capNote = if (summary.capabilityNotes.isNotEmpty()) {
+                                " • ${summary.capabilityNotes.first()}"
+                            } else {
+                                ""
+                            }
+                            snackbarHostState.showSnackbar(
+                                "Restored ${summary.totalRestored} item(s)$skippedNote$capNote",
+                            )
+                        },
+                        onFailure = { err ->
+                            snackbarHostState.showSnackbar(
+                                "Restore failed: ${err.message ?: "Unable to apply backup"}",
+                            )
+                        },
+                    )
+                }
+            },
+            onDismiss = { pendingRestorePreview = null },
+        )
+    }
+
     pendingEncryptedImportUri?.let { encryptedUri ->
         VaultPassphraseUnlockDialog(
             errorMessage = pendingEncryptedImportError,
             onUnlock = { pass ->
-                val importer = onImportEncryptedVaultFromUri ?: return@VaultPassphraseUnlockDialog
                 scope.launch {
-                    importer(encryptedUri, pass).fold(
-                        onSuccess = { summary ->
-                            pendingEncryptedImportUri = null
-                            pendingEncryptedImportError = null
-                            snackbarHostState.showSnackbar("Decrypted & restored Vault (${summary.totalRestored} items)")
-                        },
-                        onFailure = { err ->
-                            pendingEncryptedImportError = err.message ?: "Wrong passphrase or corrupted Vault file"
-                        },
-                    )
+                    if (onInspectVaultFromUri != null && onApplyVaultPreview != null) {
+                        onInspectVaultFromUri(encryptedUri, pass).fold(
+                            onSuccess = { preview ->
+                                pendingEncryptedImportUri = null
+                                pendingEncryptedImportError = null
+                                pendingRestorePreview = preview
+                            },
+                            onFailure = { err ->
+                                pendingEncryptedImportError = err.message ?: "Wrong passphrase or corrupted Vault file"
+                            },
+                        )
+                    } else if (onImportEncryptedVaultFromUri != null) {
+                        onImportEncryptedVaultFromUri(encryptedUri, pass).fold(
+                            onSuccess = { summary ->
+                                pendingEncryptedImportUri = null
+                                pendingEncryptedImportError = null
+                                snackbarHostState.showSnackbar("Decrypted & restored Vault (${summary.totalRestored} items)")
+                            },
+                            onFailure = { err ->
+                                pendingEncryptedImportError = err.message ?: "Wrong passphrase or corrupted Vault file"
+                            },
+                        )
+                    }
                 }
             },
             onDismiss = {

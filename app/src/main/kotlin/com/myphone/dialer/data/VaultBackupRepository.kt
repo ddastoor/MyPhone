@@ -2,6 +2,12 @@ package com.myphone.dialer.data
 
 import android.content.ContentResolver
 import android.net.Uri
+import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.domain.export.VaultBackupCapabilityAdapter
+import com.myphone.dialer.domain.export.VaultBackupCategory
+import com.myphone.dialer.domain.export.VaultBackupPreview
+import com.myphone.dialer.domain.export.VaultDeviceCapabilities
+import com.myphone.dialer.domain.export.VaultInventorySnapshot
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.SimRoutingRule
@@ -263,6 +269,7 @@ data class MyPhoneVaultPayload(
     val quickSnippets: List<VaultQuickSnippetDto> = emptyList(),
     val talkingPoints: List<VaultTalkingPointDto> = emptyList(),
     val contactCallPrefs: List<VaultContactCallPrefDto> = emptyList(),
+    val includedCategories: List<String> = emptyList(),
 )
 
 data class VaultExportSummary(
@@ -308,6 +315,9 @@ data class VaultImportSummary(
     val quickSnippetsRestored: Int = 0,
     val talkingPointsRestored: Int = 0,
     val contactCallPrefsRestored: Int = 0,
+    val settingsRestored: Boolean = false,
+    val skippedCategories: List<String> = emptyList(),
+    val capabilityNotes: List<String> = emptyList(),
 ) {
     val totalRestored: Int
         get() = blockRulesRestored + ivrShortcutsRestored + callNotesRestored + speedDialsRestored +
@@ -335,6 +345,7 @@ class VaultBackupRepository(
     private val quickSnippetsRepository: QuickSnippetsRepository? = null,
     private val talkingPointsRepository: TalkingPointsRepository? = null,
     private val contactCallPrefsRepository: ContactCallPrefsRepository? = null,
+    private val dbHelper: AppDatabaseHelper? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -342,173 +353,341 @@ class VaultBackupRepository(
         encodeDefaults = true
     }
 
-    fun exportVaultJson(nowMillis: Long = System.currentTimeMillis()): String {
-        val currentSettings = settingsRepository.readSnapshotBlocking()
+    fun readLocalInventory(nowMillis: Long = System.currentTimeMillis()): VaultInventorySnapshot {
+        val unavailable = mutableSetOf<VaultBackupCategory>()
+
+        val blockRulesRes = runCatching { blockedNumbersRepository.getRulesSnapshot().size }
+        val spamRes = runCatching { spamReputationRepository.getAllRecordsSnapshot().size }
+        if (blockRulesRes.isFailure && spamRes.isFailure) {
+            unavailable.add(VaultBackupCategory.BLOCKING_AND_SPAM)
+        }
+        val blockingCount = blockRulesRes.getOrDefault(0) + spamRes.getOrDefault(0)
+
+        val tagsRes = runCatching { contactTagsRepository?.snapshot()?.size ?: 0 }
+        val speedDialsRes = runCatching { speedDialRepository.getSpeedDialsSnapshot().size }
+        val simsRes = runCatching { preferredSimRepository.getAllRecordsSnapshot().size }
+        val callPrefsRes = runCatching { contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0 }
+        val sitRes = runCatching { stayInTouchRepository.getAllRecordsSnapshot().size }
+        val localContactsRes = runCatching {
+            contactsRepository.getLocalContactsSnapshot(includeExpired = false, nowMillis = nowMillis).size
+        }
+        val contactsResults = listOf(tagsRes, speedDialsRes, simsRes, callPrefsRes, sitRes, localContactsRes)
+        if (contactsResults.all { it.isFailure }) {
+            unavailable.add(VaultBackupCategory.CONTACTS_AND_ORGANIZATION)
+        }
+        val contactsCount = contactsResults.sumOf { it.getOrDefault(0) }
+
+        val notesRes = runCatching { callNotesRepository.getNotesSnapshot().size }
+        val starredRes = runCatching { starredCallsRepository?.readAll()?.size ?: 0 }
+        val talkingRes = runCatching { talkingPointsRepository?.getAllSnapshot()?.size ?: 0 }
+        val remindersRes = runCatching { callbackRemindersRepository.getAllRemindersSnapshot().size }
+        val memoryResults = listOf(notesRes, starredRes, talkingRes, remindersRes)
+        if (memoryResults.all { it.isFailure }) {
+            unavailable.add(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS)
+        }
+        val memoryCount = memoryResults.sumOf { it.getOrDefault(0) }
+
+        val ledgerRes = runCatching { paymentLedgerRepository?.readAll()?.size ?: 0 }
+        val upiRes = runCatching { contactUpiRepository?.snapshot()?.size ?: 0 }
+        val snippetsRes = runCatching { quickSnippetsRepository?.getAllSnapshot()?.size ?: 0 }
+        val ivrRes = runCatching { ivrShortcutsRepository.getShortcutsSnapshot().size }
+        val prodResults = listOf(ledgerRes, upiRes, snippetsRes, ivrRes)
+        if (prodResults.all { it.isFailure }) {
+            unavailable.add(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS)
+        }
+        val prodCount = prodResults.sumOf { it.getOrDefault(0) }
+
+        val settingsOk = runCatching { settingsRepository.readSnapshotBlocking() }.isSuccess
+        if (!settingsOk) {
+            unavailable.add(VaultBackupCategory.APP_SETTINGS)
+        }
+
+        return VaultInventorySnapshot(
+            countsByCategory = mapOf(
+                VaultBackupCategory.BLOCKING_AND_SPAM to blockingCount,
+                VaultBackupCategory.CONTACTS_AND_ORGANIZATION to contactsCount,
+                VaultBackupCategory.CALL_MEMORY_AND_REMINDERS to memoryCount,
+                VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS to prodCount,
+                VaultBackupCategory.APP_SETTINGS to if (settingsOk) 1 else 0,
+            ),
+            unavailableCategories = unavailable,
+        )
+    }
+
+    fun exportVaultJson(
+        nowMillis: Long = System.currentTimeMillis(),
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
+    ): String {
+        val includeBlocking = VaultBackupCategory.BLOCKING_AND_SPAM in selectedCategories
+        val includeContacts = VaultBackupCategory.CONTACTS_AND_ORGANIZATION in selectedCategories
+        val includeMemory = VaultBackupCategory.CALL_MEMORY_AND_REMINDERS in selectedCategories
+        val includeProd = VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS in selectedCategories
+        val includeSettings = VaultBackupCategory.APP_SETTINGS in selectedCategories
+
+        val currentSettings = runCatching { settingsRepository.readSnapshotBlocking() }
+            .getOrDefault(AppSettings())
         val payload = MyPhoneVaultPayload(
             version = CURRENT_VAULT_VERSION,
             exportedAtMillis = nowMillis,
-            settings = currentSettings.toVaultDto(),
-            blockRules = blockedNumbersRepository.getRulesSnapshot().map { rule ->
-                VaultBlockRuleDto(
-                    rawPattern = rule.rawPattern,
-                    label = rule.label,
-                    enabled = rule.enabled,
-                    createdAtMillis = rule.createdAtMillis,
-                    expiresAtMillis = rule.expiresAtMillis,
-                )
+            settings = if (includeSettings) currentSettings.toVaultDto() else VaultAppSettingsDto(),
+            blockRules = if (includeBlocking) {
+                runCatching {
+                    blockedNumbersRepository.getRulesSnapshot().map { rule ->
+                        VaultBlockRuleDto(
+                            rawPattern = rule.rawPattern,
+                            label = rule.label,
+                            enabled = rule.enabled,
+                            createdAtMillis = rule.createdAtMillis,
+                            expiresAtMillis = rule.expiresAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            ivrShortcuts = ivrShortcutsRepository.getShortcutsSnapshot().map { shortcut ->
-                VaultIvrShortcutDto(
-                    phoneNumber = shortcut.phoneNumber,
-                    label = shortcut.label,
-                    dtmfSequence = shortcut.dtmfSequence,
-                    createdAtMillis = shortcut.createdAtMillis,
-                )
+            ivrShortcuts = if (includeProd) {
+                runCatching {
+                    ivrShortcutsRepository.getShortcutsSnapshot().map { shortcut ->
+                        VaultIvrShortcutDto(
+                            phoneNumber = shortcut.phoneNumber,
+                            label = shortcut.label,
+                            dtmfSequence = shortcut.dtmfSequence,
+                            createdAtMillis = shortcut.createdAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            callNotes = callNotesRepository.getNotesSnapshot().map { note ->
-                VaultCallNoteDto(
-                    callLogId = note.callLogId,
-                    sessionKey = note.sessionKey,
-                    phoneNumber = note.phoneNumber,
-                    noteText = note.noteText,
-                    callTimestampMillis = note.callTimestampMillis,
-                    updatedAtMillis = note.updatedAtMillis,
-                )
+            callNotes = if (includeMemory) {
+                runCatching {
+                    callNotesRepository.getNotesSnapshot().map { note ->
+                        VaultCallNoteDto(
+                            callLogId = note.callLogId,
+                            sessionKey = note.sessionKey,
+                            phoneNumber = note.phoneNumber,
+                            noteText = note.noteText,
+                            callTimestampMillis = note.callTimestampMillis,
+                            updatedAtMillis = note.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            speedDials = speedDialRepository.getSpeedDialsSnapshot().values.map { sd ->
-                VaultSpeedDialDto(
-                    digit = sd.digit,
-                    phoneNumber = sd.phoneNumber,
-                    displayLabel = sd.displayLabel,
-                    updatedAtMillis = sd.updatedAtMillis,
-                )
+            speedDials = if (includeContacts) {
+                runCatching {
+                    speedDialRepository.getSpeedDialsSnapshot().values.map { sd ->
+                        VaultSpeedDialDto(
+                            digit = sd.digit,
+                            phoneNumber = sd.phoneNumber,
+                            displayLabel = sd.displayLabel,
+                            updatedAtMillis = sd.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            preferredSims = preferredSimRepository.getAllRecordsSnapshot().map { pref ->
-                VaultPreferredSimDto(
-                    phoneKey = pref.phoneKey,
-                    phoneNumber = pref.phoneNumber,
-                    accountId = pref.accountId,
-                    componentName = pref.componentName,
-                    simLabel = pref.simLabel,
-                    updatedAtMillis = pref.updatedAtMillis,
-                )
+            preferredSims = if (includeContacts) {
+                runCatching {
+                    preferredSimRepository.getAllRecordsSnapshot().map { pref ->
+                        VaultPreferredSimDto(
+                            phoneKey = pref.phoneKey,
+                            phoneNumber = pref.phoneNumber,
+                            accountId = pref.accountId,
+                            componentName = pref.componentName,
+                            simLabel = pref.simLabel,
+                            updatedAtMillis = pref.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            spamReputations = spamReputationRepository.getAllRecordsSnapshot().map { rep ->
-                VaultSpamReputationDto(
-                    phoneKey = rep.phoneKey,
-                    displayNumber = rep.displayNumber,
-                    verdict = rep.verdict.name,
-                    category = rep.category.name,
-                    reason = rep.reason,
-                    reportCount = rep.reportCount,
-                    updatedAtMillis = rep.updatedAtMillis,
-                )
+            spamReputations = if (includeBlocking) {
+                runCatching {
+                    spamReputationRepository.getAllRecordsSnapshot().map { rep ->
+                        VaultSpamReputationDto(
+                            phoneKey = rep.phoneKey,
+                            displayNumber = rep.displayNumber,
+                            verdict = rep.verdict.name,
+                            category = rep.category.name,
+                            reason = rep.reason,
+                            reportCount = rep.reportCount,
+                            updatedAtMillis = rep.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            stayInTouchCadences = stayInTouchRepository.getAllRecordsSnapshot().map { sit ->
-                VaultStayInTouchDto(
-                    contactKey = sit.contactKey,
-                    displayName = sit.displayName,
-                    phoneNumber = sit.phoneNumber,
-                    cadenceDays = sit.cadenceDays,
-                    updatedAtMillis = sit.updatedAtMillis,
-                )
+            stayInTouchCadences = if (includeContacts) {
+                runCatching {
+                    stayInTouchRepository.getAllRecordsSnapshot().map { sit ->
+                        VaultStayInTouchDto(
+                            contactKey = sit.contactKey,
+                            displayName = sit.displayName,
+                            phoneNumber = sit.phoneNumber,
+                            cadenceDays = sit.cadenceDays,
+                            updatedAtMillis = sit.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            callbackReminders = callbackRemindersRepository.getAllRemindersSnapshot().map { rem ->
-                VaultCallbackReminderDto(
-                    phoneKey = rem.phoneKey,
-                    phoneNumber = rem.phoneNumber,
-                    displayName = rem.displayName,
-                    noteText = rem.noteText,
-                    remindAtMillis = rem.remindAtMillis,
-                    status = rem.status.name,
-                    createdAtMillis = rem.createdAtMillis,
-                    updatedAtMillis = rem.updatedAtMillis,
-                )
+            callbackReminders = if (includeMemory) {
+                runCatching {
+                    callbackRemindersRepository.getAllRemindersSnapshot().map { rem ->
+                        VaultCallbackReminderDto(
+                            phoneKey = rem.phoneKey,
+                            phoneNumber = rem.phoneNumber,
+                            displayName = rem.displayName,
+                            noteText = rem.noteText,
+                            remindAtMillis = rem.remindAtMillis,
+                            status = rem.status.name,
+                            createdAtMillis = rem.createdAtMillis,
+                            updatedAtMillis = rem.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            localContacts = contactsRepository.getLocalContactsSnapshot(
-                includeExpired = false,
-                nowMillis = nowMillis,
-            ).map { c ->
-                VaultLocalContactDto(
-                    displayName = c.displayName,
-                    phoneNumber = c.primaryNumber,
-                    numberType = c.phones.firstOrNull()?.label ?: "Mobile",
-                    isFavorite = c.isFavorite,
-                    email = c.email,
-                    notes = c.notes,
-                    expiresAtMillis = c.expiresAtMillis,
-                    postalAddress = c.postalAddress,
-                    birthday = c.birthday,
-                    anniversary = c.anniversary,
-                )
+            localContacts = if (includeContacts) {
+                runCatching {
+                    contactsRepository.getLocalContactsSnapshot(
+                        includeExpired = false,
+                        nowMillis = nowMillis,
+                    ).map { c ->
+                        VaultLocalContactDto(
+                            displayName = c.displayName,
+                            phoneNumber = c.primaryNumber,
+                            numberType = c.phones.firstOrNull()?.label ?: "Mobile",
+                            isFavorite = c.isFavorite,
+                            email = c.email,
+                            notes = c.notes,
+                            expiresAtMillis = c.expiresAtMillis,
+                            postalAddress = c.postalAddress,
+                            birthday = c.birthday,
+                            anniversary = c.anniversary,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            contactUpiIds = contactUpiRepository?.snapshot().orEmpty().map { rec ->
-                VaultContactUpiDto(
-                    phoneKey = rec.phoneKey,
-                    rawNumber = rec.rawNumber,
-                    upiId = rec.upiId,
-                    updatedAtMillis = rec.updatedAtMillis,
-                )
+            contactUpiIds = if (includeProd) {
+                runCatching {
+                    contactUpiRepository?.snapshot().orEmpty().map { rec ->
+                        VaultContactUpiDto(
+                            phoneKey = rec.phoneKey,
+                            rawNumber = rec.rawNumber,
+                            upiId = rec.upiId,
+                            updatedAtMillis = rec.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            contactTags = contactTagsRepository?.snapshot().orEmpty().map { rec ->
-                VaultContactTagDto(
-                    phoneKey = rec.phoneKey,
-                    rawNumber = rec.rawNumber,
-                    tag = rec.tag,
-                    createdAtMillis = rec.createdAtMillis,
-                )
+            contactTags = if (includeContacts) {
+                runCatching {
+                    contactTagsRepository?.snapshot().orEmpty().map { rec ->
+                        VaultContactTagDto(
+                            phoneKey = rec.phoneKey,
+                            rawNumber = rec.rawNumber,
+                            tag = rec.tag,
+                            createdAtMillis = rec.createdAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            starredCalls = starredCallsRepository?.readAll().orEmpty().map { rec ->
-                VaultStarredCallDto(
-                    callLogId = rec.callLogId,
-                    normalizedNumber = rec.normalizedNumber,
-                    callTimestampMillis = rec.callTimestampMillis,
-                    createdAtMillis = rec.createdAtMillis,
-                )
+            starredCalls = if (includeMemory) {
+                runCatching {
+                    starredCallsRepository?.readAll().orEmpty().map { rec ->
+                        VaultStarredCallDto(
+                            callLogId = rec.callLogId,
+                            normalizedNumber = rec.normalizedNumber,
+                            callTimestampMillis = rec.callTimestampMillis,
+                            createdAtMillis = rec.createdAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            paymentLedger = paymentLedgerRepository?.readAll().orEmpty().map { rec ->
-                VaultPaymentLedgerDto(
-                    phoneKey = rec.phoneKey,
-                    displayName = rec.displayName,
-                    rawNumber = rec.rawNumber,
-                    amountText = rec.amountText,
-                    currencySymbol = rec.currencySymbol,
-                    note = rec.note,
-                    upiAppLabel = rec.upiAppLabel,
-                    paidAtMillis = rec.paidAtMillis,
-                )
+            paymentLedger = if (includeProd) {
+                runCatching {
+                    paymentLedgerRepository?.readAll().orEmpty().map { rec ->
+                        VaultPaymentLedgerDto(
+                            phoneKey = rec.phoneKey,
+                            displayName = rec.displayName,
+                            rawNumber = rec.rawNumber,
+                            amountText = rec.amountText,
+                            currencySymbol = rec.currencySymbol,
+                            note = rec.note,
+                            upiAppLabel = rec.upiAppLabel,
+                            paidAtMillis = rec.paidAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            quickSnippets = quickSnippetsRepository?.getAllSnapshot().orEmpty().map { snippet ->
-                VaultQuickSnippetDto(
-                    label = snippet.label,
-                    value = if (currentSettings.redactSensitiveSnippetsOnVaultExport && snippet.sensitive) {
-                        snippet.maskedValue()
-                    } else {
-                        snippet.value
-                    },
-                    sensitive = snippet.sensitive,
-                    sortOrder = snippet.sortOrder,
-                    updatedAtMillis = snippet.updatedAtMillis,
-                )
+            quickSnippets = if (includeProd) {
+                runCatching {
+                    quickSnippetsRepository?.getAllSnapshot().orEmpty().map { snippet ->
+                        VaultQuickSnippetDto(
+                            label = snippet.label,
+                            value = if (currentSettings.redactSensitiveSnippetsOnVaultExport && snippet.sensitive) {
+                                snippet.maskedValue()
+                            } else {
+                                snippet.value
+                            },
+                            sensitive = snippet.sensitive,
+                            sortOrder = snippet.sortOrder,
+                            updatedAtMillis = snippet.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            talkingPoints = talkingPointsRepository?.getAllSnapshot().orEmpty().map { item ->
-                VaultTalkingPointDto(
-                    phoneKey = item.phoneKey,
-                    text = item.text,
-                    checked = item.checked,
-                    createdAtMillis = item.createdAtMillis,
-                    updatedAtMillis = item.updatedAtMillis,
-                )
+            talkingPoints = if (includeMemory) {
+                runCatching {
+                    talkingPointsRepository?.getAllSnapshot().orEmpty().map { item ->
+                        VaultTalkingPointDto(
+                            phoneKey = item.phoneKey,
+                            text = item.text,
+                            checked = item.checked,
+                            createdAtMillis = item.createdAtMillis,
+                            updatedAtMillis = item.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
-            contactCallPrefs = contactCallPrefsRepository?.getAllSnapshot().orEmpty().map { pref ->
-                VaultContactCallPrefDto(
-                    targetKey = pref.targetKey,
-                    startMuted = pref.startMuted,
-                    vibrationPattern = pref.vibrationPattern.name,
-                    ringtoneUri = pref.ringtoneUri,
-                    updatedAtMillis = pref.updatedAtMillis,
-                )
+            contactCallPrefs = if (includeContacts) {
+                runCatching {
+                    contactCallPrefsRepository?.getAllSnapshot().orEmpty().map { pref ->
+                        VaultContactCallPrefDto(
+                            targetKey = pref.targetKey,
+                            startMuted = pref.startMuted,
+                            vibrationPattern = pref.vibrationPattern.name,
+                            ringtoneUri = pref.ringtoneUri,
+                            updatedAtMillis = pref.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             },
+            includedCategories = selectedCategories.map { it.name },
         )
         return json.encodeToString(payload)
     }
@@ -516,20 +695,22 @@ class VaultBackupRepository(
     fun exportEncryptedVaultJson(
         passphrase: String,
         nowMillis: Long = System.currentTimeMillis(),
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
     ): Result<String> {
-        val plain = exportVaultJson(nowMillis)
+        val plain = exportVaultJson(nowMillis, selectedCategories)
         return VaultCryptoCodec.encrypt(plain, passphrase)
     }
 
     fun exportVaultToStream(
         outputStream: OutputStream,
         passphrase: String? = null,
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
     ): VaultExportSummary {
         val nowMillis = System.currentTimeMillis()
         val payloadText = if (passphrase != null) {
-            exportEncryptedVaultJson(passphrase, nowMillis).getOrThrow()
+            exportEncryptedVaultJson(passphrase, nowMillis, selectedCategories).getOrThrow()
         } else {
-            exportVaultJson(nowMillis)
+            exportVaultJson(nowMillis, selectedCategories)
         }
         val encoded = payloadText.toByteArray(Charsets.UTF_8)
         outputStream.write(encoded)
@@ -539,36 +720,47 @@ class VaultBackupRepository(
                 settingsRepository.markVaultBackedUp(nowMillis)
             }
         }
+        val includeBlocking = VaultBackupCategory.BLOCKING_AND_SPAM in selectedCategories
+        val includeContacts = VaultBackupCategory.CONTACTS_AND_ORGANIZATION in selectedCategories
+        val includeMemory = VaultBackupCategory.CALL_MEMORY_AND_REMINDERS in selectedCategories
+        val includeProd = VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS in selectedCategories
         return VaultExportSummary(
-            blockRulesCount = blockedNumbersRepository.getRulesSnapshot().size,
-            ivrShortcutsCount = ivrShortcutsRepository.getShortcutsSnapshot().size,
-            callNotesCount = callNotesRepository.getNotesSnapshot().size,
-            speedDialsCount = speedDialRepository.getSpeedDialsSnapshot().size,
-            preferredSimsCount = preferredSimRepository.getAllRecordsSnapshot().size,
-            spamReputationsCount = spamReputationRepository.getAllRecordsSnapshot().size,
-            stayInTouchCount = stayInTouchRepository.getAllRecordsSnapshot().size,
-            callbackRemindersCount = callbackRemindersRepository.getAllRemindersSnapshot().size,
-            localContactsCount = contactsRepository.getLocalContactsSnapshot(
-                includeExpired = false,
-                nowMillis = nowMillis,
-            ).size,
-            contactUpiIdsCount = contactUpiRepository?.snapshot()?.size ?: 0,
-            contactTagsCount = contactTagsRepository?.snapshot()?.size ?: 0,
-            starredCallsCount = starredCallsRepository?.readAll()?.size ?: 0,
-            paymentLedgerCount = paymentLedgerRepository?.readAll()?.size ?: 0,
-            quickSnippetsCount = quickSnippetsRepository?.getAllSnapshot()?.size ?: 0,
-            talkingPointsCount = talkingPointsRepository?.getAllSnapshot()?.size ?: 0,
-            contactCallPrefsCount = contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0,
+            blockRulesCount = if (includeBlocking) runCatching { blockedNumbersRepository.getRulesSnapshot().size }.getOrDefault(0) else 0,
+            ivrShortcutsCount = if (includeProd) runCatching { ivrShortcutsRepository.getShortcutsSnapshot().size }.getOrDefault(0) else 0,
+            callNotesCount = if (includeMemory) runCatching { callNotesRepository.getNotesSnapshot().size }.getOrDefault(0) else 0,
+            speedDialsCount = if (includeContacts) runCatching { speedDialRepository.getSpeedDialsSnapshot().size }.getOrDefault(0) else 0,
+            preferredSimsCount = if (includeContacts) runCatching { preferredSimRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
+            spamReputationsCount = if (includeBlocking) runCatching { spamReputationRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
+            stayInTouchCount = if (includeContacts) runCatching { stayInTouchRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
+            callbackRemindersCount = if (includeMemory) runCatching { callbackRemindersRepository.getAllRemindersSnapshot().size }.getOrDefault(0) else 0,
+            localContactsCount = if (includeContacts) {
+                runCatching {
+                    contactsRepository.getLocalContactsSnapshot(
+                        includeExpired = false,
+                        nowMillis = nowMillis,
+                    ).size
+                }.getOrDefault(0)
+            } else {
+                0
+            },
+            contactUpiIdsCount = if (includeProd) runCatching { contactUpiRepository?.snapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            contactTagsCount = if (includeContacts) runCatching { contactTagsRepository?.snapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            starredCallsCount = if (includeMemory) runCatching { starredCallsRepository?.readAll()?.size ?: 0 }.getOrDefault(0) else 0,
+            paymentLedgerCount = if (includeProd) runCatching { paymentLedgerRepository?.readAll()?.size ?: 0 }.getOrDefault(0) else 0,
+            quickSnippetsCount = if (includeProd) runCatching { quickSnippetsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            talkingPointsCount = if (includeMemory) runCatching { talkingPointsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            contactCallPrefsCount = if (includeContacts) runCatching { contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
         )
     }
 
     fun exportVaultToFile(
         file: File,
         passphrase: String? = null,
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
     ): Result<VaultExportSummary> = runCatching {
         file.parentFile?.mkdirs()
         FileOutputStream(file, false).use { stream ->
-            exportVaultToStream(stream, passphrase)
+            exportVaultToStream(stream, passphrase, selectedCategories)
         }
     }
 
@@ -576,10 +768,11 @@ class VaultBackupRepository(
         contentResolver: ContentResolver,
         uri: Uri,
         passphrase: String? = null,
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
     ): Result<VaultExportSummary> {
         if (uri.scheme == ContentResolver.SCHEME_FILE) {
             val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
-            return exportVaultToFile(File(path), passphrase)
+            return exportVaultToFile(File(path), passphrase, selectedCategories)
         }
         return runCatching {
             val stream = runCatching { contentResolver.openOutputStream(uri, "wt") }
@@ -587,19 +780,21 @@ class VaultBackupRepository(
                 .recoverCatching { contentResolver.openOutputStream(uri) }
                 .getOrNull()
                 ?: throw IOException("Unable to open destination file for writing")
-            stream.use { exportVaultToStream(it, passphrase) }
+            stream.use { exportVaultToStream(it, passphrase, selectedCategories) }
         }
     }
 
-    fun importVaultJson(
+    fun inspectVaultJson(
         jsonString: String,
         passphrase: String? = null,
-    ): Result<VaultImportSummary> {
+        deviceCapabilities: VaultDeviceCapabilities = VaultDeviceCapabilities(),
+    ): Result<VaultBackupPreview> {
         val rawCleaned = jsonString.removePrefix("\uFEFF").trim()
         if (rawCleaned.isEmpty()) {
             return Result.failure(IllegalArgumentException("Vault backup is empty"))
         }
-        val cleaned = if (VaultCryptoCodec.isEncryptedEnvelope(rawCleaned)) {
+        val wasEncrypted = VaultCryptoCodec.isEncryptedEnvelope(rawCleaned)
+        val cleaned = if (wasEncrypted) {
             if (passphrase == null) {
                 return Result.failure(VaultPassphraseRequiredException())
             }
@@ -620,227 +815,414 @@ class VaultBackupRepository(
             )
         }
 
-        return runCatching {
-            val nowMillis = System.currentTimeMillis()
-            runBlocking(Dispatchers.IO) {
-                settingsRepository.applyVaultSettings(payload.settings)
+        val blockingCount = payload.blockRules.size + payload.spamReputations.size
+        val contactsCount = payload.contactTags.size + payload.speedDials.size +
+            payload.preferredSims.size + payload.contactCallPrefs.size +
+            payload.stayInTouchCadences.size + payload.localContacts.size
+        val memoryCount = payload.callNotes.size + payload.starredCalls.size +
+            payload.talkingPoints.size + payload.callbackReminders.size
+        val prodCount = payload.paymentLedger.size + payload.contactUpiIds.size +
+            payload.quickSnippets.size + payload.ivrShortcuts.size
+
+        val declaredCategories = payload.includedCategories
+            .mapNotNull { name -> VaultBackupCategory.entries.firstOrNull { it.name == name } }
+            .toSet()
+
+        val availableCategories = if (declaredCategories.isNotEmpty()) {
+            declaredCategories
+        } else {
+            // Legacy v1-v2 backup without includedCategories metadata -> all categories available
+            VaultBackupCategory.entries.toSet()
+        }
+
+        val counts = mapOf(
+            VaultBackupCategory.BLOCKING_AND_SPAM to blockingCount,
+            VaultBackupCategory.CONTACTS_AND_ORGANIZATION to contactsCount,
+            VaultBackupCategory.CALL_MEMORY_AND_REMINDERS to memoryCount,
+            VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS to prodCount,
+            VaultBackupCategory.APP_SETTINGS to if (VaultBackupCategory.APP_SETTINGS in availableCategories) 1 else 0,
+        )
+        val totalRecords = blockingCount + contactsCount + memoryCount + prodCount
+        val hints = if (VaultBackupCategory.APP_SETTINGS in availableCategories || payload.preferredSims.isNotEmpty()) {
+            VaultBackupCapabilityAdapter.collectPreviewHints(payload, deviceCapabilities)
+        } else {
+            emptyList()
+        }
+
+        return Result.success(
+            VaultBackupPreview(
+                version = payload.version,
+                exportedAtMillis = payload.exportedAtMillis,
+                wasEncrypted = wasEncrypted,
+                payload = payload,
+                countsByCategory = counts,
+                availableCategories = availableCategories,
+                totalRecords = totalRecords,
+                capabilityHints = hints,
+            ),
+        )
+    }
+
+    fun applyVaultPreview(
+        preview: VaultBackupPreview,
+        selectedCategories: Set<VaultBackupCategory> = preview.availableCategories,
+        replaceExisting: Boolean = false,
+        deviceCapabilities: VaultDeviceCapabilities = VaultDeviceCapabilities(),
+    ): Result<VaultImportSummary> = runCatching {
+        val payload = preview.payload
+        val nowMillis = System.currentTimeMillis()
+        val skipped = mutableListOf<String>()
+        val capabilityNotes = mutableListOf<String>()
+
+        var settingsRestored = false
+        if (VaultBackupCategory.APP_SETTINGS in selectedCategories) {
+            runCatching {
+                val (adaptedSettings, notes) = VaultBackupCapabilityAdapter.adaptSettingsForDevice(
+                    settings = payload.settings,
+                    capabilities = deviceCapabilities,
+                )
+                capabilityNotes.addAll(notes)
+                runBlocking(Dispatchers.IO) {
+                    settingsRepository.applyVaultSettings(adaptedSettings)
+                }
+                settingsRestored = true
+            }.onFailure {
+                skipped.add(VaultBackupCategory.APP_SETTINGS.title)
             }
-            val rulesRes = blockedNumbersRepository.restoreRulesFromVault(payload.blockRules, nowMillis)
-            val ivrCount = ivrShortcutsRepository.restoreShortcuts(
-                payload.ivrShortcuts.map {
-                    IvrShortcut(
-                        id = 0L,
-                        phoneNumber = it.phoneNumber,
-                        label = it.label,
-                        dtmfSequence = it.dtmfSequence,
-                        createdAtMillis = it.createdAtMillis,
-                    )
-                }
-            )
-            val notesCount = callNotesRepository.restoreNotes(
-                payload.callNotes.map {
-                    CallNote(
-                        id = 0L,
-                        callLogId = it.callLogId,
-                        phoneNumber = it.phoneNumber,
-                        noteText = it.noteText,
-                        callTimestampMillis = it.callTimestampMillis,
-                        updatedAtMillis = it.updatedAtMillis,
-                        sessionKey = it.sessionKey,
-                    )
-                }
-            )
-            val speedDialCount = speedDialRepository.restoreSpeedDials(
-                payload.speedDials.map {
-                    SpeedDialEntry(
-                        digit = it.digit,
-                        phoneNumber = it.phoneNumber,
-                        displayLabel = it.displayLabel,
-                        updatedAtMillis = it.updatedAtMillis,
-                    )
-                }
-            )
-            val prefSimCount = preferredSimRepository.restorePreferredSims(
-                payload.preferredSims.map {
-                    PreferredSimRecord(
-                        phoneKey = it.phoneKey,
-                        phoneNumber = it.phoneNumber,
-                        accountId = it.accountId,
-                        componentName = it.componentName,
-                        simLabel = it.simLabel,
-                        updatedAtMillis = it.updatedAtMillis,
-                    )
-                }
-            )
-            val spamCount = spamReputationRepository.restoreReputations(
-                payload.spamReputations.map { dto ->
-                    val verdict = com.myphone.dialer.domain.spam.SpamVerdict.entries
-                        .firstOrNull { it.name == dto.verdict } ?: SpamVerdict.NONE
-                    val category = SpamCategory.entries
-                        .firstOrNull { it.name == dto.category } ?: SpamCategory.NONE
-                    com.myphone.dialer.domain.spam.SpamReputationRecord(
-                        phoneKey = dto.phoneKey,
-                        displayNumber = dto.displayNumber,
-                        verdict = verdict,
-                        category = category,
-                        reason = dto.reason,
-                        reportCount = dto.reportCount,
-                        updatedAtMillis = dto.updatedAtMillis,
-                    )
-                }
-            )
-            val sitRecords = payload.stayInTouchCadences.map {
-                StayInTouchRecord(
-                    contactKey = it.contactKey,
-                    displayName = it.displayName,
-                    phoneNumber = it.phoneNumber,
-                    cadenceDays = it.cadenceDays,
-                    updatedAtMillis = it.updatedAtMillis,
+        }
+
+        var blockRulesRestored = 0
+        var spamReputationsRestored = 0
+        if (VaultBackupCategory.BLOCKING_AND_SPAM in selectedCategories) {
+            if (replaceExisting) {
+                clearTablesSafely(
+                    AppDatabaseHelper.TABLE_BLOCK_RULES,
+                    AppDatabaseHelper.TABLE_SPAM_REPUTATION,
                 )
             }
-            stayInTouchRepository.restoreRecords(sitRecords)
-            val remModels = payload.callbackReminders.map { dto ->
-                val status = CallbackReminderStatus.entries
-                    .firstOrNull { it.name == dto.status } ?: CallbackReminderStatus.PENDING
-                CallbackReminder(
-                    id = 0L,
-                    phoneKey = dto.phoneKey,
-                    phoneNumber = dto.phoneNumber,
-                    displayName = dto.displayName,
-                    noteText = dto.noteText,
-                    remindAtMillis = dto.remindAtMillis,
-                    status = status,
-                    createdAtMillis = dto.createdAtMillis,
-                    updatedAtMillis = dto.updatedAtMillis,
-                )
+            runCatching {
+                blockRulesRestored = blockedNumbersRepository.restoreRulesFromVault(payload.blockRules, nowMillis).imported
+            }.onFailure {
+                skipped.add("Blocked rules")
             }
-            callbackRemindersRepository.restoreReminders(remModels)
-            val localContactsCount = contactsRepository.restoreLocalContacts(
-                payload.localContacts.map { dto ->
-                    PhoneContact(
-                        id = 0L,
-                        displayName = dto.displayName,
-                        phones = listOf(ContactPhone(dto.phoneNumber, dto.numberType)),
-                        isFavorite = dto.isFavorite,
-                        email = dto.email,
-                        notes = dto.notes,
-                        isLocalOnly = true,
-                        expiresAtMillis = dto.expiresAtMillis,
-                        postalAddress = dto.postalAddress,
-                        birthday = dto.birthday,
-                        anniversary = dto.anniversary,
-                    )
-                },
-                nowMillis = nowMillis,
-            )
-            val contactUpiIdsRestored = contactUpiRepository?.restoreRecords(
-                payload.contactUpiIds.map { dto ->
-                    ContactUpiRecord(
-                        phoneKey = dto.phoneKey,
-                        rawNumber = dto.rawNumber,
-                        upiId = dto.upiId,
-                        updatedAtMillis = dto.updatedAtMillis,
-                    )
-                }
-            ) ?: 0
-            val contactTagsRestored = contactTagsRepository?.restoreRecords(
-                payload.contactTags.map { dto ->
-                    ContactTagRecord(
-                        phoneKey = dto.phoneKey,
-                        rawNumber = dto.rawNumber,
-                        tag = dto.tag,
-                        createdAtMillis = dto.createdAtMillis,
-                    )
-                }
-            ) ?: 0
-            var starredCallsRestored = 0
-            starredCallsRepository?.let { repo ->
-                payload.starredCalls.forEach { dto ->
-                    if (dto.normalizedNumber.isNotBlank()) {
-                        repo.upsertRecord(
-                            callLogId = dto.callLogId,
-                            normalizedNumber = dto.normalizedNumber,
-                            callTimestampMillis = dto.callTimestampMillis,
-                            createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
+            runCatching {
+                spamReputationsRestored = spamReputationRepository.restoreReputations(
+                    payload.spamReputations.map { dto ->
+                        val verdict = SpamVerdict.entries.firstOrNull { it.name == dto.verdict } ?: SpamVerdict.NONE
+                        val category = SpamCategory.entries.firstOrNull { it.name == dto.category } ?: SpamCategory.NONE
+                        com.myphone.dialer.domain.spam.SpamReputationRecord(
+                            phoneKey = dto.phoneKey,
+                            displayNumber = dto.displayNumber,
+                            verdict = verdict,
+                            category = category,
+                            reason = dto.reason,
+                            reportCount = dto.reportCount,
+                            updatedAtMillis = dto.updatedAtMillis,
                         )
-                        starredCallsRestored++
+                    }
+                )
+            }.onFailure {
+                skipped.add("Spam reputation")
+            }
+        }
+
+        var speedDialsRestored = 0
+        var preferredSimsRestored = 0
+        var stayInTouchRestored = 0
+        var localContactsRestored = 0
+        var contactTagsRestored = 0
+        var contactCallPrefsRestored = 0
+        if (VaultBackupCategory.CONTACTS_AND_ORGANIZATION in selectedCategories) {
+            if (replaceExisting) {
+                clearTablesSafely(
+                    AppDatabaseHelper.TABLE_SPEED_DIALS,
+                    AppDatabaseHelper.TABLE_PREFERRED_SIMS,
+                    AppDatabaseHelper.TABLE_STAY_IN_TOUCH_CADENCES,
+                    AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
+                    AppDatabaseHelper.TABLE_CONTACT_TAGS,
+                    AppDatabaseHelper.TABLE_CONTACT_CALL_PREFS,
+                )
+            }
+            runCatching {
+                speedDialsRestored = speedDialRepository.restoreSpeedDials(
+                    payload.speedDials.map {
+                        SpeedDialEntry(
+                            digit = it.digit,
+                            phoneNumber = it.phoneNumber,
+                            displayLabel = it.displayLabel,
+                            updatedAtMillis = it.updatedAtMillis,
+                        )
+                    }
+                )
+            }.onFailure { skipped.add("Speed dials") }
+            runCatching {
+                preferredSimsRestored = preferredSimRepository.restorePreferredSims(
+                    payload.preferredSims.map {
+                        PreferredSimRecord(
+                            phoneKey = it.phoneKey,
+                            phoneNumber = it.phoneNumber,
+                            accountId = it.accountId,
+                            componentName = it.componentName,
+                            simLabel = it.simLabel,
+                            updatedAtMillis = it.updatedAtMillis,
+                        )
+                    }
+                )
+                if (!deviceCapabilities.hasDualSim && preferredSimsRestored > 0) {
+                    capabilityNotes.add("Single-SIM device: $preferredSimsRestored preferred SIM mapping(s) stored safely as fallback.")
+                }
+            }.onFailure { skipped.add("Preferred SIMs") }
+            runCatching {
+                val sitRecords = payload.stayInTouchCadences.map {
+                    StayInTouchRecord(
+                        contactKey = it.contactKey,
+                        displayName = it.displayName,
+                        phoneNumber = it.phoneNumber,
+                        cadenceDays = it.cadenceDays,
+                        updatedAtMillis = it.updatedAtMillis,
+                    )
+                }
+                stayInTouchRepository.restoreRecords(sitRecords)
+                stayInTouchRestored = sitRecords.count { it.contactKey.isNotBlank() && it.cadenceDays > 0 }
+            }.onFailure { skipped.add("Stay-in-Touch cadences") }
+            runCatching {
+                localContactsRestored = contactsRepository.restoreLocalContacts(
+                    payload.localContacts.map { dto ->
+                        PhoneContact(
+                            id = 0L,
+                            displayName = dto.displayName,
+                            phones = listOf(ContactPhone(dto.phoneNumber, dto.numberType)),
+                            isFavorite = dto.isFavorite,
+                            email = dto.email,
+                            notes = dto.notes,
+                            isLocalOnly = true,
+                            expiresAtMillis = dto.expiresAtMillis,
+                            postalAddress = dto.postalAddress,
+                            birthday = dto.birthday,
+                            anniversary = dto.anniversary,
+                        )
+                    },
+                    nowMillis = nowMillis,
+                )
+            }.onFailure { skipped.add("Local contacts") }
+            runCatching {
+                contactTagsRestored = contactTagsRepository?.restoreRecords(
+                    payload.contactTags.map { dto ->
+                        ContactTagRecord(
+                            phoneKey = dto.phoneKey,
+                            rawNumber = dto.rawNumber,
+                            tag = dto.tag,
+                            createdAtMillis = dto.createdAtMillis,
+                        )
+                    }
+                ) ?: 0
+            }.onFailure { skipped.add("VIP & contact tags") }
+            runCatching {
+                contactCallPrefsRestored = contactCallPrefsRepository?.importPrefs(
+                    payload.contactCallPrefs.map { dto ->
+                        val pattern = VibrationPatternType.entries.firstOrNull { it.name == dto.vibrationPattern }
+                            ?: VibrationPatternType.DEFAULT
+                        ContactCallPref(
+                            targetKey = dto.targetKey,
+                            startMuted = dto.startMuted,
+                            vibrationPattern = pattern,
+                            ringtoneUri = dto.ringtoneUri,
+                            updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+                        )
+                    },
+                ) ?: 0
+            }.onFailure { skipped.add("Contact call prefs") }
+        }
+
+        var callNotesRestored = 0
+        var callbackRemindersRestored = 0
+        var starredCallsRestored = 0
+        var talkingPointsRestored = 0
+        if (VaultBackupCategory.CALL_MEMORY_AND_REMINDERS in selectedCategories) {
+            if (replaceExisting) {
+                clearTablesSafely(
+                    AppDatabaseHelper.TABLE_CALL_NOTES,
+                    AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+                    AppDatabaseHelper.TABLE_STARRED_CALLS,
+                    AppDatabaseHelper.TABLE_TALKING_POINTS,
+                )
+            }
+            runCatching {
+                callNotesRestored = callNotesRepository.restoreNotes(
+                    payload.callNotes.map {
+                        CallNote(
+                            id = 0L,
+                            callLogId = it.callLogId,
+                            phoneNumber = it.phoneNumber,
+                            noteText = it.noteText,
+                            callTimestampMillis = it.callTimestampMillis,
+                            updatedAtMillis = it.updatedAtMillis,
+                            sessionKey = it.sessionKey,
+                        )
+                    }
+                )
+            }.onFailure { skipped.add("Call notes") }
+            runCatching {
+                val remModels = payload.callbackReminders.map { dto ->
+                    val status = CallbackReminderStatus.entries
+                        .firstOrNull { it.name == dto.status } ?: CallbackReminderStatus.PENDING
+                    CallbackReminder(
+                        id = 0L,
+                        phoneKey = dto.phoneKey,
+                        phoneNumber = dto.phoneNumber,
+                        displayName = dto.displayName,
+                        noteText = dto.noteText,
+                        remindAtMillis = dto.remindAtMillis,
+                        status = status,
+                        createdAtMillis = dto.createdAtMillis,
+                        updatedAtMillis = dto.updatedAtMillis,
+                    )
+                }
+                callbackRemindersRepository.restoreReminders(remModels)
+                callbackRemindersRestored = remModels.count { it.phoneNumber.isNotBlank() }
+            }.onFailure { skipped.add("Callback reminders") }
+            runCatching {
+                starredCallsRepository?.let { repo ->
+                    payload.starredCalls.forEach { dto ->
+                        if (dto.normalizedNumber.isNotBlank()) {
+                            repo.upsertRecord(
+                                callLogId = dto.callLogId,
+                                normalizedNumber = dto.normalizedNumber,
+                                callTimestampMillis = dto.callTimestampMillis,
+                                createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
+                            )
+                            starredCallsRestored++
+                        }
                     }
                 }
-            }
-            var paymentLedgerRestored = 0
-            paymentLedgerRepository?.let { repo ->
-                val defaultIso = settingsRepository.resolveDefaultCountryIso()
-                payload.paymentLedger.forEach { dto ->
-                    val added = repo.addPayment(
-                        rawNumber = dto.rawNumber.ifBlank { dto.phoneKey },
-                        displayName = dto.displayName,
-                        amountRaw = dto.amountText,
-                        note = dto.note,
-                        upiAppLabel = dto.upiAppLabel,
-                        currencySymbol = dto.currencySymbol,
-                        defaultCountryIso = defaultIso,
-                        paidAtMillis = dto.paidAtMillis.takeIf { it > 0L } ?: nowMillis,
-                    )
-                    if (added != null) paymentLedgerRestored++
-                }
-            }
-            val quickSnippetsRestored = quickSnippetsRepository?.importSnippets(
-                payload.quickSnippets.map { dto ->
-                    QuickSnippet(
-                        id = 0L,
-                        label = dto.label,
-                        value = dto.value,
-                        sensitive = dto.sensitive,
-                        sortOrder = dto.sortOrder,
-                        updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
-                    )
-                },
-            ) ?: 0
-            val talkingPointsRestored = talkingPointsRepository?.importItems(
-                payload.talkingPoints.map { dto ->
-                    TalkingPointItem(
-                        id = 0L,
-                        phoneKey = dto.phoneKey,
-                        text = dto.text,
-                        checked = dto.checked,
-                        createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
-                        updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
-                    )
-                },
-            ) ?: 0
-            val contactCallPrefsRestored = contactCallPrefsRepository?.importPrefs(
-                payload.contactCallPrefs.map { dto ->
-                    val pattern = VibrationPatternType.entries.firstOrNull { it.name == dto.vibrationPattern }
-                        ?: VibrationPatternType.DEFAULT
-                    ContactCallPref(
-                        targetKey = dto.targetKey,
-                        startMuted = dto.startMuted,
-                        vibrationPattern = pattern,
-                        ringtoneUri = dto.ringtoneUri,
-                        updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
-                    )
-                },
-            ) ?: 0
-
-            VaultImportSummary(
-                blockRulesRestored = rulesRes.imported,
-                ivrShortcutsRestored = ivrCount,
-                callNotesRestored = notesCount,
-                speedDialsRestored = speedDialCount,
-                preferredSimsRestored = prefSimCount,
-                spamReputationsRestored = spamCount,
-                stayInTouchRestored = sitRecords.count { it.contactKey.isNotBlank() && it.cadenceDays > 0 },
-                callbackRemindersRestored = remModels.count { it.phoneNumber.isNotBlank() },
-                localContactsRestored = localContactsCount,
-                contactUpiIdsRestored = contactUpiIdsRestored,
-                contactTagsRestored = contactTagsRestored,
-                starredCallsRestored = starredCallsRestored,
-                paymentLedgerRestored = paymentLedgerRestored,
-                quickSnippetsRestored = quickSnippetsRestored,
-                talkingPointsRestored = talkingPointsRestored,
-                contactCallPrefsRestored = contactCallPrefsRestored,
-            )
+            }.onFailure { skipped.add("Starred calls") }
+            runCatching {
+                talkingPointsRestored = talkingPointsRepository?.importItems(
+                    payload.talkingPoints.map { dto ->
+                        TalkingPointItem(
+                            id = 0L,
+                            phoneKey = dto.phoneKey,
+                            text = dto.text,
+                            checked = dto.checked,
+                            createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
+                            updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+                        )
+                    },
+                    replaceExisting = replaceExisting,
+                ) ?: 0
+            }.onFailure { skipped.add("Talking points") }
         }
+
+        var ivrShortcutsRestored = 0
+        var contactUpiIdsRestored = 0
+        var paymentLedgerRestored = 0
+        var quickSnippetsRestored = 0
+        if (VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS in selectedCategories) {
+            if (replaceExisting) {
+                clearTablesSafely(
+                    AppDatabaseHelper.TABLE_IVR_SHORTCUTS,
+                    AppDatabaseHelper.TABLE_CONTACT_UPI_IDS,
+                    AppDatabaseHelper.TABLE_PAYMENT_LEDGER,
+                    AppDatabaseHelper.TABLE_QUICK_SNIPPETS,
+                )
+            }
+            runCatching {
+                ivrShortcutsRestored = ivrShortcutsRepository.restoreShortcuts(
+                    payload.ivrShortcuts.map {
+                        IvrShortcut(
+                            id = 0L,
+                            phoneNumber = it.phoneNumber,
+                            label = it.label,
+                            dtmfSequence = it.dtmfSequence,
+                            createdAtMillis = it.createdAtMillis,
+                        )
+                    }
+                )
+            }.onFailure { skipped.add("IVR shortcuts") }
+            runCatching {
+                contactUpiIdsRestored = contactUpiRepository?.restoreRecords(
+                    payload.contactUpiIds.map { dto ->
+                        ContactUpiRecord(
+                            phoneKey = dto.phoneKey,
+                            rawNumber = dto.rawNumber,
+                            upiId = dto.upiId,
+                            updatedAtMillis = dto.updatedAtMillis,
+                        )
+                    }
+                ) ?: 0
+            }.onFailure { skipped.add("Contact UPI IDs") }
+            runCatching {
+                paymentLedgerRepository?.let { repo ->
+                    val defaultIso = settingsRepository.resolveDefaultCountryIso()
+                    payload.paymentLedger.forEach { dto ->
+                        val added = repo.addPayment(
+                            rawNumber = dto.rawNumber.ifBlank { dto.phoneKey },
+                            displayName = dto.displayName,
+                            amountRaw = dto.amountText,
+                            note = dto.note,
+                            upiAppLabel = dto.upiAppLabel,
+                            currencySymbol = dto.currencySymbol,
+                            defaultCountryIso = defaultIso,
+                            paidAtMillis = dto.paidAtMillis.takeIf { it > 0L } ?: nowMillis,
+                        )
+                        if (added != null) paymentLedgerRestored++
+                    }
+                }
+            }.onFailure { skipped.add("Payment ledger") }
+            runCatching {
+                quickSnippetsRestored = quickSnippetsRepository?.importSnippets(
+                    payload.quickSnippets.map { dto ->
+                        QuickSnippet(
+                            id = 0L,
+                            label = dto.label,
+                            value = dto.value,
+                            sensitive = dto.sensitive,
+                            sortOrder = dto.sortOrder,
+                            updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+                        )
+                    },
+                    replaceExisting = replaceExisting,
+                ) ?: 0
+            }.onFailure { skipped.add("Quick snippets") }
+        }
+
+        VaultImportSummary(
+            blockRulesRestored = blockRulesRestored,
+            ivrShortcutsRestored = ivrShortcutsRestored,
+            callNotesRestored = callNotesRestored,
+            speedDialsRestored = speedDialsRestored,
+            preferredSimsRestored = preferredSimsRestored,
+            spamReputationsRestored = spamReputationsRestored,
+            stayInTouchRestored = stayInTouchRestored,
+            callbackRemindersRestored = callbackRemindersRestored,
+            localContactsRestored = localContactsRestored,
+            contactUpiIdsRestored = contactUpiIdsRestored,
+            contactTagsRestored = contactTagsRestored,
+            starredCallsRestored = starredCallsRestored,
+            paymentLedgerRestored = paymentLedgerRestored,
+            quickSnippetsRestored = quickSnippetsRestored,
+            talkingPointsRestored = talkingPointsRestored,
+            contactCallPrefsRestored = contactCallPrefsRestored,
+            settingsRestored = settingsRestored,
+            skippedCategories = skipped.distinct(),
+            capabilityNotes = capabilityNotes.distinct(),
+        )
+    }
+
+    private fun clearTablesSafely(vararg tableNames: String) {
+        val helper = dbHelper ?: return
+        val db = runCatching { helper.writableDatabase }.getOrNull() ?: return
+        tableNames.forEach { table ->
+            runCatching { db.delete(table, null, null) }
+        }
+    }
+
+    fun importVaultJson(
+        jsonString: String,
+        passphrase: String? = null,
+    ): Result<VaultImportSummary> {
+        val preview = inspectVaultJson(jsonString, passphrase).getOrElse { return Result.failure(it) }
+        return applyVaultPreview(preview, selectedCategories = preview.availableCategories, replaceExisting = false)
     }
 
     fun readRawVaultFromStream(inputStream: InputStream): Result<String> {
@@ -883,6 +1265,16 @@ class VaultBackupRepository(
         return runCatching {
             stream.use { readRawVaultFromStream(it) }
         }.fold(onSuccess = { it }, onFailure = { Result.failure(it) })
+    }
+
+    fun inspectVaultFromUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        passphrase: String? = null,
+        deviceCapabilities: VaultDeviceCapabilities = VaultDeviceCapabilities(),
+    ): Result<VaultBackupPreview> {
+        val raw = readRawVaultFromUri(contentResolver, uri).getOrElse { return Result.failure(it) }
+        return inspectVaultJson(raw, passphrase, deviceCapabilities)
     }
 
     fun importVaultFromStream(

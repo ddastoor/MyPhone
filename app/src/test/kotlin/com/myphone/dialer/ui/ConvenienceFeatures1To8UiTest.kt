@@ -849,22 +849,25 @@ class ConvenienceFeatures1To8UiTest {
             composeRule.onNodeWithTag("settings_call_insights_row").performClick()
             assertTrue(insightsOpened)
 
-            // Feature 8 SAF Vault export & import
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_export_vault_button"))
+            // Feature 8 SAF Vault export & import via unified Google Drive Backup & Restore Hub
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_google_drive_backup_hub_row"))
+            composeRule.onNodeWithTag("settings_google_drive_backup_hub_row").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("drive_hub_encrypt_switch").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("drive_hub_save_saf_button").performScrollTo()
             composeRule.mainClock.autoAdvance = false
 
             nextResultCode = Activity.RESULT_OK
             nextUri = Uri.fromFile(exportFile)
-            composeRule.onNodeWithTag("settings_export_vault_button").performClick()
+            composeRule.onNodeWithTag("drive_hub_save_saf_button").performClick()
             composeRule.mainClock.advanceTimeBy(250L)
 
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, launchedIntents.last().action)
-            assertEquals(
-                VaultBackupRepository.DEFAULT_EXPORT_FILENAME,
-                launchedIntents.last().getStringExtra(Intent.EXTRA_TITLE),
-            )
+            val launchedTitle = launchedIntents.last().getStringExtra(Intent.EXTRA_TITLE).orEmpty()
+            assertTrue("Expected timestamped .json filename, got $launchedTitle", launchedTitle.endsWith(".json"))
             assertTrue(exportFile.exists() && exportFile.length() > 0L)
-            composeRule.onNodeWithText("Exported MyPhone Vault (2 items)").assertIsDisplayed()
+            composeRule.onNodeWithText("Saved MyPhone Vault (2 items)").assertIsDisplayed()
             composeRule.mainClock.advanceTimeBy(5_000L)
 
             // Clear rules & speed dials, then import back via SAF OpenDocument
@@ -873,11 +876,14 @@ class ConvenienceFeatures1To8UiTest {
                 speedDialRepo.clear(2)
             }
             composeRule.mainClock.autoAdvance = true
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_import_vault_button"))
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_google_drive_backup_hub_row"))
+            composeRule.onNodeWithTag("settings_google_drive_backup_hub_row").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("drive_hub_restore_button").performScrollTo()
             composeRule.mainClock.autoAdvance = false
             nextResultCode = Activity.RESULT_OK
             nextUri = Uri.fromFile(exportFile)
-            composeRule.onNodeWithTag("settings_import_vault_button").performClick()
+            composeRule.onNodeWithTag("drive_hub_restore_button").performClick()
             composeRule.mainClock.advanceTimeBy(250L)
 
             assertEquals(Intent.ACTION_OPEN_DOCUMENT, launchedIntents.last().action)

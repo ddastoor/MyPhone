@@ -100,6 +100,7 @@ class AppContainer(application: Application) {
         quickSnippetsRepository = quickSnippetsRepository,
         talkingPointsRepository = talkingPointsRepository,
         contactCallPrefsRepository = contactCallPrefsRepository,
+        dbHelper = databaseHelper,
     )
 }
 

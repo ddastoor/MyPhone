@@ -66,6 +66,10 @@ import com.myphone.dialer.domain.contacts.ContactHygieneReport
 import com.myphone.dialer.domain.export.CallLogCsvExporter
 import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.domain.export.DocumentShareHelper
+import com.myphone.dialer.domain.export.VaultBackupCategory
+import com.myphone.dialer.domain.export.VaultBackupPreview
+import com.myphone.dialer.domain.export.VaultDeviceCapabilities
+import com.myphone.dialer.domain.export.VaultInventorySnapshot
 import com.myphone.dialer.domain.search.T9DialerSearchEngine
 import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.domain.search.UniversalSearchEngine
@@ -1015,14 +1019,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.settingsRepository.setAutoSilenceUnknownDuringMeetings(enabled)
     }
 
-    fun buildVaultBackupJson(): String {
-        val json = container.vaultBackupRepository.exportVaultJson()
+    fun readLocalVaultInventory(): VaultInventorySnapshot =
+        container.vaultBackupRepository.readLocalInventory()
+
+    fun buildVaultBackupJson(
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
+    ): String {
+        val json = container.vaultBackupRepository.exportVaultJson(selectedCategories = selectedCategories)
         viewModelScope.launch { container.settingsRepository.markVaultBackedUp() }
         return json
     }
 
-    fun buildEncryptedVaultBackupJson(passphrase: String): Result<String> {
-        val result = container.vaultBackupRepository.exportEncryptedVaultJson(passphrase)
+    fun buildEncryptedVaultBackupJson(
+        passphrase: String,
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
+    ): Result<String> {
+        val result = container.vaultBackupRepository.exportEncryptedVaultJson(
+            passphrase = passphrase,
+            selectedCategories = selectedCategories,
+        )
         if (result.isSuccess) {
             viewModelScope.launch { container.settingsRepository.markVaultBackedUp() }
         }
@@ -1146,16 +1161,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshSystemSurfaces()
     }
 
-    // MyPhone Vault SAF export / import (supports both encrypted .myphone and legacy .json)
+    // MyPhone Vault SAF export / import (supports encrypted .myphone, legacy .json, selective categories, preview & Merge/Replace)
     suspend fun exportVaultToUri(
         uri: Uri,
         passphrase: String? = null,
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
     ): Result<VaultExportSummary> = withContext(Dispatchers.IO) {
         container.vaultBackupRepository.exportVaultToUri(
             contentResolver = app.contentResolver,
             uri = uri,
             passphrase = passphrase,
+            selectedCategories = selectedCategories,
         )
+    }
+
+    suspend fun inspectVaultFromUri(
+        uri: Uri,
+        passphrase: String? = null,
+    ): Result<VaultBackupPreview> = withContext(Dispatchers.IO) {
+        val capabilities = VaultDeviceCapabilities.detect(app)
+        container.vaultBackupRepository.inspectVaultFromUri(
+            contentResolver = app.contentResolver,
+            uri = uri,
+            passphrase = passphrase,
+            deviceCapabilities = capabilities,
+        )
+    }
+
+    suspend fun applyVaultPreview(
+        preview: VaultBackupPreview,
+        selectedCategories: Set<VaultBackupCategory>,
+        replaceExisting: Boolean,
+    ): Result<VaultImportSummary> = withContext(Dispatchers.IO) {
+        val capabilities = VaultDeviceCapabilities.detect(app)
+        val result = container.vaultBackupRepository.applyVaultPreview(
+            preview = preview,
+            selectedCategories = selectedCategories,
+            replaceExisting = replaceExisting,
+            deviceCapabilities = capabilities,
+        )
+        if (result.isSuccess) {
+            refreshAllAfterVaultRestore()
+        }
+        result
     }
 
     suspend fun importVaultFromUri(
@@ -1168,33 +1216,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             passphrase = passphrase,
         )
         if (result.isSuccess) {
-            container.contactsRepository.refresh()
-            container.blockedNumbersRepository.refresh()
-            container.ivrShortcutsRepository.refresh()
-            container.callNotesRepository.refresh()
-            container.speedDialRepository.refresh()
-            container.preferredSimRepository.refresh()
-            container.spamReputationRepository.refresh()
-            container.stayInTouchRepository.refresh()
-            container.callbackRemindersRepository.refresh()
-            CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
-            val updated = container.settingsRepository.readSnapshotBlocking()
-            com.myphone.dialer.telecom.DailyDigestScheduler.syncSchedule(
-                context = app,
-                enabled = updated.dailyDigestEnabled,
-                hour = updated.dailyDigestHour,
-                minute = updated.dailyDigestMinute,
-            )
-            container.contactUpiRepository.refresh()
-            container.contactTagsRepository.refresh()
-            container.starredCallsRepository.refresh()
-            container.paymentLedgerRepository.refresh()
-            container.quickSnippetsRepository.refresh()
-            container.talkingPointsRepository.refresh()
-            container.contactCallPrefsRepository.refresh()
-            container.callLogRepository.refresh()
+            refreshAllAfterVaultRestore()
         }
         result
+    }
+
+    private fun refreshAllAfterVaultRestore() {
+        container.contactsRepository.refresh()
+        container.blockedNumbersRepository.refresh()
+        container.ivrShortcutsRepository.refresh()
+        container.callNotesRepository.refresh()
+        container.speedDialRepository.refresh()
+        container.preferredSimRepository.refresh()
+        container.spamReputationRepository.refresh()
+        container.stayInTouchRepository.refresh()
+        container.callbackRemindersRepository.refresh()
+        CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
+        val updated = container.settingsRepository.readSnapshotBlocking()
+        com.myphone.dialer.telecom.DailyDigestScheduler.syncSchedule(
+            context = app,
+            enabled = updated.dailyDigestEnabled,
+            hour = updated.dailyDigestHour,
+            minute = updated.dailyDigestMinute,
+        )
+        container.contactUpiRepository.refresh()
+        container.contactTagsRepository.refresh()
+        container.starredCallsRepository.refresh()
+        container.paymentLedgerRepository.refresh()
+        container.quickSnippetsRepository.refresh()
+        container.talkingPointsRepository.refresh()
+        container.contactCallPrefsRepository.refresh()
+        container.callLogRepository.refresh()
     }
 
     // IVR shortcuts

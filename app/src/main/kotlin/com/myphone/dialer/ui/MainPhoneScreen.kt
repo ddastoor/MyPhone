@@ -1059,6 +1059,58 @@ fun MainPhoneScreen(
                             activeReminders.isNotEmpty()
                     },
                     onDismissVaultBackupNudge = viewModel::dismissVaultBackupNudge,
+                    vaultInventory = remember(
+                        blockRules,
+                        callNotes,
+                        paymentLedger,
+                        quickSnippets,
+                        talkingPoints,
+                        activeReminders,
+                        speedDials,
+                        contacts,
+                        contactTags,
+                        contactCallPrefs,
+                    ) {
+                        viewModel.readLocalVaultInventory()
+                    },
+                    onSaveVaultToDriveWithOptions = { categories, passphrase ->
+                        val fileName = com.myphone.dialer.domain.export.VaultBackupCapabilityAdapter
+                            .buildTimestampedFilename(encrypted = passphrase != null)
+                        if (passphrase != null) {
+                            viewModel.buildEncryptedVaultBackupJson(passphrase, categories).fold(
+                                onSuccess = { encrypted ->
+                                    DocumentShareHelper.launchSaveVaultToDrive(
+                                        context = context,
+                                        jsonContent = encrypted,
+                                        fileName = fileName,
+                                    )
+                                },
+                                onFailure = { err ->
+                                    Toast.makeText(
+                                        context,
+                                        err.message ?: "Unable to encrypt Vault backup",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        } else {
+                            val plain = viewModel.buildVaultBackupJson(categories)
+                            DocumentShareHelper.launchSaveVaultToDrive(
+                                context = context,
+                                jsonContent = plain,
+                                fileName = fileName,
+                            )
+                        }
+                    },
+                    onExportVaultWithOptionsToUri = { uri, categories, passphrase ->
+                        viewModel.exportVaultToUri(uri, passphrase, categories)
+                    },
+                    onInspectVaultFromUri = { uri, passphrase ->
+                        viewModel.inspectVaultFromUri(uri, passphrase)
+                    },
+                    onApplyVaultPreview = { preview, categories, replaceExisting ->
+                        viewModel.applyVaultPreview(preview, categories, replaceExisting)
+                    },
                 )
             }
 

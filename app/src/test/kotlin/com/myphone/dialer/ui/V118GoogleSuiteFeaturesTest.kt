@@ -586,8 +586,13 @@ class V118GoogleSuiteFeaturesTest {
         }
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_auto_silence_meetings_switch"))
         composeRule.onNodeWithTag("settings_auto_silence_meetings_switch").assertIsDisplayed().performClick()
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_save_vault_drive_button"))
-        composeRule.onNodeWithTag("settings_save_vault_drive_button").assertIsDisplayed().performClick()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_google_drive_backup_hub_row"))
+        composeRule.onNodeWithTag("settings_google_drive_backup_hub_row").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("google_drive_backup_hub_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("drive_hub_encrypt_switch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drive_hub_backup_to_drive_button").performClick()
         assertTrue(autoSilenceToggled)
         assertTrue(driveVaultClicked)
     }
