@@ -276,6 +276,11 @@ object WhatsAppAutoCallEngine {
             return AutoCallDecision.Disarm
         }
 
+        // 1b. Disarm immediately if WhatsApp shows a "not on WhatsApp" error dialog.
+        if (hasNotOnWhatsAppError(relevantWindows)) {
+            return AutoCallDecision.Disarm
+        }
+
         // 2. Enforce click debounce so rapid window content updates never double-tap.
         if (pending.lastActionElapsedMs > 0L) {
             val sinceLast = nowElapsedMs - pending.lastActionElapsedMs
@@ -345,6 +350,9 @@ object WhatsAppAutoCallEngine {
         if (pending.stage == AutoCallStage.CLICK_TOP_BAR) {
             val topBarMaxY = computeTopBarMaxY(screenHeightPx)
             val primaryWindow = relevantWindows.firstOrNull { it.windowId == mainWindowId } ?: relevantWindows.first()
+            if (!matchesExpectedConversationHeader(primaryWindow, pending, topBarMaxY)) {
+                return AutoCallDecision.Wait(200L)
+            }
             findTopBarCallDecision(
                 window = primaryWindow,
                 isVideo = pending.isVideo,
@@ -355,6 +363,64 @@ object WhatsAppAutoCallEngine {
         }
 
         return AutoCallDecision.Wait(200L)
+    }
+
+    private fun hasNotOnWhatsAppError(windows: List<AutoCallWindow>): Boolean {
+        return windows.any { win ->
+            win.nodes.any { node ->
+                if (!node.isVisibleToUser) return@any false
+                val combined = "${normalizeText(node.text)} ${normalizeText(node.contentDescription)}"
+                combined.contains("isn't on whatsapp") ||
+                    combined.contains("is not on whatsapp") ||
+                    combined.contains("not on whatsapp") ||
+                    combined.contains("phone number shared via url is invalid")
+            }
+        }
+    }
+
+    /**
+     * Prevents calling a stale previously-open chat if WhatsApp has not finished navigating
+     * to [pending]'s conversation yet. Returns true if no conversation header is present
+     * (e.g., compact/unlabeled layouts) or if the visible header matches [pending.contactName]
+     * or the digits of [pending.rawNumber].
+     */
+    private fun matchesExpectedConversationHeader(
+        window: AutoCallWindow,
+        pending: PendingAutoCall,
+        topBarMaxY: Int,
+    ): Boolean {
+        val expectedName = normalizeText(pending.contactName.orEmpty())
+        val expectedDigits = pending.rawNumber.orEmpty().filter { it in '0'..'9' }
+        val expectedTail = expectedDigits.takeLast(minOf(7, expectedDigits.length))
+        if (expectedName.isEmpty() && expectedTail.length < 4) return true
+
+        val headerTitleNodes = window.nodes.filter { node ->
+            if (!node.isVisibleToUser || node.bounds.isEmpty) return@filter false
+            if (node.bounds.centerY !in 1..topBarMaxY) return@filter false
+            val txt = normalizeText(node.text)
+            if (txt.isEmpty()) return@filter false
+            val idSuffix = viewIdSuffix(node.viewIdResourceName)
+            idSuffix == "conversation_contact_name" ||
+                idSuffix == "toolbar_title" ||
+                idSuffix == "contact_name" ||
+                (txt.length >= 2 && txt !in EXCLUDED_TOP_BAR_LABELS &&
+                    txt != "call" && txt != "video call" && txt != "voice call" &&
+                    !txt.startsWith("last seen") && txt != "online" && txt != "typing..." &&
+                    !txt.contains("tap here for contact info"))
+        }
+        if (headerTitleNodes.isEmpty()) return true
+
+        return headerTitleNodes.any { node ->
+            val titleNorm = normalizeText(node.text)
+            val titleDigits = node.text.filter { it in '0'..'9' }
+            val nameMatches = expectedName.isNotEmpty() && (
+                titleNorm.contains(expectedName) ||
+                    expectedName.contains(titleNorm) ||
+                    expectedName.split(' ').filter { it.length >= 2 }.any { part -> titleNorm.contains(part) }
+                )
+            val digitsMatch = expectedTail.length >= 4 && titleDigits.endsWith(expectedTail)
+            nameMatches || digitsMatch
+        }
     }
 
     private fun computeTopBarMaxY(screenHeightPx: Int): Int {

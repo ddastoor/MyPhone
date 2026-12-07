@@ -31,6 +31,10 @@ tags:
     direction: DOWN
 - assertVisible:
     id: "contact_relationship_timeline_card"
+- scrollUntilVisible:
+    element:
+      id: "timeline_filter_calls"
+    direction: DOWN
 - tapOn:
     id: "timeline_filter_calls"
 - tapOn:

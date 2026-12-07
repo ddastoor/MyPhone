@@ -130,9 +130,7 @@ object CallBlockingEvaluator {
             val now = LocalTime.now()
             now.hour * 60 + now.minute
         }
-        if (!isWithinBlockingSchedule(settings, minuteNow)) {
-            return BlockDecision.Allowed
-        }
+        val withinSchedule = isWithinBlockingSchedule(settings, minuteNow)
 
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(context.rawHandle)
         val isRestrictedOrEmpty =
@@ -141,6 +139,18 @@ object CallBlockingEvaluator {
         val breakthroughAllowed = (settings.allowRepeatCallerBreakthrough && context.isRepeatCallerRecent) ||
             context.isVipContact
         val passOrBreakthrough = breakthroughAllowed || settings.deliveryPassActive
+        val verifiedSafe = context.spamAssessment?.verdict == SpamVerdict.VERIFIED_SAFE
+
+        if (!withinSchedule) {
+            if (settings.strictFocusShieldActive &&
+                !context.isSavedContact &&
+                !verifiedSafe &&
+                !passOrBreakthrough
+            ) {
+                return BlockDecision.Blocked(reason = BlockReason.UNKNOWN_OR_PRIVATE)
+            }
+            return BlockDecision.Allowed
+        }
 
         if (isRestrictedOrEmpty) {
             return if (!settings.blockUnknownPrivate) {
@@ -185,7 +195,6 @@ object CallBlockingEvaluator {
             }
         }
 
-        val verifiedSafe = context.spamAssessment?.verdict == SpamVerdict.VERIFIED_SAFE
         val autoRejectSpam = settings.filterSuspectedSpam ||
             settings.spamProtectionMode == SpamProtectionMode.AUTO_REJECT_SPAM
         if (!verifiedSafe && autoRejectSpam && !breakthroughAllowed) {

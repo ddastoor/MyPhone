@@ -2,6 +2,7 @@ package com.myphone.dialer.telecom
 
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
 import android.telecom.Call
@@ -42,6 +43,9 @@ class PhoneInCallService : InCallService() {
     private val durationNudgedMilestones = mutableSetOf<String>()
     private val audioAutomatedCallIds = mutableSetOf<String>()
     private val silencedCallIds = mutableSetOf<String>()
+    private val selfSilencedSystemRingerCallIds = mutableSetOf<String>()
+    private val selfSilencingInFlightCallIds = mutableSetOf<String>()
+    private val handledDisconnectedCallIds = mutableSetOf<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -75,6 +79,9 @@ class PhoneInCallService : InCallService() {
         focusShieldNotifiedCallIds.clear()
         audioAutomatedCallIds.clear()
         silencedCallIds.clear()
+        selfSilencedSystemRingerCallIds.clear()
+        selfSilencingInFlightCallIds.clear()
+        handledDisconnectedCallIds.clear()
         stopRingingHelpers()
         deskAutoSpeakerDetector?.stop()
         raiseToEarDetector?.stop()
@@ -103,7 +110,17 @@ class PhoneInCallService : InCallService() {
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)
         val id = System.identityHashCode(call).toString()
-        val prevState = trackedCallStates.remove(id)
+        handleCallDisconnected(call = call, callId = id, removedSession = null)
+        CallManager.onCallRemoved(call, applicationContext)
+    }
+
+    internal fun handleCallDisconnected(
+        call: Call,
+        callId: String,
+        removedSession: CallManager.CallSessionRecord?,
+    ) {
+        if (!handledDisconnectedCallIds.add(callId)) return
+        val prevState = trackedCallStates.remove(callId)
         val app = application as? MyPhoneApplication
         val settings = app?.container?.settingsRepository?.readSnapshotBlocking()
         if (settings?.vibrateOnCallConnected != false) {
@@ -112,18 +129,21 @@ class PhoneInCallService : InCallService() {
                 CallHapticTransitionEvaluator.triggerPulse(this, pulse)
             }
         }
-        val wasUnansweredRinging = prevState == Call.STATE_RINGING || prevState == Call.STATE_SIMULATED_RINGING
+        val wasUnansweredRinging = (prevState == Call.STATE_RINGING || prevState == Call.STATE_SIMULATED_RINGING) ||
+            (removedSession != null && removedSession.wasIncoming && !removedSession.wasAnswered)
         if (wasUnansweredRinging && app != null && settings != null &&
             settings.isStrictFocusShieldActive() && !settings.isDeliveryPassActive() &&
             settings.focusShieldAutoReplyEnabled &&
-            focusShieldNotifiedCallIds.add(id)
+            focusShieldNotifiedCallIds.add(callId)
         ) {
-            val rawHandle = call.details?.handle?.schemeSpecificPart
+            val rawHandle = removedSession?.number?.takeIf { it.isNotBlank() }
+                ?: call.details?.handle?.schemeSpecificPart
             val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
             val matchedContact = app.container.contactsRepository.lookupContactByNumber(rawHandle)
             val isSaved = matchedContact != null || app.container.contactsRepository.isSavedPhoneNumber(rawHandle)
             val isVip = app.container.contactTagsRepository.isVipNumber(rawHandle, defaultIso)
-            val isSpam = CallManager.isCallSpam(id) || runCatching {
+            val isSpam = removedSession?.spamAssessment?.isSpam == true ||
+                CallManager.isCallSpam(callId) || runCatching {
                 app.container.blockedNumbersRepository.evaluateIncomingWithSpam(
                     rawNumber = rawHandle,
                     isSavedContact = isSaved,
@@ -142,13 +162,17 @@ class PhoneInCallService : InCallService() {
                 defaultCountryIso = defaultIso,
             )
         }
-        if (CallManager.uiState.value.primaryCall?.id == id) {
+        if (CallManager.uiState.value.primaryCall?.id == callId) {
             headsetAutoAnswerController?.cancel("call_removed")
         }
-        audioAutomatedCallIds.remove(id)
-        silencedCallIds.remove(id)
-        if (app != null) {
-            val rawHandle = call.details?.handle?.schemeSpecificPart
+        audioAutomatedCallIds.remove(callId)
+        silencedCallIds.remove(callId)
+        selfSilencedSystemRingerCallIds.remove(callId)
+        selfSilencingInFlightCallIds.remove(callId)
+        val isPrivateCall = removedSession?.isPrivateDial == true
+        if (app != null && !isPrivateCall) {
+            val rawHandle = removedSession?.number?.takeIf { it.isNotBlank() }
+                ?: call.details?.handle?.schemeSpecificPart
             if (!rawHandle.isNullOrBlank()) {
                 val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
                 val archivedSummary = app.container.talkingPointsRepository.archiveCheckedForNumber(
@@ -157,7 +181,7 @@ class PhoneInCallService : InCallService() {
                 )
                 if (!archivedSummary.isNullOrBlank()) {
                     val existingNote = app.container.callNotesRepository.getNotesSnapshot()
-                        .firstOrNull { it.sessionKey == id }?.noteText.orEmpty()
+                        .firstOrNull { it.sessionKey == callId }?.noteText.orEmpty()
                     val mergedNote = if (existingNote.isBlank()) {
                         archivedSummary
                     } else if (existingNote.contains(archivedSummary)) {
@@ -166,7 +190,7 @@ class PhoneInCallService : InCallService() {
                         "$existingNote\n$archivedSummary"
                     }
                     app.container.callNotesRepository.saveInCallNote(
-                        sessionKey = id,
+                        sessionKey = callId,
                         rawNumber = rawHandle,
                         noteText = mergedNote,
                         callTimestampMillis = System.currentTimeMillis(),
@@ -175,7 +199,6 @@ class PhoneInCallService : InCallService() {
                 }
             }
         }
-        CallManager.onCallRemoved(call, applicationContext)
     }
 
     @Suppress("DEPRECATION")
@@ -202,9 +225,19 @@ class PhoneInCallService : InCallService() {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    override fun onMuteStateChanged(isMuted: Boolean) {
+        super.onMuteStateChanged(isMuted)
+        CallManager.onMuteStateChanged(isMuted)
+    }
+
     override fun onSilenceRinger() {
         super.onSilenceRinger()
-        CallManager.uiState.value.primaryCall?.id?.let { silencedCallIds.add(it) }
+        val primaryId = CallManager.uiState.value.primaryCall?.id
+        if (primaryId != null && selfSilencingInFlightCallIds.remove(primaryId)) {
+            return
+        }
+        primaryId?.let { silencedCallIds.add(it) }
         stopRingingHelpers()
     }
 
@@ -369,7 +402,14 @@ class PhoneInCallService : InCallService() {
                 rawNumber = primaryCall.number,
                 defaultCountryIso = defaultIso,
             )
-            if (!customRingtoneUri.isNullOrBlank()) {
+            val ringerMode = runCatching {
+                getSystemService(AudioManager::class.java)?.ringerMode
+            }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
+            if (!customRingtoneUri.isNullOrBlank() &&
+                ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+                selfSilencedSystemRingerCallIds.add(primaryCall.id)
+            ) {
+                selfSilencingInFlightCallIds.add(primaryCall.id)
                 silenceSystemRingerSafely()
             }
             incomingAlertController?.startForIncomingCall(
@@ -586,6 +626,11 @@ class PhoneInCallService : InCallService() {
         durationNudgedMilestones.clear()
         audioAutomatedCallIds.clear()
         silencedCallIds.clear()
+        selfSilencedSystemRingerCallIds.clear()
+        selfSilencingInFlightCallIds.clear()
+        if (handledDisconnectedCallIds.size > 64) {
+            handledDisconnectedCallIds.clear()
+        }
         stopRingingHelpers()
         deskAutoSpeakerDetector?.stop()
         raiseToEarDetector?.stop()
@@ -615,7 +660,7 @@ class PhoneInCallService : InCallService() {
         )
 
         if (decision is BlockDecision.Blocked) {
-            if (!app.container.blockedNumbersRepository.wasRecentlyBlocked(rawHandle)) {
+            if (!app.container.blockedNumbersRepository.wasRecentlyBlocked(rawHandle, windowMillis = 3_000L)) {
                 app.container.blockedNumbersRepository.recordBlockedCall(rawHandle, decision)
                 app.container.callLogRepository.refresh()
             }

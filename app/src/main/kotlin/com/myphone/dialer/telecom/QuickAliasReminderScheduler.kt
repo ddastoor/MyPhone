@@ -17,6 +17,7 @@ import com.myphone.dialer.R
 import com.myphone.dialer.data.QuickAlias
 import com.myphone.dialer.data.QuickAliasesRepository
 import com.myphone.dialer.ui.PhoneTab
+import kotlinx.coroutines.launch
 
 /**
  * Schedules a single next-due alarm for Quick Alias promotion reminders (Weekly / Monthly)
@@ -25,8 +26,8 @@ import com.myphone.dialer.ui.PhoneTab
 object QuickAliasReminderScheduler {
 
     const val ACTION_QUICK_ALIAS_REMINDER = "com.myphone.dialer.action.QUICK_ALIAS_PROMOTION_REMINDER"
-    private const val REQUEST_CODE = 42_810
-    private const val NOTIFICATION_ID = 42_811
+    private const val REQUEST_CODE = 400_010
+    private const val NOTIFICATION_ID = 400_011
 
     fun syncSchedule(
         context: Context,
@@ -94,6 +95,7 @@ object QuickAliasReminderScheduler {
             action = MainActivity.ACTION_REVIEW_QUICK_ALIASES
             putExtra(MainActivity.EXTRA_OPEN_TAB, PhoneTab.RECENTS.name)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            MainActivity.attachInternalToken(context, this)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -164,11 +166,25 @@ class QuickAliasReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != QuickAliasReminderScheduler.ACTION_QUICK_ALIAS_REMINDER) return
         val app = context.applicationContext as? MyPhoneApplication ?: return
-        val repo = app.container.quickAliasesRepository
-        val due = repo.getDueAliases()
-        if (due.isNotEmpty()) {
-            QuickAliasReminderScheduler.showDueAliasesNotification(context, due)
+        val work = {
+            val repo = app.container.quickAliasesRepository
+            val due = repo.getDueAliases()
+            if (due.isNotEmpty()) {
+                QuickAliasReminderScheduler.showDueAliasesNotification(app, due)
+            }
+            QuickAliasReminderScheduler.syncSchedule(app, repo)
         }
-        QuickAliasReminderScheduler.syncSchedule(context, repo)
+        val pendingResult = runCatching { goAsync() }.getOrNull()
+        if (pendingResult == null) {
+            work()
+        } else {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                try {
+                    work()
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
     }
 }

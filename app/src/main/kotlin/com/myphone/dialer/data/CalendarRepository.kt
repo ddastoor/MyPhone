@@ -182,11 +182,17 @@ class CalendarRepository(
         fun formatEventContextLabel(
             event: CalendarEventSnapshot,
             zoneId: ZoneId = ZoneId.systemDefault(),
+            nowMillis: Long = System.currentTimeMillis(),
         ): String {
-            val timeText = Instant.ofEpochMilli(event.beginMillis)
-                .atZone(zoneId)
-                .format(timeFormatter())
-            return "Today $timeText • ${event.title}"
+            val eventZoned = Instant.ofEpochMilli(event.beginMillis).atZone(zoneId)
+            val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+            val dayPrefix = when (eventZoned.toLocalDate()) {
+                today -> "Today"
+                today.plusDays(1) -> "Tomorrow"
+                else -> eventZoned.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+            }
+            val timeText = eventZoned.format(timeFormatter())
+            return "$dayPrefix $timeText • ${event.title}"
         }
 
         fun findActiveBusyEvent(

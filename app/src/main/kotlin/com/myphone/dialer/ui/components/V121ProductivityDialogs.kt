@@ -399,7 +399,7 @@ fun CallQueueBuilderDialog(
     onStartQueue: (title: String, targets: List<Pair<String, String>>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedNumbers by remember { mutableStateOf(setOf<String>()) }
+    var selectedContactIds by remember { mutableStateOf(setOf<Long>()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -447,7 +447,7 @@ fun CallQueueBuilderDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         availableTags.forEach { tag ->
-                            val targets = remember(tag) { onResolveTagTargets(tag) }
+                            val targets = remember(tag, contacts) { onResolveTagTargets(tag) }
                             if (targets.isNotEmpty()) {
                                 FilterChip(
                                     selected = false,
@@ -463,15 +463,18 @@ fun CallQueueBuilderDialog(
                     }
                 }
                 HorizontalDivider()
-                Text("Or pick contacts (${selectedNumbers.size} selected)", style = MaterialTheme.typography.labelLarge)
-                contacts.filter { it.primaryNumber.isNotBlank() }.take(25).forEach { contact ->
+                Text("Or pick contacts (${selectedContactIds.size} selected)", style = MaterialTheme.typography.labelLarge)
+                val visibleContacts = remember(contacts) {
+                    contacts.filter { it.primaryNumber.isNotBlank() }.take(25)
+                }
+                visibleContacts.forEach { contact ->
                     val num = contact.primaryNumber
-                    val checked = num in selectedNumbers
+                    val checked = contact.id in selectedContactIds
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                selectedNumbers = if (checked) selectedNumbers - num else selectedNumbers + num
+                                selectedContactIds = if (checked) selectedContactIds - contact.id else selectedContactIds + contact.id
                             }
                             .testTag("call_queue_contact_${contact.id}"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -479,7 +482,7 @@ fun CallQueueBuilderDialog(
                         Checkbox(
                             checked = checked,
                             onCheckedChange = { isChecked ->
-                                selectedNumbers = if (isChecked) selectedNumbers + num else selectedNumbers - num
+                                selectedContactIds = if (isChecked) selectedContactIds + contact.id else selectedContactIds - contact.id
                             },
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -498,17 +501,17 @@ fun CallQueueBuilderDialog(
             TextButton(
                 onClick = {
                     val chosen = contacts
-                        .filter { it.primaryNumber in selectedNumbers }
+                        .filter { it.id in selectedContactIds && it.primaryNumber.isNotBlank() }
                         .map { it.primaryNumber to it.displayName }
                     if (chosen.isNotEmpty()) {
                         onStartQueue("Custom Queue", chosen)
                         onDismiss()
                     }
                 },
-                enabled = selectedNumbers.isNotEmpty(),
+                enabled = selectedContactIds.isNotEmpty(),
                 modifier = Modifier.testTag("call_queue_start_custom"),
             ) {
-                Text("Start Queue (${selectedNumbers.size})")
+                Text("Start Queue (${selectedContactIds.size})")
             }
         },
         dismissButton = {

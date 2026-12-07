@@ -18,7 +18,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ThemeMode
@@ -65,8 +67,44 @@ class InCallActivity : ComponentActivity() {
 
             val primaryCall = callState.primaryCall
             val keyguardManager = remember { getSystemService(KeyguardManager::class.java) }
-            val redactPrivateContext = settings.guestDialerModeEnabled ||
-                (keyguardManager?.isKeyguardLocked == true)
+            val activityLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var isKeyguardLocked by remember {
+                mutableStateOf(keyguardManager?.isKeyguardLocked == true)
+            }
+            DisposableEffect(activityLifecycleOwner, keyguardManager) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        isKeyguardLocked = keyguardManager?.isKeyguardLocked == true
+                    }
+                }
+                activityLifecycleOwner.lifecycle.addObserver(observer)
+                val unlockReceiver = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(ctx: android.content.Context?, intent: Intent?) {
+                        isKeyguardLocked = keyguardManager?.isKeyguardLocked == true
+                    }
+                }
+                val filter = android.content.IntentFilter(Intent.ACTION_USER_PRESENT)
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        registerReceiver(unlockReceiver, filter, RECEIVER_NOT_EXPORTED)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        registerReceiver(unlockReceiver, filter)
+                    }
+                }
+                onDispose {
+                    activityLifecycleOwner.lifecycle.removeObserver(observer)
+                    runCatching { unregisterReceiver(unlockReceiver) }
+                }
+            }
+            val redactPrivateContext = settings.guestDialerModeEnabled || isKeyguardLocked
+            var lastKnownCallMeta by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
+            LaunchedEffect(primaryCall?.id, primaryCall?.number, primaryCall?.addedAtMillis) {
+                val p = primaryCall
+                if (p != null && p.number.isNotBlank()) {
+                    lastKnownCallMeta = Triple(p.id, p.number, p.addedAtMillis)
+                }
+            }
             val defaultIso = remember(settings.defaultCountryIsoOverride) {
                 app.container.settingsRepository.resolveDefaultCountryIso()
             }
@@ -190,14 +228,20 @@ class InCallActivity : ComponentActivity() {
                     onCancelSimSelection = { CallManager.cancelSimSelection() },
                     ivrShortcuts = if (redactPrivateContext) emptyList() else matchingShortcuts,
                     currentNote = if (redactPrivateContext) "" else currentSessionNote,
+                    isPrivateContextRedacted = redactPrivateContext,
                     onSaveNote = { text ->
                         if (redactPrivateContext) return@InCallScreen
-                        val p = primaryCall ?: return@InCallScreen
+                        val p = primaryCall
+                        val sessionKey = p?.id ?: lastKnownCallMeta?.first ?: return@InCallScreen
+                        val number = p?.number?.takeIf { it.isNotBlank() }
+                            ?: lastKnownCallMeta?.second
+                            ?: return@InCallScreen
+                        val startedAt = p?.addedAtMillis ?: lastKnownCallMeta?.third ?: System.currentTimeMillis()
                         app.container.callNotesRepository.saveInCallNote(
-                            sessionKey = p.id,
-                            rawNumber = p.number,
+                            sessionKey = sessionKey,
+                            rawNumber = number,
                             noteText = text,
-                            callTimestampMillis = p.addedAtMillis,
+                            callTimestampMillis = startedAt,
                         )
                         app.container.callLogRepository.refresh()
                     },
@@ -419,36 +463,13 @@ class InCallActivity : ComponentActivity() {
                             )
                         }
                     },
-                    onScheduleNoteReminder = { remindAtMillis, noteText ->
-                        if (redactPrivateContext) return@InCallScreen
-                        val number = primaryCall?.number.orEmpty()
-                        val callerName = primaryCall?.displayName.orEmpty()
-                        if (number.isNotBlank()) {
-                            val saved = app.container.callbackRemindersRepository.scheduleReminder(
-                                phoneNumber = number,
-                                displayName = callerName,
-                                noteText = noteText.take(80),
-                                remindAtMillis = remindAtMillis,
-                                defaultCountryIso = defaultIso,
-                            )
-                            if (saved != null) {
-                                CallbackReminderScheduler.schedule(this@InCallActivity, saved)
-                            }
-                        }
-                    },
-                    onAddNoteReminderToCalendar = { remindAtMillis, noteText ->
-                        if (redactPrivateContext) return@InCallScreen
-                        val number = primaryCall?.number.orEmpty()
-                        val callerName = primaryCall?.displayName.orEmpty()
-                        if (number.isNotBlank()) {
-                            val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
-                                context = this@InCallActivity,
-                                phoneNumber = number,
-                                displayName = callerName,
-                                noteText = noteText.take(80),
-                                remindAtMillis = remindAtMillis,
-                            )
-                            if (!launched) {
+                    onScheduleNoteReminder = if (redactPrivateContext) {
+                        null
+                    } else {
+                        { remindAtMillis, noteText ->
+                            val number = primaryCall?.number.orEmpty()
+                            val callerName = primaryCall?.displayName.orEmpty()
+                            if (number.isNotBlank()) {
                                 val saved = app.container.callbackRemindersRepository.scheduleReminder(
                                     phoneNumber = number,
                                     displayName = callerName,
@@ -459,27 +480,59 @@ class InCallActivity : ComponentActivity() {
                                 if (saved != null) {
                                     CallbackReminderScheduler.schedule(this@InCallActivity, saved)
                                 }
-                                android.widget.Toast.makeText(
-                                    this@InCallActivity,
-                                    "No Calendar app found — saved as in-app reminder",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
                             }
                         }
                     },
-                    onLogNotePayment = { amountText, currencySymbol, noteText ->
-                        if (redactPrivateContext) return@InCallScreen
-                        val number = primaryCall?.number.orEmpty()
-                        val callerName = primaryCall?.displayName.orEmpty()
-                        if (number.isNotBlank()) {
-                            app.container.paymentLedgerRepository.addPayment(
-                                rawNumber = number,
-                                displayName = callerName,
-                                amountRaw = amountText,
-                                note = noteText,
-                                currencySymbol = currencySymbol,
-                                defaultCountryIso = defaultIso,
-                            )
+                    onAddNoteReminderToCalendar = if (redactPrivateContext) {
+                        null
+                    } else {
+                        { remindAtMillis, noteText ->
+                            val number = primaryCall?.number.orEmpty()
+                            val callerName = primaryCall?.displayName.orEmpty()
+                            if (number.isNotBlank()) {
+                                val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                    context = this@InCallActivity,
+                                    phoneNumber = number,
+                                    displayName = callerName,
+                                    noteText = noteText.take(80),
+                                    remindAtMillis = remindAtMillis,
+                                )
+                                if (!launched) {
+                                    val saved = app.container.callbackRemindersRepository.scheduleReminder(
+                                        phoneNumber = number,
+                                        displayName = callerName,
+                                        noteText = noteText.take(80),
+                                        remindAtMillis = remindAtMillis,
+                                        defaultCountryIso = defaultIso,
+                                    )
+                                    if (saved != null) {
+                                        CallbackReminderScheduler.schedule(this@InCallActivity, saved)
+                                    }
+                                    android.widget.Toast.makeText(
+                                        this@InCallActivity,
+                                        "No Calendar app found — saved as in-app reminder",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
+                    onLogNotePayment = if (redactPrivateContext) {
+                        null
+                    } else {
+                        { amountText, currencySymbol, noteText ->
+                            val number = primaryCall?.number.orEmpty()
+                            val callerName = primaryCall?.displayName.orEmpty()
+                            if (number.isNotBlank()) {
+                                app.container.paymentLedgerRepository.addPayment(
+                                    rawNumber = number,
+                                    displayName = callerName,
+                                    amountRaw = amountText,
+                                    note = noteText,
+                                    currencySymbol = currencySymbol,
+                                    defaultCountryIso = defaultIso,
+                                )
+                            }
                         }
                     },
                     vibrateEnabled = settings.vibrateOnCallActions,

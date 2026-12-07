@@ -449,12 +449,12 @@ fun SettingsScreen(
     )
     val showSoundsSection = matchesSettingsSection(
         title = "Sounds & calling",
-        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default",
+        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr",
         query = settingsSearchQuery,
     )
     val showDeviceSection = matchesSettingsSection(
         title = "Device & background reliability",
-        keywords = "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo",
+        keywords = "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo exact alarm alarms autostart auto-start doze redial reminder",
         query = settingsSearchQuery,
     )
     val showInsightsVaultSection = matchesSettingsSection(

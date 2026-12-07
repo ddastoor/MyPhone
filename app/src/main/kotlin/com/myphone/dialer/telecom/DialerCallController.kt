@@ -16,6 +16,7 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.telecom.DialUriBuilder
+import com.myphone.dialer.domain.telecom.PrivateDialSessionTracker
 import com.myphone.dialer.domain.telecom.SimRoutingEvaluator
 
 object DialerCallController {
@@ -24,6 +25,7 @@ object DialerCallController {
         context: Context,
         rawNumber: String,
         onShowDeviceInfoDialog: ((String) -> Unit)? = null,
+        isPrivateDial: Boolean = false,
     ): Boolean {
         val number = rawNumber.trim()
         if (number.isEmpty()) return false
@@ -45,6 +47,8 @@ object DialerCallController {
         val app = context.applicationContext as? MyPhoneApplication
         val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
         val isEmergency = isEmergencyDialNumber(context, number)
+        val effectivePrivateDial = !isEmergency &&
+            (isPrivateDial || PrivateDialSessionTracker.isMarkedPrivate(number, defaultIso))
         val preferredHandle = if (isEmergency) {
             null
         } else {
@@ -74,17 +78,34 @@ object DialerCallController {
             }.getOrDefault(false)
 
             if (placed) {
-                val hasReadLog = app?.container?.callLogRepository?.hasReadCallLogPermission() == true
-                if (!DefaultDialerHelper.isDefaultDialer(context) || !hasReadLog) {
-                    app?.container?.callLogRepository?.recordLocalCall(
-                        number = number,
-                        type = CallDirectionType.OUTGOING,
-                        durationSeconds = 0L,
-                        simLabel = preferredSimLabel,
-                    )
+                val isDefaultDialer = DefaultDialerHelper.isDefaultDialer(context)
+                if (effectivePrivateDial) {
+                    if (!isDefaultDialer) {
+                        val markedAt = PrivateDialSessionTracker.consumeIfPrivate(number, defaultIso)
+                            ?: System.currentTimeMillis()
+                        app?.container?.callLogRepository?.schedulePrivateCallPurge(
+                            rawNumber = number,
+                            sinceMillis = markedAt,
+                            defaultCountryIso = defaultIso,
+                        )
+                    }
+                } else {
+                    val hasReadLog = app?.container?.callLogRepository?.hasReadCallLogPermission() == true
+                    if (!isDefaultDialer || !hasReadLog) {
+                        app?.container?.callLogRepository?.recordLocalCall(
+                            number = number,
+                            type = CallDirectionType.OUTGOING,
+                            durationSeconds = 0L,
+                            simLabel = preferredSimLabel,
+                        )
+                    }
                 }
                 return true
             }
+        }
+
+        if (effectivePrivateDial) {
+            PrivateDialSessionTracker.consumeIfPrivate(number, defaultIso)
         }
 
         if (isEmergency) {

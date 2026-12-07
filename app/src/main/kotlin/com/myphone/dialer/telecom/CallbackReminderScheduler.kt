@@ -90,7 +90,7 @@ object CallbackReminderScheduler {
 
         val showIntent = PendingIntent.getActivity(
             context,
-            (reminder.id.toInt() and 0x7FFF) + 40_000,
+            (reminder.id.toInt() and 0x3FFF) + 180_000,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_OPEN_TAB, PhoneTab.RECENTS.name)
@@ -149,11 +149,20 @@ object CallbackReminderScheduler {
                 if (schedule(context, reminder)) {
                     syncedCount++
                 }
-            } else if (!hasAlerted(context, reminder.id, reminder.remindAtMillis) &&
-                (nowMillis - reminder.remindAtMillis) <= maxOverdueCatchUpMillis
-            ) {
-                if (dispatchReminderAlert(context, reminder)) {
+            } else {
+                val withinCatchUp = !hasAlerted(context, reminder.id, reminder.remindAtMillis) &&
+                    (nowMillis - reminder.remindAtMillis) <= maxOverdueCatchUpMillis
+                if (withinCatchUp && dispatchReminderAlert(context, reminder)) {
                     syncedCount++
+                }
+                if (reminder.recurrence != com.myphone.dialer.data.CallbackReminderRecurrence.NONE) {
+                    val nextRecurring = repository.completeOrAdvanceReminder(
+                        reminderId = reminder.id,
+                        nowMillis = nowMillis,
+                    )
+                    if (nextRecurring != null && schedule(context, nextRecurring)) {
+                        syncedCount++
+                    }
                 }
             }
         }

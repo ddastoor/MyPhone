@@ -147,7 +147,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        val isGuestMode = mainViewModel.settingsFlow.value.guestDialerModeEnabled
+        val app = application as? MyPhoneApplication
+        val persistedSettings = app?.container?.settingsRepository?.readSnapshotBlocking()
+        val isGuestMode = persistedSettings?.guestDialerModeEnabled
+            ?: mainViewModel.settingsFlow.value.guestDialerModeEnabled
         if (!isGuestMode) {
             intent.getStringExtra(EXTRA_OPEN_TAB)?.let { tabName ->
                 PhoneTab.entries.firstOrNull { it.name == tabName }?.let { tab ->
@@ -155,6 +158,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        val hasInternalAuth = hasValidInternalToken(this, intent)
         when (intent.action) {
             ACTION_OPEN_DIALPAD, Intent.ACTION_CALL_BUTTON -> {
                 mainViewModel.openDialpad()
@@ -166,7 +170,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             ACTION_IMPORT_SHARED_CONTACT -> {
-                if (isGuestMode) return
+                if (isGuestMode || !hasInternalAuth) return
                 val card = ParsedBusinessCard(
                     displayName = intent.getStringExtra(EXTRA_SHARED_NAME).orEmpty(),
                     primaryPhone = intent.getStringExtra(EXTRA_SHARED_PHONE).orEmpty(),
@@ -180,20 +184,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
             ACTION_TOGGLE_SPAM_SHIELD -> {
-                if (isGuestMode) return
+                if (isGuestMode || !hasInternalAuth) return
                 mainViewModel.toggleStrictFocusShield()
             }
             ACTION_OPEN_VOICE_MEMOS -> {
-                if (isGuestMode) return
+                if (isGuestMode || !hasInternalAuth) return
                 mainViewModel.requestOpenVoiceMemosHub()
             }
             ACTION_START_DIGEST_QUEUE -> {
-                if (isGuestMode) return
+                if (isGuestMode || !hasInternalAuth) return
                 mainViewModel.selectTab(PhoneTab.RECENTS)
                 mainViewModel.startDailyDigestCallQueue()
             }
             ACTION_SCHEDULE_CALL_LATER -> {
-                if (isGuestMode) return
+                if (isGuestMode || !hasInternalAuth) return
                 val number = intent.getStringExtra(EXTRA_DIAL_NUMBER).orEmpty()
                 val name = intent.getStringExtra(EXTRA_CALL_LATER_NAME).orEmpty()
                 val note = intent.getStringExtra(EXTRA_CALL_LATER_NOTE).orEmpty()
@@ -206,7 +210,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             ACTION_REVIEW_QUICK_ALIASES -> {
-                if (isGuestMode) return
+                if (isGuestMode || !hasInternalAuth) return
                 mainViewModel.selectTab(PhoneTab.RECENTS)
                 mainViewModel.requestOpenQuickAliasReview()
             }
@@ -248,5 +252,38 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SHARED_ADDRESS = "extra_shared_address"
         const val EXTRA_SHARED_NOTES = "extra_shared_notes"
         const val EXTRA_SHARED_UPI = "extra_shared_upi"
+        private const val EXTRA_INTERNAL_AUTH_TOKEN = "extra_internal_auth_token"
+        private const val INTERNAL_AUTH_PREFS = "myphone_internal_intent_auth"
+        private const val INTERNAL_AUTH_KEY = "token_v1"
+
+        private fun getOrCreateInternalToken(context: android.content.Context): String {
+            val prefs = context.applicationContext.getSharedPreferences(
+                INTERNAL_AUTH_PREFS,
+                android.content.Context.MODE_PRIVATE,
+            )
+            val existing = prefs.getString(INTERNAL_AUTH_KEY, null)
+            if (!existing.isNullOrBlank()) return existing
+            val bytes = ByteArray(16)
+            java.security.SecureRandom().nextBytes(bytes)
+            val generated = bytes.joinToString("") { "%02x".format(it) }
+            prefs.edit().putString(INTERNAL_AUTH_KEY, generated).apply()
+            return generated
+        }
+
+        fun attachInternalToken(context: android.content.Context, intent: Intent): Intent {
+            intent.putExtra(EXTRA_INTERNAL_AUTH_TOKEN, getOrCreateInternalToken(context))
+            return intent
+        }
+
+        fun hasValidInternalToken(context: android.content.Context, intent: Intent?): Boolean {
+            if (intent == null) return false
+            val provided = runCatching { intent.getStringExtra(EXTRA_INTERNAL_AUTH_TOKEN) }.getOrNull()
+                ?: return false
+            val expected = getOrCreateInternalToken(context)
+            return java.security.MessageDigest.isEqual(
+                provided.toByteArray(Charsets.UTF_8),
+                expected.toByteArray(Charsets.UTF_8),
+            )
+        }
     }
 }

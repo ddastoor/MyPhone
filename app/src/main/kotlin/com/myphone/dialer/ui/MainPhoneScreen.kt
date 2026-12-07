@@ -225,6 +225,21 @@ import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
+private data class PendingUndoDialState(
+    val token: Long,
+    val phoneNumber: String,
+    val callerLabel: String,
+)
+
+private data class PendingIntlQuietGuardState(
+    val number: String,
+    val displayName: String,
+    val status: com.myphone.dialer.domain.telecom.TimeZoneGuardStatus,
+    val dialPrivately: Boolean = false,
+    val preCallContext: Pair<PreCallContextChannel, String>? = null,
+    val onCallDispatched: (() -> Unit)? = null,
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun MainPhoneScreen(
@@ -334,74 +349,93 @@ fun MainPhoneScreen(
     var showSafeExitDialog by remember { mutableStateOf(false) }
     var talkingPointsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var contactCallPrefsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var pendingIntlQuietGuard by remember {
-        mutableStateOf<Triple<String, String, com.myphone.dialer.domain.telecom.TimeZoneGuardStatus>?>(null)
-    }
+    var pendingIntlQuietGuard by remember { mutableStateOf<PendingIntlQuietGuardState?>(null) }
     var quickAliasTargetNumber by remember { mutableStateOf<String?>(null) }
     var showQuickAliasReviewDialog by remember { mutableStateOf(false) }
+    var quickAliasReviewOnlyDue by remember { mutableStateOf(false) }
     var showMissedTriageDialog by remember { mutableStateOf(false) }
+    var pendingTriageDismissOnReminder by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var smartCopyTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var pendingAccidentalDialUndo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var undoDialTokenSeq by remember { mutableStateOf(0L) }
+    var pendingAccidentalDialUndo by remember { mutableStateOf<PendingUndoDialState?>(null) }
     var pendingAccidentalDialConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var tempAllowlistTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
     var isAuthenticatingBiometric by remember { mutableStateOf(false) }
+    var pendingLocalDeviceCredentialAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val grantedDeviceCredentialRequestId by viewModel.grantedDeviceCredentialRequestIdFlow.collectAsState()
     val deviceCredentialFallbackLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         isAuthenticatingBiometric = false
-        val action = viewModel.pendingDeviceCredentialTask
-        viewModel.pendingDeviceCredentialTask = null
+        val requestId = viewModel.pendingDeviceCredentialRequestId
+        viewModel.pendingDeviceCredentialRequestId = null
+        val localAction = pendingLocalDeviceCredentialAction
+        pendingLocalDeviceCredentialAction = null
         if (result.resultCode == Activity.RESULT_OK) {
-            action?.invoke()
+            if (localAction != null) {
+                localAction.invoke()
+            } else if (!requestId.isNullOrBlank()) {
+                viewModel.markDeviceCredentialGranted(requestId)
+            }
         } else {
             Toast.makeText(context, "Authentication cancelled", Toast.LENGTH_SHORT).show()
         }
     }
 
-    DisposableEffect(mainLifecycleOwner) {
+    LaunchedEffect(grantedDeviceCredentialRequestId) {
+        val requestId = grantedDeviceCredentialRequestId ?: return@LaunchedEffect
+        viewModel.consumeGrantedDeviceCredentialRequestId()
+        when (requestId) {
+            "UNLOCK_GUEST" -> viewModel.setGuestDialerModeEnabled(false)
+            BiometricHub.VOICE_MEMOS.name -> {
+                unlockedBiometricHubs = unlockedBiometricHubs + BiometricHub.VOICE_MEMOS
+                showVoiceMemosDialog = true
+            }
+            BiometricHub.PAYMENT_LEDGER.name -> {
+                unlockedBiometricHubs = unlockedBiometricHubs + BiometricHub.PAYMENT_LEDGER
+                showPaymentLedgerDialog = true
+            }
+            BiometricHub.CALL_INSIGHTS.name -> {
+                unlockedBiometricHubs = unlockedBiometricHubs + BiometricHub.CALL_INSIGHTS
+                viewModel.openSubDestination(SubDestination.CALL_INSIGHTS)
+            }
+            BiometricHub.VAULT_BACKUP.name -> {
+                unlockedBiometricHubs = unlockedBiometricHubs + BiometricHub.VAULT_BACKUP
+                viewModel.requestOpenDriveBackupHub()
+                viewModel.openSubDestination(SubDestination.SETTINGS)
+            }
+        }
+    }
+
+    DisposableEffect(mainLifecycleOwner, settings, subDestination) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                pendingAccidentalDialUndo = null
+            }
             if (event == Lifecycle.Event.ON_STOP && !isAuthenticatingBiometric) {
                 unlockedBiometricHubs = emptySet()
+                if (settings.biometricLockPaymentLedger) {
+                    showPaymentLedgerDialog = false
+                }
+                if (settings.biometricLockVoiceMemos) {
+                    showVoiceMemosDialog = false
+                }
+                if (settings.biometricLockCallInsights && subDestination == SubDestination.CALL_INSIGHTS) {
+                    viewModel.closeSubDestination()
+                }
+                if (settings.biometricLockVaultBackup && subDestination == SubDestination.SETTINGS) {
+                    viewModel.closeSubDestination()
+                }
             }
         }
         mainLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { mainLifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(settings.guestDialerModeEnabled) {
-        if (settings.guestDialerModeEnabled) {
-            unlockedBiometricHubs = emptySet()
-            selectedContactForDetail = null
-            showCreateContactDialog = false
-            editingContact = null
-            showReceiveUpiQrDialog = false
-            showHelplinesDialog = false
-            showVoiceMemosDialog = false
-            autoRedialTarget = null
-            sendMyInfoTarget = null
-            showMyCardEditorDialog = false
-            paymentLedgerDialogPrefill = null
-            showPaymentLedgerDialog = false
-            showQuickSnippetsDialog = false
-            showCallQueueBuilderDialog = false
-            showDailyDigestDialog = false
-            showSafeExitDialog = false
-            talkingPointsTarget = null
-            contactCallPrefsTarget = null
-            pendingIntlQuietGuard = null
-            quickAliasTargetNumber = null
-            showQuickAliasReviewDialog = false
-            showMissedTriageDialog = false
-            smartCopyTarget = null
-            pendingAccidentalDialUndo = null
-            pendingAccidentalDialConfirm = null
-            tempAllowlistTarget = null
-            viewModel.setSearchQuery("")
-        }
-    }
     LaunchedEffect(openQuickAliasReviewRequested) {
         if (openQuickAliasReviewRequested) {
+            quickAliasReviewOnlyDue = true
             showQuickAliasReviewDialog = true
             viewModel.consumeOpenQuickAliasReviewRequest()
         }
@@ -412,6 +446,7 @@ fun MainPhoneScreen(
     fun authenticateWithFallback(
         title: String,
         subtitle: String,
+        requestId: String = "",
         onVerified: () -> Unit,
     ) {
         if (!BiometricPrivacyHelper.isDeviceAuthenticationAvailable(context)) {
@@ -433,12 +468,14 @@ fun MainPhoneScreen(
                 onVerified()
             },
             onLaunchDeviceCredentialFallback = { fallbackIntent ->
-                viewModel.pendingDeviceCredentialTask = onVerified
+                pendingLocalDeviceCredentialAction = onVerified
+                viewModel.pendingDeviceCredentialRequestId = requestId.ifBlank { null }
                 runCatching {
                     deviceCredentialFallbackLauncher.launch(fallbackIntent)
                 }.onFailure {
                     isAuthenticatingBiometric = false
-                    viewModel.pendingDeviceCredentialTask = null
+                    pendingLocalDeviceCredentialAction = null
+                    viewModel.pendingDeviceCredentialRequestId = null
                     Toast.makeText(
                         context,
                         "Unable to open device lock screen verification",
@@ -466,6 +503,7 @@ fun MainPhoneScreen(
         authenticateWithFallback(
             title = title,
             subtitle = "Verify fingerprint or device PIN to continue",
+            requestId = hub.name,
             onVerified = {
                 unlockedBiometricHubs = unlockedBiometricHubs + hub
                 onAllowed()
@@ -549,6 +587,48 @@ fun MainPhoneScreen(
     }
 
     var pendingUpiPicker by remember { mutableStateOf<PaymentLaunchHelper.UpiPickerRequest?>(null) }
+
+    LaunchedEffect(settings.guestDialerModeEnabled) {
+        if (settings.guestDialerModeEnabled) {
+            unlockedBiometricHubs = emptySet()
+            selectedContactForDetail = null
+            showCreateContactDialog = false
+            editingContact = null
+            deviceInfoDialogMessage = null
+            showReceiveUpiQrDialog = false
+            showHelplinesDialog = false
+            showVoiceMemosDialog = false
+            autoRedialTarget = null
+            sendMyInfoTarget = null
+            showMyCardEditorDialog = false
+            paymentLedgerDialogPrefill = null
+            showPaymentLedgerDialog = false
+            showQuickSnippetsDialog = false
+            showCallQueueBuilderDialog = false
+            showDailyDigestDialog = false
+            showSafeExitDialog = false
+            talkingPointsTarget = null
+            contactCallPrefsTarget = null
+            pendingIntlQuietGuard = null
+            quickAliasTargetNumber = null
+            showQuickAliasReviewDialog = false
+            quickAliasReviewOnlyDue = false
+            showMissedTriageDialog = false
+            pendingTriageDismissOnReminder = null
+            smartCopyTarget = null
+            pendingAccidentalDialUndo = null
+            pendingAccidentalDialConfirm = null
+            tempAllowlistTarget = null
+            pendingCalendarAction = null
+            pendingUpiPicker = null
+            dueReminderAlert = null
+            showLensHubDialog = false
+            viewModel.dismissCallLaterPrompt()
+            viewModel.dismissSharedContactImport()
+            viewModel.closeDialpad()
+            viewModel.setSearchQuery("")
+        }
+    }
 
     fun requestPayNumber(rawNumber: String, payeeName: String? = null) {
         pendingUpiPicker = PaymentLaunchHelper.preparePayNumber(
@@ -642,8 +722,10 @@ fun MainPhoneScreen(
         name: String,
         note: String,
         atMillis: Long,
+        recurrence: com.myphone.dialer.data.CallbackReminderRecurrence =
+            com.myphone.dialer.data.CallbackReminderRecurrence.NONE,
     ) {
-        viewModel.scheduleCallbackReminder(num, name, note, atMillis)
+        viewModel.scheduleCallbackReminder(num, name, note, atMillis, recurrence)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -850,11 +932,22 @@ fun MainPhoneScreen(
         )
     }
 
-    fun placeCallDirect(number: String) {
-        DialerCallController.placeCall(
+    fun placeCallDirect(
+        number: String,
+        dialPrivately: Boolean = false,
+    ): Boolean {
+        if (dialPrivately && number.isNotBlank()) {
+            com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.markNextCallPrivate(
+                rawNumber = number,
+                defaultCountryIso = defaultCountryIso,
+            )
+            Toast.makeText(context, "Dialing privately (won't save to history)", Toast.LENGTH_SHORT).show()
+        }
+        return DialerCallController.placeCall(
             context = context,
             rawNumber = number,
             onShowDeviceInfoDialog = { msg -> deviceInfoDialogMessage = msg },
+            isPrivateDial = dialPrivately,
         )
     }
 
@@ -866,7 +959,11 @@ fun MainPhoneScreen(
             ?: PhoneDisplayFormatter.formatNumberForDisplay(number)
     }
 
-    fun placeCall(number: String) {
+    fun placeCallWithOptions(
+        number: String,
+        dialPrivately: Boolean = false,
+        onDispatched: (() -> Unit)? = null,
+    ): Boolean {
         if (settings.internationalQuietHoursGuardEnabled &&
             !PhoneNumberNormalizer.isEmergencyNumber(number)
         ) {
@@ -880,11 +977,23 @@ fun MainPhoneScreen(
                 }?.displayName
                     ?: viewModel.lookupQuickAlias(number)?.aliasName
                     ?: ""
-                pendingIntlQuietGuard = Triple(number, matchedName, tzStatus)
-                return
+                pendingIntlQuietGuard = PendingIntlQuietGuardState(
+                    number = number,
+                    displayName = matchedName,
+                    status = tzStatus,
+                    dialPrivately = dialPrivately,
+                    onCallDispatched = onDispatched,
+                )
+                return false
             }
         }
-        placeCallDirect(number)
+        val placed = placeCallDirect(number, dialPrivately = dialPrivately)
+        if (placed) onDispatched?.invoke()
+        return placed
+    }
+
+    fun placeCall(number: String) {
+        placeCallWithOptions(number)
     }
 
     fun placeCallGuarded(number: String) {
@@ -897,7 +1006,12 @@ fun MainPhoneScreen(
         val label = resolveCallerDisplayLabel(number)
         when (settings.accidentalDialGuardMode) {
             com.myphone.dialer.data.AccidentalDialGuardMode.UNDO_2S -> {
-                pendingAccidentalDialUndo = number to label
+                undoDialTokenSeq += 1L
+                pendingAccidentalDialUndo = PendingUndoDialState(
+                    token = undoDialTokenSeq,
+                    phoneNumber = number,
+                    callerLabel = label,
+                )
             }
             com.myphone.dialer.data.AccidentalDialGuardMode.CONFIRM_DIALOG -> {
                 pendingAccidentalDialConfirm = number to label
@@ -908,12 +1022,7 @@ fun MainPhoneScreen(
 
     fun dialPrivately(number: String) {
         if (number.isBlank()) return
-        com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.markNextCallPrivate(
-            rawNumber = number,
-            defaultCountryIso = defaultCountryIso,
-        )
-        Toast.makeText(context, "Dialing privately (won't save to history)", Toast.LENGTH_SHORT).show()
-        placeCall(number)
+        placeCallWithOptions(number, dialPrivately = true)
     }
 
     fun sendPolitePing(number: String, customMessage: String = settings.politePingMessage) {
@@ -928,12 +1037,12 @@ fun MainPhoneScreen(
         }
     }
 
-    LaunchedEffect(pendingAccidentalDialUndo) {
+    LaunchedEffect(pendingAccidentalDialUndo?.token) {
         val pending = pendingAccidentalDialUndo ?: return@LaunchedEffect
         kotlinx.coroutines.delay(2_000L)
-        if (pendingAccidentalDialUndo == pending) {
+        if (pendingAccidentalDialUndo?.token == pending.token) {
             pendingAccidentalDialUndo = null
-            placeCall(pending.first)
+            placeCall(pending.phoneNumber)
         }
     }
 
@@ -949,7 +1058,7 @@ fun MainPhoneScreen(
                 contextText = pending.third,
                 channel = PreCallContextChannel.SMS,
                 defaultCountryIso = defaultCountryIso,
-                onPlaceCall = ::placeCall,
+                onPlaceCall = { placeCallDirect(it) },
                 displayName = pending.second,
             )
         }
@@ -959,7 +1068,7 @@ fun MainPhoneScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) {}
 
-    fun handleCallWithContext(
+    fun dispatchPreCallContextNow(
         number: String,
         displayName: String?,
         channel: PreCallContextChannel,
@@ -977,7 +1086,7 @@ fun MainPhoneScreen(
                     contextText = message,
                     channel = PreCallContextChannel.SMS,
                     defaultCountryIso = defaultCountryIso,
-                    onPlaceCall = ::placeCall,
+                    onPlaceCall = { placeCallDirect(it) },
                     displayName = displayName,
                 )
             }
@@ -988,10 +1097,36 @@ fun MainPhoneScreen(
                 contextText = message,
                 channel = channel,
                 defaultCountryIso = defaultCountryIso,
-                onPlaceCall = ::placeCall,
+                onPlaceCall = { placeCallDirect(it) },
                 displayName = displayName,
             )
         }
+    }
+
+    fun handleCallWithContext(
+        number: String,
+        displayName: String?,
+        channel: PreCallContextChannel,
+        message: String,
+    ) {
+        if (settings.internationalQuietHoursGuardEnabled &&
+            !PhoneNumberNormalizer.isEmergencyNumber(number)
+        ) {
+            val tzStatus = com.myphone.dialer.domain.telecom.CountryTimeZoneResolver.evaluateForNumber(
+                rawNumber = number,
+                defaultCountryIso = defaultCountryIso,
+            )
+            if (tzStatus != null && tzStatus.isForeignZone && tzStatus.isOffHours) {
+                pendingIntlQuietGuard = PendingIntlQuietGuardState(
+                    number = number,
+                    displayName = displayName?.takeIf { it.isNotBlank() } ?: resolveCallerDisplayLabel(number),
+                    status = tzStatus,
+                    preCallContext = channel to message,
+                )
+                return
+            }
+        }
+        dispatchPreCallContextNow(number, displayName, channel, message)
     }
 
     BackHandler(enabled = !settings.guestDialerModeEnabled && (subDestination != SubDestination.NONE || dialpadOpen || searchQuery.isNotEmpty())) {
@@ -1009,24 +1144,40 @@ fun MainPhoneScreen(
     if (settings.guestDialerModeEnabled) {
         Box(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
             GuestDialerOverlayScreen(
-                onPlaceCall = ::placeCall,
+                onPlaceCall = { num -> placeCallDirect(num) },
                 onRequestUnlock = {
                     authenticateWithFallback(
                         title = "Unlock MyPhone",
                         subtitle = "Exit Guest Dialer Mode",
+                        requestId = "UNLOCK_GUEST",
                         onVerified = { viewModel.setGuestDialerModeEnabled(false) },
                     )
                 },
             )
+            deviceInfoDialogMessage?.let { msg ->
+                AlertDialog(
+                    onDismissRequest = { deviceInfoDialogMessage = null },
+                    title = { Text("Device Info Code") },
+                    text = { Text(msg) },
+                    confirmButton = {
+                        TextButton(onClick = { deviceInfoDialogMessage = null }) { Text("OK") }
+                    },
+                )
+            }
         }
         return
     }
 
+    val isGlobalVoiceMemosLocked = settings.biometricLockVoiceMemos &&
+        BiometricHub.VOICE_MEMOS !in unlockedBiometricHubs
+    val visibleVoiceNotes = if (isGlobalVoiceMemosLocked) emptyList() else voiceNotes
+
+    Box(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
     AnimatedContent(
         targetState = subDestination,
         transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
         label = "sub_destination",
-        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        modifier = Modifier.fillMaxSize(),
     ) { dest ->
         when (dest) {
             SubDestination.BLOCKED_NUMBERS -> {
@@ -1290,6 +1441,8 @@ fun MainPhoneScreen(
                         starredCalls,
                         contactUpis,
                         ivrShortcuts,
+                        quickAliases,
+                        tempAllowlistEntries,
                     ) {
                         viewModel.readLocalVaultInventory()
                     },
@@ -1446,7 +1599,7 @@ fun MainPhoneScreen(
                         onCancelDeliveryPass = { viewModel.setDeliveryPass(enabled = false) },
                         dismissedOccasionKeys = dismissedOccasionKeys,
                         onDismissOccasion = viewModel::dismissOccasion,
-                        voiceNotes = voiceNotes,
+                        voiceNotes = visibleVoiceNotes,
                         playingVoiceNoteId = playingVoiceNoteId,
                         isRecordingVoiceNote = isRecordingVoiceNote,
                         recordingVoiceTargetNumber = recordingVoiceTargetNumber,
@@ -1485,20 +1638,24 @@ fun MainPhoneScreen(
                         },
                         calendarSuggestions = calendarSuggestions,
                         onAddTalkingPoint = viewModel::addTalkingPoint,
-                        onLogNotePayment = { number, name, amountText, _, noteText ->
+                        onLogNotePayment = { number, name, amountText, currencySymbol, noteText ->
                             viewModel.addPaymentLedgerEntry(
                                 rawNumber = number,
                                 displayName = name,
                                 amountRaw = amountText,
+                                currencySymbol = currencySymbol,
                                 note = noteText,
                             )
                         },
                         defaultReminderDestination = settings.defaultReminderDestination,
                         onScheduleReminderWithRecurrence = { number, name, note, remindAt, recurrence ->
-                            viewModel.scheduleCallbackReminder(number, name, note, remindAt, recurrence)
+                            scheduleReminderWithPermissionCheck(number, name, note, remindAt, recurrence)
                         },
                         dueQuickAliases = dueQuickAliases,
-                        onOpenQuickAliasReview = { showQuickAliasReviewDialog = true },
+                        onOpenQuickAliasReview = {
+                            quickAliasReviewOnlyDue = true
+                            showQuickAliasReviewDialog = true
+                        },
                         onOpenQuickAliasForNumber = { num -> quickAliasTargetNumber = num },
                         onExpectCallForNumber = { num, name -> tempAllowlistTarget = num to name },
                         missedTriageCount = missedTriageItems.size,
@@ -1581,7 +1738,9 @@ fun MainPhoneScreen(
                                 callQueueState?.takeIf { !it.isFinished }?.let { queueState ->
                                     CallQueueBanner(
                                         state = queueState,
-                                        onCallNext = { viewModel.callNextInQueue(::placeCall) },
+                                        onCallNext = {
+                                            viewModel.callNextInQueue { num -> placeCallWithOptions(num) }
+                                        },
                                         onSkip = viewModel::skipCurrentInQueue,
                                         onRemindOneHour = {
                                             viewModel.remindCurrentInQueueOneHour()
@@ -1844,14 +2003,14 @@ fun MainPhoneScreen(
                                             else -> true
                                         }
                                     val followUpVoiceNotes = remember(
-                                        voiceNotes,
+                                        visibleVoiceNotes,
                                         followUp.number,
                                         matchedFollowUpEntry?.id,
                                         followUp.endedAtMillis,
                                         defaultCountryIso,
                                     ) {
                                         VoiceNotesRepository.resolveNotesForFollowUp(
-                                            voiceNotes = voiceNotes,
+                                            voiceNotes = visibleVoiceNotes,
                                             followUpNumber = followUp.number,
                                             matchedCallLogId = matchedFollowUpEntry?.id,
                                             followUpEndedAtMillis = followUp.endedAtMillis,
@@ -1983,6 +2142,7 @@ fun MainPhoneScreen(
                                                                 rawNumber = followUp.number,
                                                                 displayName = who,
                                                                 amountRaw = amountText,
+                                                                currencySymbol = currencySymbol,
                                                                 note = cleanedNote,
                                                             )
                                                             followUpActedNoteKey = followUpKey
@@ -2543,7 +2703,7 @@ fun MainPhoneScreen(
                                             onSendTraiDndReport = { _, _, smsBody, simLabel ->
                                                 viewModel.sendTraiDndReport(smsBody, simLabel)
                                             },
-                                            voiceNotes = voiceNotes,
+                                            voiceNotes = visibleVoiceNotes,
                                             playingVoiceNoteId = playingVoiceNoteId,
                                             isRecordingVoiceNote = isRecordingVoiceNote,
                                             recordingVoiceTargetNumber = recordingVoiceTargetNumber,
@@ -2582,20 +2742,24 @@ fun MainPhoneScreen(
                                             },
                                             calendarSuggestions = calendarSuggestions,
                                             onAddTalkingPoint = viewModel::addTalkingPoint,
-                                            onLogNotePayment = { number, name, amountText, _, noteText ->
+                                            onLogNotePayment = { number, name, amountText, currencySymbol, noteText ->
                                                 viewModel.addPaymentLedgerEntry(
                                                     rawNumber = number,
                                                     displayName = name,
                                                     amountRaw = amountText,
+                                                    currencySymbol = currencySymbol,
                                                     note = noteText,
                                                 )
                                             },
                                             defaultReminderDestination = settings.defaultReminderDestination,
                                             onScheduleReminderWithRecurrence = { number, name, note, remindAt, recurrence ->
-                                                viewModel.scheduleCallbackReminder(number, name, note, remindAt, recurrence)
+                                                scheduleReminderWithPermissionCheck(number, name, note, remindAt, recurrence)
                                             },
                                             dueQuickAliases = dueQuickAliases,
-                                            onOpenQuickAliasReview = { showQuickAliasReviewDialog = true },
+                                            onOpenQuickAliasReview = {
+                                                quickAliasReviewOnlyDue = true
+                                                showQuickAliasReviewDialog = true
+                                            },
                                             onOpenQuickAliasForNumber = { num -> quickAliasTargetNumber = num },
                                             onExpectCallForNumber = { num, name -> tempAllowlistTarget = num to name },
                                             missedTriageCount = missedTriageItems.size,
@@ -2727,50 +2891,51 @@ fun MainPhoneScreen(
                             },
                         )
                     }
+                }
+            }
+        }
+    }
 
-                    pendingAccidentalDialUndo?.let { (numToCall, callerLabel) ->
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.inverseSurface,
-                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .fillMaxWidth()
-                                .testTag("accidental_dial_undo_bar"),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Calling $callerLabel in 2s…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(
-                                    onClick = { pendingAccidentalDialUndo = null },
-                                    modifier = Modifier.testTag("accidental_dial_undo_cancel"),
-                                ) {
-                                    Text("Cancel", color = MaterialTheme.colorScheme.inversePrimary)
-                                }
-                                TextButton(
-                                    onClick = {
-                                        pendingAccidentalDialUndo = null
-                                        placeCall(numToCall)
-                                    },
-                                    modifier = Modifier.testTag("accidental_dial_undo_call_now"),
-                                ) {
-                                    Text("Call now", color = MaterialTheme.colorScheme.inversePrimary)
-                                }
-                            }
-                        }
+        pendingAccidentalDialUndo?.let { pendingUndo ->
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .fillMaxWidth()
+                    .testTag("accidental_dial_undo_bar"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Calling ${pendingUndo.callerLabel} in 2s…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { pendingAccidentalDialUndo = null },
+                        modifier = Modifier.testTag("accidental_dial_undo_cancel"),
+                    ) {
+                        Text("Cancel", color = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                    TextButton(
+                        onClick = {
+                            pendingAccidentalDialUndo = null
+                            placeCall(pendingUndo.phoneNumber)
+                        },
+                        modifier = Modifier.testTag("accidental_dial_undo_call_now"),
+                    ) {
+                        Text("Call now", color = MaterialTheme.colorScheme.inversePrimary)
                     }
                 }
             }
@@ -2891,6 +3056,9 @@ fun MainPhoneScreen(
             onMarkNotSpam = viewModel::markNotSpam,
             onScheduleReminder = { num, name, note, atMillis ->
                 scheduleReminderWithPermissionCheck(num, name, note, atMillis)
+            },
+            onScheduleReminderWithRecurrence = { num, name, note, atMillis, recurrence ->
+                scheduleReminderWithPermissionCheck(num, name, note, atMillis, recurrence)
             },
             stayInTouchCadence = stayInTouchStatuses[freshContact.id]?.cadence ?: StayInTouchCadence.OFF,
             onSelectStayInTouchCadence = { cadence ->
@@ -3801,19 +3969,128 @@ fun MainPhoneScreen(
         )
     }
 
-    pendingIntlQuietGuard?.let { (numberToCall, displayName, tzStatus) ->
+    MainPhoneV128V130Dialogs(
+        context = context,
+        settings = settings,
+        defaultCountryIso = defaultCountryIso,
+        quickAliases = quickAliases,
+        dueQuickAliases = dueQuickAliases,
+        missedTriageItems = missedTriageItems,
+        calendarSuggestions = calendarSuggestions,
+        pendingIntlQuietGuard = pendingIntlQuietGuard,
+        onClearIntlQuietGuard = { pendingIntlQuietGuard = null },
+        dispatchPreCallContextNow = ::dispatchPreCallContextNow,
+        placeCallDirect = ::placeCallDirect,
+        placeCallWithOptions = ::placeCallWithOptions,
+        placeCall = ::placeCall,
+        sendPolitePing = ::sendPolitePing,
+        scheduleReminderWithPermissionCheck = ::scheduleReminderWithPermissionCheck,
+        pendingAccidentalDialConfirm = pendingAccidentalDialConfirm,
+        onClearAccidentalDialConfirm = { pendingAccidentalDialConfirm = null },
+        showMissedTriageDialog = showMissedTriageDialog,
+        onDismissMissedTriageDialog = { showMissedTriageDialog = false },
+        pendingTriageDismissOnReminder = pendingTriageDismissOnReminder,
+        onSetPendingTriageDismissOnReminder = { pendingTriageDismissOnReminder = it },
+        onDismissMissedTriageItem = viewModel::dismissMissedTriageItem,
+        onPresentCallLaterPrompt = viewModel::presentCallLaterPrompt,
+        onDismissCallLaterPrompt = viewModel::dismissCallLaterPrompt,
+        onAddTalkingPoint = viewModel::addTalkingPoint,
+        onLookupQuickAlias = viewModel::lookupQuickAlias,
+        onSaveQuickAlias = viewModel::saveQuickAlias,
+        onDeleteQuickAlias = viewModel::deleteQuickAlias,
+        onPromoteQuickAliasToContact = viewModel::promoteQuickAliasToContact,
+        onSnoozeQuickAlias = viewModel::snoozeQuickAlias,
+        onKeepQuickAliasLocal = viewModel::keepQuickAliasLocal,
+        onAddTempAllowlistPass = viewModel::addTempAllowlistPass,
+        smartCopyTarget = smartCopyTarget,
+        onClearSmartCopyTarget = { smartCopyTarget = null },
+        quickAliasTargetNumber = quickAliasTargetNumber,
+        onClearQuickAliasTargetNumber = { quickAliasTargetNumber = null },
+        showQuickAliasReviewDialog = showQuickAliasReviewDialog,
+        quickAliasReviewOnlyDue = quickAliasReviewOnlyDue,
+        onDismissQuickAliasReviewDialog = {
+            showQuickAliasReviewDialog = false
+            quickAliasReviewOnlyDue = false
+        },
+        tempAllowlistTarget = tempAllowlistTarget,
+        onClearTempAllowlistTarget = { tempAllowlistTarget = null },
+        pendingCallLaterPrompt = pendingCallLaterPrompt,
+    )
+}
+
+@Composable
+private fun MainPhoneV128V130Dialogs(
+    context: android.content.Context,
+    settings: com.myphone.dialer.data.AppSettings,
+    defaultCountryIso: String,
+    quickAliases: List<com.myphone.dialer.data.QuickAlias>,
+    dueQuickAliases: List<com.myphone.dialer.data.QuickAlias>,
+    missedTriageItems: List<com.myphone.dialer.domain.telecom.MissedCallTriageItem>,
+    calendarSuggestions: List<com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion>,
+    pendingIntlQuietGuard: PendingIntlQuietGuardState?,
+    onClearIntlQuietGuard: () -> Unit,
+    dispatchPreCallContextNow: (String, String?, PreCallContextChannel, String) -> Unit,
+    placeCallDirect: (String, Boolean) -> Boolean,
+    placeCallWithOptions: (String, Boolean, (() -> Unit)?) -> Boolean,
+    placeCall: (String) -> Unit,
+    sendPolitePing: (String, String) -> Unit,
+    scheduleReminderWithPermissionCheck: (String, String, String, Long, com.myphone.dialer.data.CallbackReminderRecurrence) -> Unit,
+    pendingAccidentalDialConfirm: Pair<String, String>?,
+    onClearAccidentalDialConfirm: () -> Unit,
+    showMissedTriageDialog: Boolean,
+    onDismissMissedTriageDialog: () -> Unit,
+    pendingTriageDismissOnReminder: Pair<String, Long>?,
+    onSetPendingTriageDismissOnReminder: (Pair<String, Long>?) -> Unit,
+    onDismissMissedTriageItem: (String, Long) -> Unit,
+    onPresentCallLaterPrompt: (String, String, String) -> Unit,
+    onDismissCallLaterPrompt: () -> Unit,
+    onAddTalkingPoint: (String, String) -> Unit,
+    onLookupQuickAlias: (String) -> com.myphone.dialer.data.QuickAlias?,
+    onSaveQuickAlias: (String, String, com.myphone.dialer.data.QuickAliasReminderCadence) -> com.myphone.dialer.data.QuickAlias?,
+    onDeleteQuickAlias: (String) -> Unit,
+    onPromoteQuickAliasToContact: (com.myphone.dialer.data.QuickAlias) -> Boolean,
+    onSnoozeQuickAlias: (String) -> Unit,
+    onKeepQuickAliasLocal: (String) -> Unit,
+    onAddTempAllowlistPass: (String, String, com.myphone.dialer.data.TempAllowlistDuration, Boolean) -> com.myphone.dialer.data.AddTempAllowlistResult,
+    smartCopyTarget: Pair<String, String>?,
+    onClearSmartCopyTarget: () -> Unit,
+    quickAliasTargetNumber: String?,
+    onClearQuickAliasTargetNumber: () -> Unit,
+    showQuickAliasReviewDialog: Boolean,
+    quickAliasReviewOnlyDue: Boolean,
+    onDismissQuickAliasReviewDialog: () -> Unit,
+    tempAllowlistTarget: Pair<String, String>?,
+    onClearTempAllowlistTarget: () -> Unit,
+    pendingCallLaterPrompt: PendingCallLaterPrompt?,
+) {
+    pendingIntlQuietGuard?.let { guard ->
+        val numberToCall = guard.number
+        val displayName = guard.displayName
+        val tzStatus = guard.status
         com.myphone.dialer.ui.components.InternationalQuietHoursDialog(
             phoneNumber = numberToCall,
             displayName = displayName,
             status = tzStatus,
             defaultReminderDestination = settings.defaultReminderDestination,
-            onDismiss = { pendingIntlQuietGuard = null },
+            onDismiss = onClearIntlQuietGuard,
             onCallAnyway = {
-                pendingIntlQuietGuard = null
-                placeCallDirect(numberToCall)
+                onClearIntlQuietGuard()
+                val preContext = guard.preCallContext
+                if (preContext != null) {
+                    dispatchPreCallContextNow(
+                        numberToCall,
+                        displayName,
+                        preContext.first,
+                        preContext.second,
+                    )
+                    guard.onCallDispatched?.invoke()
+                } else {
+                    val placed = placeCallDirect(numberToCall, guard.dialPrivately)
+                    if (placed) guard.onCallDispatched?.invoke()
+                }
             },
             onScheduleNineAm = {
-                pendingIntlQuietGuard = null
+                onClearIntlQuietGuard()
                 val targetMillis = tzStatus.nextNineAmMillis.takeIf { it > System.currentTimeMillis() }
                     ?: com.myphone.dialer.domain.telecom.CountryTimeZoneResolver.computeNextNineAmMillis(tzStatus.destinationZoneId)
                 val note = "9:00 AM in ${tzStatus.countryLabel}"
@@ -3826,7 +4103,13 @@ fun MainPhoneScreen(
                         remindAtMillis = targetMillis,
                     )
                     if (!launched) {
-                        viewModel.scheduleCallbackReminder(numberToCall, displayName, note, targetMillis)
+                        scheduleReminderWithPermissionCheck(
+                            numberToCall,
+                            displayName,
+                            note,
+                            targetMillis,
+                            com.myphone.dialer.data.CallbackReminderRecurrence.NONE,
+                        )
                         Toast.makeText(
                             context,
                             "No Calendar app found — reminder set for ${tzStatus.nextNineAmLocalTimeLabel}",
@@ -3834,7 +4117,13 @@ fun MainPhoneScreen(
                         ).show()
                     }
                 } else {
-                    viewModel.scheduleCallbackReminder(numberToCall, displayName, note, targetMillis)
+                    scheduleReminderWithPermissionCheck(
+                        numberToCall,
+                        displayName,
+                        note,
+                        targetMillis,
+                        com.myphone.dialer.data.CallbackReminderRecurrence.NONE,
+                    )
                     Toast.makeText(
                         context,
                         "Callback reminder set for ${tzStatus.nextNineAmLocalTimeLabel} (9 AM in ${tzStatus.countryLabel})",
@@ -3843,15 +4132,15 @@ fun MainPhoneScreen(
                 }
             },
             onPolitePing = {
-                pendingIntlQuietGuard = null
-                sendPolitePing(numberToCall)
+                onClearIntlQuietGuard()
+                sendPolitePing(numberToCall, settings.politePingMessage)
             },
         )
     }
 
     pendingAccidentalDialConfirm?.let { (numToCall, callerLabel) ->
         AlertDialog(
-            onDismissRequest = { pendingAccidentalDialConfirm = null },
+            onDismissRequest = onClearAccidentalDialConfirm,
             shape = MaterialTheme.shapes.large,
             modifier = Modifier.testTag("accidental_dial_confirm_dialog"),
             title = { Text("Place call?") },
@@ -3864,7 +4153,7 @@ fun MainPhoneScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pendingAccidentalDialConfirm = null
+                        onClearAccidentalDialConfirm()
                         placeCall(numToCall)
                     },
                     modifier = Modifier.testTag("accidental_dial_confirm_call"),
@@ -3873,7 +4162,7 @@ fun MainPhoneScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingAccidentalDialConfirm = null }) {
+                TextButton(onClick = onClearAccidentalDialConfirm) {
                     Text("Cancel")
                 }
             },
@@ -3883,30 +4172,27 @@ fun MainPhoneScreen(
     if (showMissedTriageDialog) {
         com.myphone.dialer.ui.components.MissedCallTriageDialog(
             items = missedTriageItems,
-            onDismiss = { showMissedTriageDialog = false },
+            onDismiss = onDismissMissedTriageDialog,
             onCallBack = { item ->
-                viewModel.dismissMissedTriageItem(item.phoneKey)
-                showMissedTriageDialog = false
-                placeCall(item.phoneNumber)
+                onDismissMissedTriageDialog()
+                placeCallWithOptions(item.phoneNumber, false) {
+                    onDismissMissedTriageItem(item.phoneKey, item.latestTimestampMillis)
+                }
             },
             onPolitePing = { item ->
-                viewModel.dismissMissedTriageItem(item.phoneKey)
+                onDismissMissedTriageItem(item.phoneKey, item.latestTimestampMillis)
                 sendPolitePing(
-                    number = item.phoneNumber,
-                    customMessage = com.myphone.dialer.domain.telecom.PolitePingHelper.MISSED_CALL_PING_MESSAGE,
+                    item.phoneNumber,
+                    com.myphone.dialer.domain.telecom.PolitePingHelper.MISSED_CALL_PING_MESSAGE,
                 )
             },
             onRemindLater = { item ->
-                viewModel.dismissMissedTriageItem(item.phoneKey)
-                showMissedTriageDialog = false
-                viewModel.presentCallLaterPrompt(
-                    phoneNumber = item.phoneNumber,
-                    displayName = item.displayName,
-                    initialNote = "Missed call follow-up",
-                )
+                onDismissMissedTriageDialog()
+                onSetPendingTriageDismissOnReminder(item.phoneKey to item.latestTimestampMillis)
+                onPresentCallLaterPrompt(item.phoneNumber, item.displayName, "Missed call follow-up")
             },
             onMarkHandled = { item ->
-                viewModel.dismissMissedTriageItem(item.phoneKey)
+                onDismissMissedTriageItem(item.phoneKey, item.latestTimestampMillis)
             },
         )
     }
@@ -3916,7 +4202,7 @@ fun MainPhoneScreen(
             rawNumber = rawNum,
             displayName = name,
             defaultCountryIso = defaultCountryIso,
-            onDismiss = { smartCopyTarget = null },
+            onDismiss = onClearSmartCopyTarget,
             onCopyOption = { label, value ->
                 com.myphone.dialer.domain.telecom.SmartCopyFormatter.copyToClipboard(context, label, value)
                 Toast.makeText(context, "Copied: $value", Toast.LENGTH_SHORT).show()
@@ -3926,16 +4212,16 @@ fun MainPhoneScreen(
 
     quickAliasTargetNumber?.let { targetNum ->
         val existingAlias = remember(targetNum, quickAliases) {
-            viewModel.lookupQuickAlias(targetNum)
+            onLookupQuickAlias(targetNum)
         }
         com.myphone.dialer.ui.components.QuickAliasDialog(
             phoneNumber = targetNum,
             existingAlias = existingAlias,
             defaultCadence = settings.defaultQuickAliasCadence,
-            onDismiss = { quickAliasTargetNumber = null },
+            onDismiss = onClearQuickAliasTargetNumber,
             onSave = { aliasName, cadence ->
-                viewModel.saveQuickAlias(targetNum, aliasName, cadence)
-                quickAliasTargetNumber = null
+                onSaveQuickAlias(targetNum, aliasName, cadence)
+                onClearQuickAliasTargetNumber()
                 Toast.makeText(
                     context,
                     "Quick Alias saved ($aliasName)",
@@ -3944,8 +4230,8 @@ fun MainPhoneScreen(
             },
             onDelete = if (existingAlias != null) {
                 {
-                    viewModel.deleteQuickAlias(existingAlias.phoneKey)
-                    quickAliasTargetNumber = null
+                    onDeleteQuickAlias(existingAlias.phoneKey)
+                    onClearQuickAliasTargetNumber()
                     Toast.makeText(context, "Quick Alias removed", Toast.LENGTH_SHORT).show()
                 }
             } else {
@@ -3955,12 +4241,12 @@ fun MainPhoneScreen(
     }
 
     if (showQuickAliasReviewDialog) {
-        val reviewList = dueQuickAliases.ifEmpty { quickAliases }
+        val reviewList = if (quickAliasReviewOnlyDue) dueQuickAliases else quickAliases
         com.myphone.dialer.ui.components.QuickAliasReviewDialog(
             aliases = reviewList,
-            onDismiss = { showQuickAliasReviewDialog = false },
+            onDismiss = onDismissQuickAliasReviewDialog,
             onPromoteToContact = { alias ->
-                val ok = viewModel.promoteQuickAliasToContact(alias)
+                val ok = onPromoteQuickAliasToContact(alias)
                 Toast.makeText(
                     context,
                     if (ok) "Saved ${alias.aliasName} permanently to Contacts" else "Unable to save contact",
@@ -3968,7 +4254,7 @@ fun MainPhoneScreen(
                 ).show()
             },
             onSnooze = { alias ->
-                viewModel.snoozeQuickAlias(alias.phoneKey)
+                onSnoozeQuickAlias(alias.phoneKey)
                 Toast.makeText(
                     context,
                     "Snoozed reminder for ${alias.aliasName}",
@@ -3976,7 +4262,7 @@ fun MainPhoneScreen(
                 ).show()
             },
             onKeepLocal = { alias ->
-                viewModel.keepQuickAliasLocal(alias.phoneKey)
+                onKeepQuickAliasLocal(alias.phoneKey)
                 Toast.makeText(
                     context,
                     "Kept ${alias.aliasName} local-only",
@@ -3984,7 +4270,7 @@ fun MainPhoneScreen(
                 ).show()
             },
             onDelete = { alias ->
-                viewModel.deleteQuickAlias(alias.phoneKey)
+                onDeleteQuickAlias(alias.phoneKey)
                 Toast.makeText(context, "Deleted ${alias.aliasName}", Toast.LENGTH_SHORT).show()
             },
         )
@@ -3994,11 +4280,11 @@ fun MainPhoneScreen(
         com.myphone.dialer.ui.components.TempAllowlistDialog(
             initialPattern = num,
             initialLabel = label,
-            onDismiss = { tempAllowlistTarget = null },
+            onDismiss = onClearTempAllowlistTarget,
             onConfirm = { rawPattern, passLabel, duration, breakThroughSilent ->
-                when (val result = viewModel.addTempAllowlistPass(rawPattern, passLabel, duration, breakThroughSilent)) {
+                when (val result = onAddTempAllowlistPass(rawPattern, passLabel, duration, breakThroughSilent)) {
                     is com.myphone.dialer.data.AddTempAllowlistResult.Success -> {
-                        tempAllowlistTarget = null
+                        onClearTempAllowlistTarget()
                         Toast.makeText(
                             context,
                             "VIP Pass active for ${result.entry.rawPattern} (${duration.displayName})",
@@ -4018,30 +4304,42 @@ fun MainPhoneScreen(
             phoneNumber = prompt.phoneNumber,
             displayName = prompt.displayName,
             initialNote = prompt.initialNote,
-            onDismiss = viewModel::dismissCallLaterPrompt,
+            onDismiss = {
+                onSetPendingTriageDismissOnReminder(null)
+                onDismissCallLaterPrompt()
+            },
             onConfirm = { noteText, remindAtMillis ->
-                viewModel.scheduleCallbackReminder(
-                    phoneNumber = prompt.phoneNumber,
-                    displayName = prompt.displayName,
-                    noteText = noteText,
-                    remindAtMillis = remindAtMillis,
+                scheduleReminderWithPermissionCheck(
+                    prompt.phoneNumber,
+                    prompt.displayName,
+                    noteText,
+                    remindAtMillis,
+                    com.myphone.dialer.data.CallbackReminderRecurrence.NONE,
                 )
-                viewModel.dismissCallLaterPrompt()
+                pendingTriageDismissOnReminder?.let { (key, ts) ->
+                    onDismissMissedTriageItem(key, ts)
+                    onSetPendingTriageDismissOnReminder(null)
+                }
+                onDismissCallLaterPrompt()
                 Toast.makeText(context, "Callback reminder saved", Toast.LENGTH_SHORT).show()
             },
             onConfirmWithRecurrence = { noteText, remindAtMillis, recurrence ->
-                viewModel.scheduleCallbackReminder(
-                    phoneNumber = prompt.phoneNumber,
-                    displayName = prompt.displayName,
-                    noteText = noteText,
-                    remindAtMillis = remindAtMillis,
-                    recurrence = recurrence,
+                scheduleReminderWithPermissionCheck(
+                    prompt.phoneNumber,
+                    prompt.displayName,
+                    noteText,
+                    remindAtMillis,
+                    recurrence,
                 )
-                viewModel.dismissCallLaterPrompt()
+                pendingTriageDismissOnReminder?.let { (key, ts) ->
+                    onDismissMissedTriageItem(key, ts)
+                    onSetPendingTriageDismissOnReminder(null)
+                }
+                onDismissCallLaterPrompt()
                 Toast.makeText(context, "Callback reminder saved", Toast.LENGTH_SHORT).show()
             },
             calendarSuggestions = calendarSuggestions,
-            onAddTalkingPoint = { text -> viewModel.addTalkingPoint(prompt.phoneNumber, text) },
+            onAddTalkingPoint = { text -> onAddTalkingPoint(prompt.phoneNumber, text) },
             defaultDestination = settings.defaultReminderDestination,
         )
     }

@@ -26,7 +26,6 @@ import com.myphone.dialer.ui.theme.InCallStatusAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
 @Composable
 fun ContactAvatar(
@@ -57,7 +56,7 @@ fun ContactAvatar(
     }
 
     val key = displayName?.takeIf { it.isNotBlank() } ?: number
-    val paletteIndex = abs(key.hashCode()) % AvatarPalette.size
+    val paletteIndex = Math.floorMod(key.hashCode(), AvatarPalette.size)
     val (bg, fg) = AvatarPalette[paletteIndex]
     val initial = displayName?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
 

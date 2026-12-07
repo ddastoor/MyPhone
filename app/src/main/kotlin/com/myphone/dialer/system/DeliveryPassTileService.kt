@@ -31,27 +31,38 @@ class DeliveryPassTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val app = applicationContext as? MyPhoneApplication ?: return
-        val settings = app.container.settingsRepository.readSnapshotBlocking()
-        val nextActive = !settings.isDeliveryPassActive()
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                app.container.settingsRepository.setDeliveryPass(
-                    enabled = nextActive,
-                    durationMillis = DEFAULT_PASS_DURATION_MILLIS,
-                )
+        val runAction = {
+            val app = applicationContext as? MyPhoneApplication
+            if (app != null) {
+                val settings = app.container.settingsRepository.readSnapshotBlocking()
+                if (!settings.guestDialerModeEnabled) {
+                    val nextActive = !settings.isDeliveryPassActive()
+                    runCatching {
+                        runBlocking(Dispatchers.IO) {
+                            app.container.settingsRepository.setDeliveryPass(
+                                enabled = nextActive,
+                                durationMillis = DEFAULT_PASS_DURATION_MILLIS,
+                            )
+                        }
+                    }
+                    val remaining = if (nextActive) 30 else 0
+                    updateTileStateForContext(
+                        context = applicationContext,
+                        tile = qsTile,
+                        active = nextActive,
+                        remainingMinutes = remaining,
+                    )
+                    AppShortcutsPublisher.publish(applicationContext)
+                    SpeedDialWidgetProvider.updateAll(applicationContext)
+                    FollowUpWidgetProvider.updateAll(applicationContext)
+                }
             }
         }
-        val remaining = if (nextActive) 30 else 0
-        updateTileStateForContext(
-            context = applicationContext,
-            tile = qsTile,
-            active = nextActive,
-            remainingMinutes = remaining,
-        )
-        AppShortcutsPublisher.publish(applicationContext)
-        SpeedDialWidgetProvider.updateAll(applicationContext)
-        FollowUpWidgetProvider.updateAll(applicationContext)
+        if (isLocked) {
+            unlockAndRun(runAction)
+        } else {
+            runAction()
+        }
     }
 
     override fun onDestroy() {

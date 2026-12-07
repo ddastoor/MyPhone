@@ -102,14 +102,15 @@ class CallLogRepository(
                 BlockReason.UNKNOWN_OR_PRIVATE -> "Blocked unknown/private"
                 BlockReason.SUSPECTED_SPAM -> "Blocked suspected spam"
             }
+            val resolvedName = contactsRepository.lookupDisplayName(blocked.rawNumber)
             CallLogEntry(
                 id = -1_000_000L - blocked.id,
                 number = blocked.rawNumber,
-                cachedName = contactsRepository.lookupDisplayName(blocked.rawNumber),
+                cachedName = resolvedName,
                 type = CallDirectionType.BLOCKED,
                 timestampMillis = blocked.timestampMillis,
                 durationSeconds = 0L,
-                isKnownContact = false,
+                isKnownContact = !resolvedName.isNullOrBlank(),
                 blockReasonLabel = reasonLabel,
                 isLocalOnly = true,
             )
@@ -502,15 +503,15 @@ class CallLogRepository(
     ): Int {
         val clean = rawNumber.trim()
         if (clean.isEmpty()) return 0
-        val cutoff = (sinceMillis - 15_000L).coerceAtLeast(0L)
+        val cutoff = (sinceMillis - 2_000L).coerceAtLeast(0L)
         var deleted = 0
 
-        // 1. Delete matching local call log rows
+        // 1. Delete matching outgoing local call log rows
         val localIds = mutableListOf<Long>()
         runCatching {
             dbHelper.readableDatabase.rawQuery(
-                "SELECT id, number FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS} WHERE timestamp_millis >= ?",
-                arrayOf(cutoff.toString()),
+                "SELECT id, number FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS} WHERE timestamp_millis >= ? AND call_type = ?",
+                arrayOf(cutoff.toString(), CallDirectionType.OUTGOING.name),
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
@@ -529,15 +530,15 @@ class CallLogRepository(
             }
         }
 
-        // 2. Delete matching system CallLog.Calls rows when WRITE_CALL_LOG is granted
+        // 2. Delete matching outgoing system CallLog.Calls rows when WRITE_CALL_LOG is granted
         if (hasWriteCallLogPermission()) {
             runCatching {
                 val sysIds = mutableListOf<Long>()
                 context.contentResolver.query(
                     CallLog.Calls.CONTENT_URI,
                     arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER),
-                    "${CallLog.Calls.DATE} >= ?",
-                    arrayOf(cutoff.toString()),
+                    "${CallLog.Calls.DATE} >= ? AND ${CallLog.Calls.TYPE} = ?",
+                    arrayOf(cutoff.toString(), CallLog.Calls.OUTGOING_TYPE.toString()),
                     "${CallLog.Calls.DATE} DESC",
                 )?.use { cursor ->
                     while (cursor.moveToNext()) {

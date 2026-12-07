@@ -1006,8 +1006,7 @@ class VaultBackupRepository(
             runCatching {
                 val repo = tempAllowlistRepository
                 if (repo != null && payload.tempAllowlist.isNotEmpty()) {
-                    val before = repo.getAllActiveSnapshot(nowMillis).size
-                    repo.restoreEntries(
+                    tempAllowlistRestored = repo.restoreEntries(
                         payload.tempAllowlist.map { dto ->
                             TempAllowlistEntry(
                                 rawPattern = dto.rawPattern,
@@ -1021,7 +1020,6 @@ class VaultBackupRepository(
                         },
                         nowMillis = nowMillis,
                     )
-                    tempAllowlistRestored = (repo.getAllActiveSnapshot(nowMillis).size - before).coerceAtLeast(0)
                 }
             }.onFailure {
                 skipped.add("Temporary VIP allowlist")
@@ -1142,8 +1140,7 @@ class VaultBackupRepository(
             runCatching {
                 val repo = quickAliasesRepository
                 if (repo != null && payload.quickAliases.isNotEmpty()) {
-                    val before = repo.getAllAliasesSnapshot().size
-                    repo.restoreAliases(
+                    quickAliasesRestored = repo.restoreAliases(
                         payload.quickAliases.map { dto ->
                             val cadence = QuickAliasReminderCadence.entries.firstOrNull { it.name == dto.reminderCadence }
                                 ?: QuickAliasReminderCadence.MONTHLY
@@ -1158,7 +1155,6 @@ class VaultBackupRepository(
                             )
                         },
                     )
-                    quickAliasesRestored = (repo.getAllAliasesSnapshot().size - before).coerceAtLeast(0)
                 }
             }.onFailure { skipped.add("Quick aliases") }
             runCatching { speedDialRepository.refresh() }

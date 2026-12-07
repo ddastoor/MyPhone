@@ -21,30 +21,41 @@ class SafeExitTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val app = application as? MyPhoneApplication ?: return
-        val pending = SafeExitCallScheduler.getScheduledState(app)
-        if (pending != null) {
-            SafeExitCallScheduler.cancel(app)
-            Toast.makeText(app, "Safe Exit call cancelled", Toast.LENGTH_SHORT).show()
-        } else {
-            val settings = app.container.settingsRepository.readSnapshotBlocking()
-            val delaySec = settings.safeExitDelaySeconds.coerceIn(5, 600)
-            val callerName = settings.safeExitCallerName.ifBlank { "Office" }
-            val scheduled = SafeExitCallScheduler.schedule(
-                context = app,
-                callerName = callerName,
-                callerSubtitle = "Mobile",
-                delaySeconds = delaySec,
-            )
-            if (scheduled != null) {
-                Toast.makeText(
-                    app,
-                    "Safe Exit call from $callerName in ${delaySec}s",
-                    Toast.LENGTH_SHORT,
-                ).show()
+        val runAction = {
+            val app = application as? MyPhoneApplication
+            if (app != null) {
+                val settings = app.container.settingsRepository.readSnapshotBlocking()
+                if (!settings.guestDialerModeEnabled) {
+                    val pending = SafeExitCallScheduler.getScheduledState(app)
+                    if (pending != null) {
+                        SafeExitCallScheduler.cancel(app)
+                        Toast.makeText(app, "Safe Exit call cancelled", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val delaySec = settings.safeExitDelaySeconds.coerceIn(5, 600)
+                        val callerName = settings.safeExitCallerName.ifBlank { "Office" }
+                        val scheduled = SafeExitCallScheduler.schedule(
+                            context = app,
+                            callerName = callerName,
+                            callerSubtitle = "Mobile",
+                            delaySeconds = delaySec,
+                        )
+                        if (scheduled != null) {
+                            Toast.makeText(
+                                app,
+                                "Safe Exit call from $callerName in ${delaySec}s",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                    syncTileState()
+                }
             }
         }
-        syncTileState()
+        if (isLocked) {
+            unlockAndRun(runAction)
+        } else {
+            runAction()
+        }
     }
 
     private fun syncTileState() {

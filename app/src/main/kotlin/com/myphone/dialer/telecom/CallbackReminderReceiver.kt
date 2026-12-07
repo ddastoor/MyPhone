@@ -4,7 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.CallbackReminderRecurrence
 import com.myphone.dialer.data.CallbackReminderStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class CallbackReminderReceiver : BroadcastReceiver() {
 
@@ -13,50 +17,86 @@ class CallbackReminderReceiver : BroadcastReceiver() {
         if (reminderId <= 0L) return
 
         val app = context.applicationContext as? MyPhoneApplication ?: return
-        val repo = app.container.callbackRemindersRepository
+        val action = intent.action ?: return
 
-        when (intent.action) {
-            ACTION_TRIGGER_REMINDER -> {
-                val reminder = repo.getReminderById(reminderId) ?: return
-                if (reminder.status == CallbackReminderStatus.PENDING) {
-                    CallbackReminderScheduler.dispatchReminderAlert(
-                        context = context,
-                        reminder = reminder,
-                        forceNotify = true,
-                    )
+        val work = {
+            val repo = app.container.callbackRemindersRepository
+            when (action) {
+                ACTION_TRIGGER_REMINDER -> {
+                    val reminder = repo.getReminderById(reminderId)
+                    if (reminder != null && reminder.status == CallbackReminderStatus.PENDING) {
+                        CallbackReminderScheduler.dispatchReminderAlert(
+                            context = app,
+                            reminder = reminder,
+                            forceNotify = true,
+                        )
+                        // Advance recurring reminders right away so tapping/ignoring the notification
+                        // or rebooting later never strands the recurrence in the past.
+                        if (reminder.recurrence != CallbackReminderRecurrence.NONE) {
+                            val nextRecurring = repo.completeOrAdvanceReminder(reminderId)
+                            if (nextRecurring != null) {
+                                CallbackReminderScheduler.schedule(app, nextRecurring)
+                            }
+                        }
+                    }
                 }
-            }
 
-            ACTION_CALL_NOW -> {
-                val reminder = repo.getReminderById(reminderId)
-                val placed = if (reminder != null && reminder.phoneNumber.isNotBlank()) {
-                    DialerCallController.placeCall(context, reminder.phoneNumber)
-                } else {
-                    false
+                ACTION_CALL_NOW -> {
+                    val reminder = repo.getReminderById(reminderId)
+                    val placed = if (reminder != null && reminder.phoneNumber.isNotBlank()) {
+                        DialerCallController.placeCall(app, reminder.phoneNumber)
+                    } else {
+                        false
+                    }
+                    if (placed && reminder != null) {
+                        CallbackReminderScheduler.clearAlerted(app, reminderId)
+                        CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+                        val alreadyAdvanced = reminder.recurrence != CallbackReminderRecurrence.NONE &&
+                            reminder.remindAtMillis > System.currentTimeMillis()
+                        if (!alreadyAdvanced) {
+                            val nextRecurring = repo.completeOrAdvanceReminder(reminderId)
+                            if (nextRecurring != null) {
+                                CallbackReminderScheduler.schedule(app, nextRecurring)
+                            }
+                        }
+                    }
                 }
-                if (placed) {
-                    CallbackReminderScheduler.clearAlerted(context, reminderId)
-                    CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
-                    val nextRecurring = repo.completeOrAdvanceReminder(reminderId)
-                    if (nextRecurring != null) {
-                        CallbackReminderScheduler.schedule(context, nextRecurring)
+
+                ACTION_SNOOZE_15M -> {
+                    CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+                    CallbackReminderScheduler.clearAlerted(app, reminderId)
+                    val updated = repo.snoozeReminder(reminderId, snoozeMinutes = 15)
+                    if (updated != null) {
+                        CallbackReminderScheduler.schedule(app, updated)
+                    }
+                }
+
+                ACTION_DISMISS -> {
+                    val reminder = repo.getReminderById(reminderId)
+                    CallbackReminderScheduler.clearAlerted(app, reminderId)
+                    CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+                    val alreadyAdvanced = reminder != null &&
+                        reminder.recurrence != CallbackReminderRecurrence.NONE &&
+                        reminder.remindAtMillis > System.currentTimeMillis()
+                    if (!alreadyAdvanced) {
+                        val nextRecurring = repo.dismissOrAdvanceReminder(reminderId)
+                        if (nextRecurring != null) {
+                            CallbackReminderScheduler.schedule(app, nextRecurring)
+                        }
                     }
                 }
             }
+        }
 
-            ACTION_SNOOZE_15M -> {
-                CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
-                CallbackReminderScheduler.clearAlerted(context, reminderId)
-                val updated = repo.snoozeReminder(reminderId, snoozeMinutes = 15) ?: return
-                CallbackReminderScheduler.schedule(context, updated)
-            }
-
-            ACTION_DISMISS -> {
-                CallbackReminderScheduler.clearAlerted(context, reminderId)
-                CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
-                val nextRecurring = repo.dismissOrAdvanceReminder(reminderId)
-                if (nextRecurring != null) {
-                    CallbackReminderScheduler.schedule(context, nextRecurring)
+        val pendingResult = runCatching { goAsync() }.getOrNull()
+        if (pendingResult == null) {
+            work()
+        } else {
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    work()
+                } finally {
+                    pendingResult.finish()
                 }
             }
         }

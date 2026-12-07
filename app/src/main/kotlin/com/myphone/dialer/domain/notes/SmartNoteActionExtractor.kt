@@ -62,8 +62,13 @@ object SmartNoteActionExtractor {
         RegexOption.IGNORE_CASE,
     )
 
-    private val DAY_TIME_REGEX = Regex(
-        """\b(today|tomorrow|tmrw|tonight|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(?:\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?\b""",
+    private val DAY_WITH_INLINE_TIME_REGEX = Regex(
+        """\b(today|tomorrow|tmrw|tonight|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+(?:at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?|(\d{1,2}):(\d{2})\s*(am|pm)?|(\d{1,2})\s*(am|pm))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val DAY_ONLY_REGEX = Regex(
+        """\b(today|tomorrow|tmrw|tonight|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -73,7 +78,7 @@ object SmartNoteActionExtractor {
     )
 
     private val PAYMENT_REGEX = Regex(
-        """(?:(₹|\$|€|£)\s*|(?:\b(?:rs\.?|inr)\s*))(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""",
+        """(?:(₹|\$|€|£)\s*|(?:\b(?:rs\.?|inr)\s*))(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?!\d)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -186,50 +191,74 @@ object SmartNoteActionExtractor {
             )
         }
 
-        DAY_TIME_REGEX.find(text)?.let { match ->
+        val today = nowZoned.toLocalDate()
+        for (match in DAY_WITH_INLINE_TIME_REGEX.findAll(text)) {
             val dayToken = match.groupValues[1].lowercase(Locale.ROOT)
             val hourRaw = match.groupValues[2].toIntOrNull()
-            val minRaw = match.groupValues[3].toIntOrNull() ?: 0
-            val amPm = match.groupValues[4].lowercase(Locale.ROOT)
+                ?: match.groupValues[5].toIntOrNull()
+                ?: match.groupValues[8].toIntOrNull()
+                ?: continue
+            val minRaw = match.groupValues[3].toIntOrNull()
+                ?: match.groupValues[6].toIntOrNull()
+                ?: 0
+            val amPm = (match.groupValues[4].ifEmpty {
+                match.groupValues[7].ifEmpty { match.groupValues[9] }
+            }).lowercase(Locale.ROOT)
 
-            val today = nowZoned.toLocalDate()
             val targetDate: LocalDate = when {
                 dayToken == "today" || dayToken == "tonight" -> today
                 dayToken == "tomorrow" || dayToken == "tmrw" -> today.plusDays(1)
-                else -> nextDayOfWeek(today, parseDayOfWeek(dayToken) ?: return@let)
+                else -> nextDayOfWeek(today, parseDayOfWeek(dayToken) ?: continue)
             }
-            val targetTime: LocalTime = if (hourRaw != null) {
-                val effectiveAmPm = if (dayToken == "tonight" && amPm.isEmpty() && hourRaw in 1..11) "pm" else amPm
-                resolveClockTime(hourRaw, minRaw, effectiveAmPm) ?: return@let
+            val effectiveAmPm = if (dayToken == "tonight" && amPm.isEmpty() && hourRaw in 1..11) "pm" else amPm
+            val targetTime = resolveClockTime(hourRaw, minRaw, effectiveAmPm) ?: continue
+            return buildDayTimeAction(
+                today = today,
+                targetDate = targetDate,
+                targetTime = targetTime,
+                nowZoned = nowZoned,
+                zoneId = zoneId,
+                timeFmt = timeFmt,
+                matchedPhrase = match.value,
+            )
+        }
+
+        val dayMatches = DAY_ONLY_REGEX.findAll(text).toList()
+        if (dayMatches.isNotEmpty()) {
+            val explicitMatch = EXPLICIT_AT_TIME_REGEX.find(text)
+            val chosenDayMatch = if (explicitMatch != null) {
+                dayMatches.lastOrNull { it.range.first <= explicitMatch.range.first } ?: dayMatches.first()
             } else {
-                // If an explicit "at <time>" exists elsewhere in the note (e.g. "Sent quote today, call back at 4pm"), honor it
-                val explicitTime = EXPLICIT_AT_TIME_REGEX.find(text)?.let { m ->
+                dayMatches.first()
+            }
+            val dayToken = chosenDayMatch.groupValues[1].lowercase(Locale.ROOT)
+            val targetDate: LocalDate? = when {
+                dayToken == "today" || dayToken == "tonight" -> today
+                dayToken == "tomorrow" || dayToken == "tmrw" -> today.plusDays(1)
+                else -> parseDayOfWeek(dayToken)?.let { nextDayOfWeek(today, it) }
+            }
+            if (targetDate != null) {
+                val explicitTime = explicitMatch?.let { m ->
                     val h = m.groupValues[1].toIntOrNull() ?: return@let null
                     val min = m.groupValues[2].toIntOrNull() ?: 0
                     val ap = m.groupValues[3].lowercase(Locale.ROOT)
                     resolveClockTime(h, min, ap)
                 }
-                explicitTime ?: if (dayToken == "tonight") {
+                val targetTime = explicitTime ?: if (dayToken == "tonight") {
                     LocalTime.of(20, 0)
                 } else {
                     LocalTime.of(10, 0)
                 }
+                return buildDayTimeAction(
+                    today = today,
+                    targetDate = targetDate,
+                    targetTime = targetTime,
+                    nowZoned = nowZoned,
+                    zoneId = zoneId,
+                    timeFmt = timeFmt,
+                    matchedPhrase = chosenDayMatch.value,
+                )
             }
-            var targetDateTime = LocalDateTime.of(targetDate, targetTime)
-            if (targetDate == today && !targetDateTime.isAfter(nowZoned.toLocalDateTime())) {
-                targetDateTime = targetDateTime.plusDays(1)
-            }
-            val millis = targetDateTime.atZone(zoneId).toInstant().toEpochMilli()
-            val dayLabel = when (targetDateTime.toLocalDate()) {
-                today -> "Today"
-                today.plusDays(1) -> "Tomorrow"
-                else -> targetDateTime.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
-            }
-            return ExtractedTimeAction(
-                triggerAtMillis = millis,
-                displayLabel = "$dayLabel ${targetDateTime.format(timeFmt)}",
-                matchedPhrase = match.value,
-            )
         }
 
         EXPLICIT_AT_TIME_REGEX.find(text)?.let { match ->
@@ -252,6 +281,32 @@ object SmartNoteActionExtractor {
         }
 
         return null
+    }
+
+    private fun buildDayTimeAction(
+        today: LocalDate,
+        targetDate: LocalDate,
+        targetTime: LocalTime,
+        nowZoned: java.time.ZonedDateTime,
+        zoneId: ZoneId,
+        timeFmt: DateTimeFormatter,
+        matchedPhrase: String,
+    ): ExtractedTimeAction {
+        var targetDateTime = LocalDateTime.of(targetDate, targetTime)
+        if (targetDate == today && !targetDateTime.isAfter(nowZoned.toLocalDateTime())) {
+            targetDateTime = targetDateTime.plusDays(1)
+        }
+        val millis = targetDateTime.atZone(zoneId).toInstant().toEpochMilli()
+        val dayLabel = when (targetDateTime.toLocalDate()) {
+            today -> "Today"
+            today.plusDays(1) -> "Tomorrow"
+            else -> targetDateTime.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+        }
+        return ExtractedTimeAction(
+            triggerAtMillis = millis,
+            displayLabel = "$dayLabel ${targetDateTime.format(timeFmt)}",
+            matchedPhrase = matchedPhrase,
+        )
     }
 
     private fun extractPaymentAction(text: String): ExtractedPaymentAction? {

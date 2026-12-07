@@ -31,6 +31,7 @@ tags:
     element:
       id: "contact_remind_button"
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: "contact_remind_button"
 - tapOn: "Remind me to call back"

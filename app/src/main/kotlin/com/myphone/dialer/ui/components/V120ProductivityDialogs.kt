@@ -382,13 +382,13 @@ fun MyCardEditDialog(
         upiId: String,
     ) -> Unit,
 ) {
-    var name by remember(settings) { mutableStateOf(settings.personalUpiName) }
-    var phone by remember(settings) { mutableStateOf(settings.myCardPhone) }
-    var email by remember(settings) { mutableStateOf(settings.myCardEmail) }
-    var homeAddress by remember(settings) { mutableStateOf(settings.myCardHomeAddress) }
-    var officeAddress by remember(settings) { mutableStateOf(settings.myCardOfficeAddress) }
-    var mapLink by remember(settings) { mutableStateOf(settings.myCardMapLink) }
-    var upiId by remember(settings) { mutableStateOf(settings.personalUpiId) }
+    var name by remember(settings.personalUpiName) { mutableStateOf(settings.personalUpiName) }
+    var phone by remember(settings.myCardPhone) { mutableStateOf(settings.myCardPhone) }
+    var email by remember(settings.myCardEmail) { mutableStateOf(settings.myCardEmail) }
+    var homeAddress by remember(settings.myCardHomeAddress) { mutableStateOf(settings.myCardHomeAddress) }
+    var officeAddress by remember(settings.myCardOfficeAddress) { mutableStateOf(settings.myCardOfficeAddress) }
+    var mapLink by remember(settings.myCardMapLink) { mutableStateOf(settings.myCardMapLink) }
+    var upiId by remember(settings.personalUpiId) { mutableStateOf(settings.personalUpiId) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

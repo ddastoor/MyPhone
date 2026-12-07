@@ -15,6 +15,7 @@ import com.myphone.dialer.R
 import com.myphone.dialer.domain.digest.DailyDigestEvaluator
 import com.myphone.dialer.domain.digest.DailyDigestSummary
 import com.myphone.dialer.ui.PhoneTab
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -121,6 +122,7 @@ object DailyDigestScheduler {
         val startQueueIntent = Intent(context, MainActivity::class.java).apply {
             action = MainActivity.ACTION_START_DIGEST_QUEUE
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            MainActivity.attachInternalToken(context, this)
         }
         val startQueuePendingIntent = PendingIntent.getActivity(
             context,
@@ -161,27 +163,41 @@ object DailyDigestScheduler {
 class DailyDigestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val app = context.applicationContext as? MyPhoneApplication ?: return
-        val settings = app.container.settingsRepository.readSnapshotBlocking()
-        if (!settings.dailyDigestEnabled) return
+        val work = {
+            val settings = app.container.settingsRepository.readSnapshotBlocking()
+            if (settings.dailyDigestEnabled) {
+                runCatching { app.container.callLogRepository.refresh() }
+                val logs = app.container.callLogRepository.callLogsFlow.value
+                val talkingPoints = app.container.talkingPointsRepository.talkingPointsFlow.value
+                val reminders = app.container.callbackRemindersRepository.getActiveRemindersSnapshot()
+                val summary = DailyDigestEvaluator.evaluate(
+                    callLogs = logs,
+                    talkingPoints = talkingPoints,
+                    reminders = reminders,
+                    defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
+                )
+                DailyDigestScheduler.showDigestNotificationIfNeeded(app, summary)
 
-        runCatching { app.container.callLogRepository.refresh() }
-        val logs = app.container.callLogRepository.callLogsFlow.value
-        val talkingPoints = app.container.talkingPointsRepository.talkingPointsFlow.value
-        val reminders = app.container.callbackRemindersRepository.getActiveRemindersSnapshot()
-        val summary = DailyDigestEvaluator.evaluate(
-            callLogs = logs,
-            talkingPoints = talkingPoints,
-            reminders = reminders,
-            defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
-        )
-        DailyDigestScheduler.showDigestNotificationIfNeeded(app, summary)
-
-        // Schedule next day's digest
-        DailyDigestScheduler.syncSchedule(
-            context = app,
-            enabled = true,
-            hour = settings.dailyDigestHour,
-            minute = settings.dailyDigestMinute,
-        )
+                // Schedule next day's digest
+                DailyDigestScheduler.syncSchedule(
+                    context = app,
+                    enabled = true,
+                    hour = settings.dailyDigestHour,
+                    minute = settings.dailyDigestMinute,
+                )
+            }
+        }
+        val pendingResult = runCatching { goAsync() }.getOrNull()
+        if (pendingResult == null) {
+            work()
+        } else {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                try {
+                    work()
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
     }
 }

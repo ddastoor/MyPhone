@@ -7,6 +7,8 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.widget.FollowUpWidgetProvider
+import com.myphone.dialer.widget.SpeedDialWidgetProvider
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -29,6 +31,8 @@ class GuestDialerTileService : TileService() {
             runBlocking {
                 app.container.settingsRepository.setGuestDialerModeEnabled(true)
             }
+            SpeedDialWidgetProvider.updateAll(applicationContext)
+            FollowUpWidgetProvider.updateAll(applicationContext)
             syncTileState()
         } else {
             // Require in-app unlock via BiometricPrompt instead of bypassing lock from shade

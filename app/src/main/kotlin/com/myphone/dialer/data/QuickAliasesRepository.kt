@@ -193,8 +193,8 @@ class QuickAliasesRepository(
         return deleteAlias(match.phoneKey)
     }
 
-    fun restoreAliases(aliases: List<QuickAlias>) {
-        if (aliases.isEmpty()) return
+    fun restoreAliases(aliases: List<QuickAlias>): Int {
+        if (aliases.isEmpty()) return 0
         val db = dbHelper.writableDatabase
         var inserted = 0
         db.beginTransaction()
@@ -234,6 +234,7 @@ class QuickAliasesRepository(
             db.endTransaction()
         }
         if (inserted > 0) refresh()
+        return inserted
     }
 
     private fun readAllFromDb(): List<QuickAlias> {

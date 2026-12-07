@@ -173,8 +173,21 @@ fun DialpadSheet(
     var showSpeedDialDirectory by remember { mutableStateOf(false) }
     var showDirectChatDialog by remember { mutableStateOf(false) }
     var showMultiClipPicker by remember { mutableStateOf(false) }
-    var pendingPremiumCallNumber by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val clipText = clipboard.getText()?.text.orEmpty()
+    var pendingPremiumCallNumber by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var clipboardRefreshTick by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                clipboardRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val clipText = remember(clipboardRefreshTick, input) {
+        runCatching { clipboard.getText()?.text.orEmpty() }.getOrDefault("")
+    }
     val parsedClip = remember(clipText) { SmartDialClipParser.parse(clipText) }
     val parsedClips = remember(clipText) { SmartDialClipParser.parseAll(clipText) }
     val numberInspection = remember(input, defaultCountryIso, nowMillisProvider()) {
@@ -424,7 +437,7 @@ fun DialpadSheet(
                 Spacer(Modifier.height(4.dp))
             }
 
-            if (numberInspection != null && !(tzGuard != null && tzGuard.isForeignZone && tzGuard.isOffHours && numberInspection.riskLevel == NumberRiskLevel.NORMAL)) {
+            if (numberInspection != null) {
                 val isHighRisk = numberInspection.riskLevel == NumberRiskLevel.HIGH_RISK_PREMIUM
                 val isTelemarketer = numberInspection.riskLevel == NumberRiskLevel.TELEMARKETER
                 Surface(
@@ -845,7 +858,11 @@ fun DialpadSheet(
                             onClick = {
                                 if (input.isNotBlank()) {
                                     if (numberInspection?.requiresPremiumConfirmation == true) {
-                                        pendingPremiumCallNumber = input to (numberInspection.warningReason ?: numberInspection.summaryText())
+                                        pendingPremiumCallNumber = Triple(
+                                            input,
+                                            numberInspection.warningReason ?: numberInspection.summaryText(),
+                                            false,
+                                        )
                                     } else {
                                         onCall(input)
                                     }
@@ -859,7 +876,15 @@ fun DialpadSheet(
                                     !PhoneNumberNormalizer.isEmergencyNumber(input)
                                 ) {
                                     DialpadHapticHelper.performLongPress(context, view, enabled = vibrateEnabled)
-                                    onDialPrivately(input)
+                                    if (numberInspection?.requiresPremiumConfirmation == true) {
+                                        pendingPremiumCallNumber = Triple(
+                                            input,
+                                            numberInspection.warningReason ?: numberInspection.summaryText(),
+                                            true,
+                                        )
+                                    } else {
+                                        onDialPrivately(input)
+                                    }
                                 }
                             },
                         ),
@@ -950,7 +975,7 @@ fun DialpadSheet(
         )
     }
 
-    pendingPremiumCallNumber?.let { (numberToCall, warningMsg) ->
+    pendingPremiumCallNumber?.let { (numberToCall, warningMsg, isPrivate) ->
         AlertDialog(
             onDismissRequest = { pendingPremiumCallNumber = null },
             shape = MaterialTheme.shapes.large,
@@ -967,11 +992,18 @@ fun DialpadSheet(
                 TextButton(
                     onClick = {
                         pendingPremiumCallNumber = null
-                        onCall(numberToCall)
+                        if (isPrivate && onDialPrivately != null) {
+                            onDialPrivately(numberToCall)
+                        } else {
+                            onCall(numberToCall)
+                        }
                     },
                     modifier = Modifier.testTag("dialpad_premium_call_anyway"),
                 ) {
-                    Text("Call anyway", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        if (isPrivate) "Dial privately anyway" else "Call anyway",
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             },
             dismissButton = {
@@ -1198,6 +1230,7 @@ internal fun SpeedDialAssignDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .testTag("speed_dial_assign_dialog"),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

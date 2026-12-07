@@ -32,6 +32,24 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
         fun buildRemoteViews(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_followup)
             val app = context.applicationContext as? MyPhoneApplication
+            val isGuestMode = app?.container?.settingsRepository?.readSnapshotBlocking()
+                ?.guestDialerModeEnabled == true
+
+            if (isGuestMode) {
+                views.setTextViewText(R.id.widget_followup_summary, "Guest Dialer active")
+                views.setTextViewText(R.id.widget_followup_detail, "Follow-ups hidden while locked")
+                val openIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val pi = PendingIntent.getActivity(
+                    context,
+                    201,
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                views.setOnClickPendingIntent(R.id.widget_followup_root, pi)
+                return views
+            }
 
             var pendingCount = 0
             var overdueCount = 0

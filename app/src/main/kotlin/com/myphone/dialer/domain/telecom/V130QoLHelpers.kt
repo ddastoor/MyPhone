@@ -30,6 +30,7 @@ object MissedCallTriageEvaluator {
     fun evaluate(
         callLogs: List<CallLogEntry>,
         dismissedKeys: Set<String> = emptySet(),
+        dismissedUpToByPhoneKey: Map<String, Long> = emptyMap(),
         defaultCountryIso: String = "US",
         nowMillis: Long = System.currentTimeMillis(),
         windowMillis: Long = DEFAULT_WINDOW_MILLIS,
@@ -41,7 +42,9 @@ object MissedCallTriageEvaluator {
         // Track latest answered/outgoing contact per normalized key
         val latestContactedByKey = HashMap<String, Long>()
         for (entry in recent) {
-            if (entry.type == CallDirectionType.OUTGOING || entry.type == CallDirectionType.INCOMING) {
+            if (entry.type == CallDirectionType.OUTGOING ||
+                (entry.type == CallDirectionType.INCOMING && entry.durationSeconds > 0L)
+            ) {
                 val key = normalizeKey(entry.number, defaultCountryIso) ?: continue
                 val prev = latestContactedByKey[key] ?: Long.MIN_VALUE
                 if (entry.timestampMillis > prev) {
@@ -53,8 +56,11 @@ object MissedCallTriageEvaluator {
         val groupedMissed = LinkedHashMap<String, MutableList<CallLogEntry>>()
         for (entry in recent.sortedByDescending { it.timestampMillis }) {
             if (entry.type != CallDirectionType.MISSED) continue
+            if (entry.isSpamEntry || !entry.blockReasonLabel.isNullOrBlank()) continue
             val key = normalizeKey(entry.number, defaultCountryIso) ?: continue
             if (key in dismissedKeys) continue
+            val dismissedUpTo = dismissedUpToByPhoneKey[key]
+            if (dismissedUpTo != null && entry.timestampMillis <= dismissedUpTo) continue
             val answeredAfter = latestContactedByKey[key]
             if (answeredAfter != null && answeredAfter >= entry.timestampMillis) continue
             groupedMissed.getOrPut(key) { mutableListOf() }.add(entry)
@@ -91,8 +97,9 @@ object PolitePingHelper {
 
     fun buildSmsPingIntent(rawNumber: String, message: String): Intent {
         val cleanNumber = rawNumber.trim()
+        val normalized = PhoneNumberNormalizer.sanitizeIncomingHandle(cleanNumber).ifEmpty { cleanNumber }
         return Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("smsto:${Uri.encode(cleanNumber)}")
+            data = Uri.parse("smsto:$normalized")
             putExtra("sms_body", message.trim())
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
@@ -149,23 +156,25 @@ object SmartCopyFormatter {
             formatted
         }
 
-        val digitsOnly = cleanRaw.filter { it in '0'..'9' }
+        val dialPart = cleanRaw.substringBefore(',').substringBefore(';').trim()
+        val digitsOnly = dialPart.filter { it in '0'..'9' }
         val callingCode = PhoneNumberNormalizer.callingCodeForCountry(defaultCountryIso.uppercase(Locale.ROOT))
         val cleanDigitsForForms = when {
             callingCode != null &&
                 digitsOnly.startsWith(callingCode) &&
                 digitsOnly.length - callingCode.length == 10 -> digitsOnly.drop(callingCode.length)
             digitsOnly.length == 11 && digitsOnly.startsWith("0") -> digitsOnly.drop(1)
-            digitsOnly.length > 10 && digitsOnly.takeLast(10).length == 10 && cleanRaw.startsWith("+") &&
+            digitsOnly.length > 10 && digitsOnly.takeLast(10).length == 10 && dialPart.startsWith("+") &&
                 (digitsOnly.length in 11..13) -> digitsOnly.takeLast(10)
             else -> digitsOnly.ifEmpty { cleanRaw }
         }
 
-        val e164Digits = DirectChatHelper.normalizeE164ForChat(cleanRaw, defaultCountryIso)
+        val isUssdOrShortCode = dialPart.startsWith("*") || dialPart.startsWith("#") || digitsOnly.length < 7
+        val e164Digits = if (isUssdOrShortCode) "" else DirectChatHelper.normalizeE164ForChat(dialPart, defaultCountryIso)
         val e164 = when {
             e164Digits.startsWith("+") -> e164Digits
-            e164Digits.isNotEmpty() -> "+$e164Digits"
-            else -> PhoneNumberNormalizer.sanitizeIncomingHandle(cleanRaw).ifEmpty { cleanRaw }
+            e164Digits.isNotEmpty() && e164Digits.all { it in '0'..'9' } && e164Digits.length >= 7 -> "+$e164Digits"
+            else -> PhoneNumberNormalizer.sanitizeIncomingHandle(dialPart).ifEmpty { cleanRaw }
         }
 
         return SmartCopyOptions(

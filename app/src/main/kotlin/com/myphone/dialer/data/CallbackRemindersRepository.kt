@@ -44,6 +44,21 @@ enum class CallbackReminderRecurrence(
             }
             guard++
         } while (cursor.toInstant().toEpochMilli() <= anchorMillis && guard < 1000)
+        if (cursor.toInstant().toEpochMilli() <= anchorMillis) {
+            val anchorZoned = Instant.ofEpochMilli(anchorMillis).atZone(zoneId)
+            cursor = anchorZoned.toLocalDate()
+                .atTime(cursor.toLocalTime())
+                .atZone(zoneId)
+            while (cursor.toInstant().toEpochMilli() <= anchorMillis) {
+                cursor = when (this) {
+                    NONE -> return null
+                    DAILY -> cursor.plusDays(1)
+                    WEEKLY -> cursor.plusWeeks(1)
+                    BIWEEKLY -> cursor.plusWeeks(2)
+                    MONTHLY -> cursor.plusMonths(1)
+                }
+            }
+        }
         return cursor.toInstant().toEpochMilli()
     }
 }

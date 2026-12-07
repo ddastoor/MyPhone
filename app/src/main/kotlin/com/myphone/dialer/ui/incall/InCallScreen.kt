@@ -88,6 +88,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -237,16 +238,29 @@ fun InCallScreen(
     isVipCaller: Boolean = false,
     vibrateEnabled: Boolean = true,
     tonesEnabled: Boolean = true,
+    isPrivateContextRedacted: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val primary = state.primaryCall
-    var showKeypad by remember { mutableStateOf(false) }
-    var dtmfSequence by remember { mutableStateOf("") }
-    var showQuickReplies by remember { mutableStateOf(false) }
+    var showKeypad by remember(state.isInCallKeypadOpen) { mutableStateOf(state.isInCallKeypadOpen) }
+    var dtmfSequence by remember(primary?.id) { mutableStateOf("") }
+    var showQuickReplies by remember(primary?.id) { mutableStateOf(false) }
     var showAudioRoutes by remember { mutableStateOf(false) }
-    var showNoteDialog by remember { mutableStateOf(false) }
-    var privacyDropActive by remember(primary?.id) { mutableStateOf(false) }
+    var showNoteDialog by androidx.compose.runtime.saveable.rememberSaveable(primary?.id) { mutableStateOf(false) }
+    var privacyDropActive by androidx.compose.runtime.saveable.rememberSaveable(primary?.id) { mutableStateOf(false) }
+    var wasMutedBeforePrivacyDrop by androidx.compose.runtime.saveable.rememberSaveable(primary?.id) { mutableStateOf(false) }
+    var privacyDropLeftSpeaker by remember(primary?.id, privacyDropActive) { mutableStateOf(false) }
+    LaunchedEffect(state.audioRoute, privacyDropActive) {
+        if (privacyDropActive) {
+            if (state.audioRoute != AudioRouteOption.SPEAKER) {
+                privacyDropLeftSpeaker = true
+            } else if (privacyDropLeftSpeaker) {
+                privacyDropActive = false
+                wasMutedBeforePrivacyDrop = false
+            }
+        }
+    }
     var showSnippetsDialog by remember { mutableStateOf(false) }
     var showAddTalkingPointDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
@@ -674,7 +688,7 @@ fun InCallScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (state.audioRoute == AudioRouteOption.SPEAKER || privacyDropActive) {
+                            if (!isIncoming && (state.audioRoute == AudioRouteOption.SPEAKER || privacyDropActive)) {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = if (privacyDropActive) InCallButtonActiveContainer else Color(0xFFFCE8E6),
@@ -684,13 +698,18 @@ fun InCallScreen(
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable {
                                             if (!privacyDropActive) {
+                                                wasMutedBeforePrivacyDrop = state.isMuted
                                                 if (!state.isMuted) onToggleMute()
-                                                onSelectAudioRoute(AudioRouteOption.EARPIECE)
+                                                val targetNonSpeaker = state.availableRoutes.firstOrNull {
+                                                    it != AudioRouteOption.SPEAKER
+                                                } ?: AudioRouteOption.EARPIECE
+                                                onSelectAudioRoute(targetNonSpeaker)
                                                 privacyDropActive = true
                                             } else {
-                                                if (state.isMuted) onToggleMute()
+                                                if (state.isMuted && !wasMutedBeforePrivacyDrop) onToggleMute()
                                                 onSelectAudioRoute(AudioRouteOption.SPEAKER)
                                                 privacyDropActive = false
+                                                wasMutedBeforePrivacyDrop = false
                                             }
                                         }
                                         .testTag("incall_privacy_drop_button"),
@@ -719,6 +738,7 @@ fun InCallScreen(
                                     }
                                 }
                             }
+                            if (!isPrivateContextRedacted) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = if (currentNote.isNotBlank()) InCallButtonActiveContainer else InCallButtonContainer,
@@ -746,6 +766,7 @@ fun InCallScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 }
+                            }
                             }
                             if (quickSnippets.isNotEmpty()) {
                                 Surface(
@@ -1431,7 +1452,9 @@ fun InCallScreen(
         }
     }
 
-    if (showQuickReplies) {
+    val isPrimaryIncoming = primary?.state == Call.STATE_RINGING ||
+        primary?.state == Call.STATE_SIMULATED_RINGING
+    if (showQuickReplies && isPrimaryIncoming) {
         var sendViaWhatsApp by remember { mutableStateOf(false) }
         fun dispatchQuickDecline(reply: String) {
             showQuickReplies = false
@@ -1804,8 +1827,33 @@ fun InCallScreen(
         )
     }
 
-    if (showNoteDialog) {
-        var noteDraft by remember(currentNote) { mutableStateOf(currentNote) }
+    if (showNoteDialog && !isPrivateContextRedacted) {
+        var noteDraft by androidx.compose.runtime.saveable.rememberSaveable(primary?.id, currentNote) {
+            mutableStateOf(currentNote)
+        }
+        var lastPersistedDraft by remember(primary?.id) { mutableStateOf(currentNote) }
+        var userCancelledNote by remember(primary?.id) { mutableStateOf(false) }
+        val latestDraftState = androidx.compose.runtime.rememberUpdatedState(noteDraft)
+        val latestPersistedState = androidx.compose.runtime.rememberUpdatedState(lastPersistedDraft)
+        val latestCancelledState = androidx.compose.runtime.rememberUpdatedState(userCancelledNote)
+
+        LaunchedEffect(noteDraft) {
+            if (noteDraft.isNotBlank() && noteDraft != lastPersistedDraft) {
+                kotlinx.coroutines.delay(500L)
+                if (!userCancelledNote && noteDraft != lastPersistedDraft) {
+                    onSaveNote(noteDraft)
+                    lastPersistedDraft = noteDraft
+                }
+            }
+        }
+        DisposableEffect(Unit) {
+            onDispose {
+                val pending = latestDraftState.value
+                if (!latestCancelledState.value && pending.isNotBlank() && pending != latestPersistedState.value) {
+                    onSaveNote(pending)
+                }
+            }
+        }
         val inCallDictateLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.StartActivityForResult(),
         ) { result ->
@@ -2079,7 +2127,9 @@ fun InCallScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        userCancelledNote = false
                         onSaveNote(noteDraft)
+                        lastPersistedDraft = noteDraft
                         showNoteDialog = false
                     },
                     modifier = Modifier.testTag("incall_note_save_button"),
@@ -2092,7 +2142,9 @@ fun InCallScreen(
                     if (currentNote.isNotBlank() || noteDraft.isNotBlank()) {
                         TextButton(
                             onClick = {
+                                userCancelledNote = true
                                 onSaveNote("")
+                                lastPersistedDraft = ""
                                 showNoteDialog = false
                             },
                             modifier = Modifier.testTag("incall_note_clear_button"),
@@ -2101,7 +2153,10 @@ fun InCallScreen(
                         }
                     }
                     TextButton(
-                        onClick = { showNoteDialog = false },
+                        onClick = {
+                            userCancelledNote = true
+                            showNoteDialog = false
+                        },
                         modifier = Modifier.testTag("incall_note_cancel_button"),
                     ) {
                         Text("Cancel", color = InCallStatusAccent)

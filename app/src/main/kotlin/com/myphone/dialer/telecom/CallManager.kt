@@ -126,6 +126,8 @@ object CallManager {
         var spamAssessment: SpamAssessment? = null,
         var holdStartedAtMillis: Long = 0L,
         var accumulatedHoldMillis: Long = 0L,
+        var isPrivateDial: Boolean = false,
+        var privateMarkedAtMillis: Long = 0L,
     )
 
     internal fun updateHoldTracking(
@@ -249,6 +251,16 @@ object CallManager {
         val startedAt = details?.creationTimeMillis?.takeIf { it > 0L } ?: now
         val simLabel = resolveSimLabel(details?.accountHandle, context)
         val initialSpam = evaluateSpamForCall(call, context, isIncoming)
+        val defaultIso = (context.applicationContext as? MyPhoneApplication)
+            ?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
+        val privateMarkedAt = if (!isIncoming && rawNumber.isNotBlank()) {
+            com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.consumeIfPrivate(
+                rawNumber = rawNumber,
+                defaultCountryIso = defaultIso,
+            )
+        } else {
+            null
+        }
 
         callSessions[id] = CallSessionRecord(
             id = id,
@@ -264,6 +276,8 @@ object CallManager {
             disconnectCauseCode = details?.disconnectCause?.code,
             spamAssessment = initialSpam,
             holdStartedAtMillis = if (call.state == Call.STATE_HOLDING) now else 0L,
+            isPrivateDial = privateMarkedAt != null,
+            privateMarkedAtMillis = privateMarkedAt ?: 0L,
         )
 
         val callback = object : Call.Callback() {
@@ -353,6 +367,11 @@ object CallManager {
         }
         val removedSession = callSessions[id]
         finalizeAndRecordCall(call, context)
+        (inCallService as? PhoneInCallService)?.handleCallDisconnected(
+            call = call,
+            callId = id,
+            removedSession = removedSession,
+        )
         if (removedSession != null) {
             val defaultIso = (context.applicationContext as? MyPhoneApplication)
                 ?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "IN"
@@ -501,6 +520,13 @@ object CallManager {
         } else {
             primary.mergeConference()
         }
+    }
+
+    fun onMuteStateChanged(isMuted: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            isMuted = isMuted,
+            autoMuteBannerText = if (isMuted) _uiState.value.autoMuteBannerText else null,
+        )
     }
 
     fun toggleMute() {
@@ -702,6 +728,7 @@ object CallManager {
             primaryCall = primaryUi,
             secondaryCall = secondaryUi,
             pendingSimAccounts = simOptions,
+            isInCallKeypadOpen = if (primaryChanged || isRinging) false else _uiState.value.isInCallKeypadOpen,
             canAddCall = inCallService?.canAddCall() ?: true,
             canMergeConference = canMerge,
             elapsedSeconds = elapsed,
@@ -934,14 +961,16 @@ object CallManager {
         }
 
         val app = context.applicationContext as? MyPhoneApplication ?: return
-        if (app.container.blockedNumbersRepository.wasRecentlyBlocked(session.number)) {
-            app.container.callLogRepository.schedulePostDisconnectRefresh()
-            return
-        }
-
         val connected = session.wasAnswered ||
             session.connectTimeMillis > 0L ||
             session.activeEnteredAtMillis > 0L
+
+        if (session.wasIncoming && !connected &&
+            app.container.blockedNumbersRepository.wasRecentlyBlocked(session.number, windowMillis = 5_000L)
+        ) {
+            app.container.callLogRepository.schedulePostDisconnectRefresh()
+            return
+        }
 
         val directionType = when {
             !session.wasIncoming -> CallDirectionType.OUTGOING
@@ -966,10 +995,21 @@ object CallManager {
         }
 
         val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
-        val privateMarkedAt = com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.consumeIfPrivate(
-            rawNumber = session.number,
-            defaultCountryIso = defaultIso,
-        )
+        val privateMarkedAt = if (!session.wasIncoming) {
+            if (session.isPrivateDial) {
+                session.privateMarkedAtMillis.takeIf { it > 0L } ?: session.startedAtMillis
+            } else {
+                com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.consumeIfPrivate(
+                    rawNumber = session.number,
+                    defaultCountryIso = defaultIso,
+                )?.also {
+                    session.isPrivateDial = true
+                    session.privateMarkedAtMillis = it
+                }
+            }
+        } else {
+            null
+        }
         if (privateMarkedAt != null) {
             runCatching {
                 app.container.callLogRepository.schedulePrivateCallPurge(

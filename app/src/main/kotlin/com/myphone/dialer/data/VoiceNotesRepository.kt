@@ -190,9 +190,14 @@ class VoiceNotesRepository(
                 val explicitId = note.callLogId
                 if (explicitId != null) {
                     if (explicitId == CONTACT_SCOPED_CALL_LOG_ID) continue
-                    val targetRow = rowByEntryId[explicitId] ?: continue
-                    result.getOrPut(targetRow.key) { mutableListOf() }.add(note)
-                    continue
+                    val targetRow = rowByEntryId[explicitId]
+                    if (targetRow != null) {
+                        result.getOrPut(targetRow.key) { mutableListOf() }.add(note)
+                        continue
+                    }
+                    // If a local negative-ID row was deduplicated by a synced system CallLog row,
+                    // fall through to Pass 2 temporal + phone matching when callTimestampMillis is available.
+                    if (note.callTimestampMillis == null) continue
                 }
 
                 val matchingRows = groupedCalls.filter { group ->

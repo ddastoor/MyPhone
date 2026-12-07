@@ -101,7 +101,12 @@ fun InternationalQuietHoursDialog(
         },
         title = { Text("It's late in ${status.countryLabel}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = "It is currently ${status.destinationLocalTimeLabel} in ${status.countryLabel}. " +
                         "Calling ${displayName.ifBlank { PhoneDisplayFormatter.formatNumberForDisplay(phoneNumber) }} right now might wake them up.",
@@ -584,6 +589,12 @@ fun TempAllowlistDialog(
     var label by remember(initialLabel) { mutableStateOf(initialLabel) }
     var selectedDuration by remember { mutableStateOf(TempAllowlistDuration.TWO_HOURS) }
     var breakThroughSilent by remember { mutableStateOf(true) }
+    val patternValidation = remember(pattern) {
+        if (pattern.isBlank()) null
+        else com.myphone.dialer.data.TempAllowlistRepository.validatePattern(pattern)
+    }
+    val patternError = (patternValidation as? com.myphone.dialer.domain.blocking.PatternValidationResult.Invalid)?.errorMessage
+    val canActivate = patternValidation is com.myphone.dialer.domain.blocking.PatternValidationResult.Valid
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -619,6 +630,8 @@ fun TempAllowlistDialog(
                     onValueChange = { pattern = it },
                     label = { Text("Phone number or prefix (e.g. 022-6123*)") },
                     singleLine = true,
+                    isError = patternError != null,
+                    supportingText = patternError?.let { err -> { Text(err) } },
                     textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -684,7 +697,7 @@ fun TempAllowlistDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(pattern.trim(), label.trim(), selectedDuration, breakThroughSilent) },
-                enabled = pattern.trim().isNotEmpty(),
+                enabled = canActivate,
                 modifier = Modifier.testTag("temp_allowlist_save_button"),
             ) {
                 Text("Activate Pass")

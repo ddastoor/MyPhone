@@ -327,7 +327,7 @@ class CalendarAndSystemIntegrationsTest {
                 nowMillis = nowMillis,
             )
             assertEquals(2L, byEmail?.eventId)
-            val label = CalendarRepository.formatEventContextLabel(byEmail!!, zone)
+            val label = CalendarRepository.formatEventContextLabel(byEmail!!, zone, nowMillis)
             assertTrue(label.startsWith("Today "))
             assertTrue(label.endsWith("• Q4 Architecture Review"))
 

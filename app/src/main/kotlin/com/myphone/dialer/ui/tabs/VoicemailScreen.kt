@@ -95,6 +95,15 @@ fun VoicemailScreen(
         }
     }
 
+    LaunchedEffect(voicemails, playingId) {
+        if (playingId != null && voicemails.none { it.id == playingId }) {
+            player.stop()
+            playingId = null
+            progress = 0f
+            useSimulatedFallback = false
+        }
+    }
+
     LaunchedEffect(playingId, useSimulatedFallback) {
         if (playingId != null && useSimulatedFallback) {
             progress = 0f
@@ -261,7 +270,17 @@ fun VoicemailScreen(
                             IconButton(onClick = { onCallNumber(vm.number) }) {
                                 Icon(Icons.Rounded.Call, contentDescription = "Call back")
                             }
-                            IconButton(onClick = { onDeleteVoicemail(vm) }) {
+                            IconButton(
+                                onClick = {
+                                    if (isPlaying) {
+                                        player.stop()
+                                        playingId = null
+                                        progress = 0f
+                                        useSimulatedFallback = false
+                                    }
+                                    onDeleteVoicemail(vm)
+                                },
+                            ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete voicemail")
                             }
                         }

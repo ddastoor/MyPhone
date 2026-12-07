@@ -33,6 +33,8 @@ import com.myphone.dialer.domain.telecom.AutoRedialController
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.CallNotificationManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
+import com.myphone.dialer.telecom.DailyDigestScheduler
+import kotlinx.coroutines.launch
 import com.myphone.dialer.telecom.QuickAliasReminderScheduler
 import com.myphone.dialer.telecom.SafeExitCallScheduler
 
@@ -129,6 +131,17 @@ class MyPhoneApplication : Application() {
         SafeExitCallScheduler.resyncIfScheduled(this)
         AutoRedialController.restorePendingIfNeeded(this)
         AppShortcutsPublisher.publish(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching {
+                val settings = container.settingsRepository.readSnapshotBlocking()
+                DailyDigestScheduler.syncSchedule(
+                    context = this@MyPhoneApplication,
+                    enabled = settings.dailyDigestEnabled,
+                    hour = settings.dailyDigestHour,
+                    minute = settings.dailyDigestMinute,
+                )
+            }
+        }
     }
 
     private fun enableDebugStrictMode() {

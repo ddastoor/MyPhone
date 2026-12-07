@@ -16,7 +16,9 @@ class ProcessTextCallLaterActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
-            val selectedText = intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            val selectedText = runCatching {
+                intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            }.getOrNull()
             val extracted = extractCallLaterTarget(selectedText)
             if (extracted != null) {
                 val (number, label, noteSnippet) = extracted
@@ -25,6 +27,7 @@ class ProcessTextCallLaterActivity : ComponentActivity() {
                     putExtra(MainActivity.EXTRA_DIAL_NUMBER, number)
                     putExtra(MainActivity.EXTRA_CALL_LATER_NAME, label)
                     putExtra(MainActivity.EXTRA_CALL_LATER_NOTE, noteSnippet)
+                    MainActivity.attachInternalToken(this@ProcessTextCallLaterActivity, this)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -33,6 +36,8 @@ class ProcessTextCallLaterActivity : ComponentActivity() {
             } else {
                 Toast.makeText(this, "No phone number found in selected text", Toast.LENGTH_SHORT).show()
             }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to read selected text", Toast.LENGTH_SHORT).show()
         } finally {
             finish()
         }

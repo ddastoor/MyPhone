@@ -95,8 +95,11 @@ object AutoRedialController {
         val resolvedCtx = context?.applicationContext ?: appContext
         val active = _state.value ?: resolvedCtx?.let { AutoRedialAlarmScheduler.readPersistedState(it) }
             ?: return false
-        val matches = connectedNumber.isNullOrBlank() ||
+        val matches = if (connectedNumber.isNullOrBlank()) {
+            active.isDialing
+        } else {
             PhoneNumberNormalizer.numbersMatch(active.targetNumber, connectedNumber, defaultCountryIso)
+        }
         if (!matches) return false
         val enableSpeaker = active.autoSpeakerOnConnect &&
             (pendingAutoSpeakerForNumber != null || active.autoSpeakerOnConnect)
@@ -117,8 +120,12 @@ object AutoRedialController {
         val resolvedCtx = context?.applicationContext ?: appContext
         val active = _state.value ?: resolvedCtx?.let { AutoRedialAlarmScheduler.readPersistedState(it) }
             ?: return
-        val matches = disconnectedNumber.isNullOrBlank() ||
+        if (!active.isDialing) return
+        val matches = if (disconnectedNumber.isNullOrBlank()) {
+            true
+        } else {
             PhoneNumberNormalizer.numbersMatch(active.targetNumber, disconnectedNumber, defaultCountryIso)
+        }
         if (!matches) return
 
         if (wasEverConnected || active.currentAttempt >= active.maxAttempts) {
@@ -243,7 +250,12 @@ object AutoRedialController {
         if (invoker != null) {
             runCatching { invoker.invoke(dialingState.targetNumber) }
         } else if (resolvedCtx != null) {
-            runCatching { DialerCallController.placeCall(resolvedCtx, dialingState.targetNumber) }
+            val placed = runCatching {
+                DialerCallController.placeCall(resolvedCtx, dialingState.targetNumber)
+            }.getOrDefault(false)
+            if (!placed) {
+                cancel(resolvedCtx)
+            }
         }
     }
 

@@ -60,10 +60,19 @@ object DialpadHapticHelper {
         val vibrator = resolveVibrator(context) ?: return false
         if (!runCatching { vibrator.hasVibrator() }.getOrDefault(false)) return false
 
-        val effect = runCatching {
-            VibrationEffect.createPredefined(predefinedEffect)
-        }.getOrElse {
+        val predefinedUnsupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            runCatching {
+                vibrator.areAllEffectsSupported(predefinedEffect) == Vibrator.VIBRATION_EFFECT_SUPPORT_NO
+            }.getOrDefault(false)
+
+        val effect = if (predefinedUnsupported) {
             VibrationEffect.createOneShot(fallbackDurationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+        } else {
+            runCatching {
+                VibrationEffect.createPredefined(predefinedEffect)
+            }.getOrElse {
+                VibrationEffect.createOneShot(fallbackDurationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+            }
         }
 
         return runCatching {

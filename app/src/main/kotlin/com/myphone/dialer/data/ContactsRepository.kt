@@ -461,11 +461,36 @@ class ContactsRepository(
         val mergedEmail = primary.email.ifBlank {
             duplicates.firstOrNull { it.email.isNotBlank() }?.email.orEmpty()
         }
-        val mergedNotes = listOf(primary.notes, *duplicates.map { it.notes }.toTypedArray())
+        val primaryNormalizedPhones = primary.phones
+            .mapNotNull { PhoneNumberNormalizer.normalizeLookupKey(it.number).ifEmpty { it.number.trim() }.takeIf(String::isNotEmpty) }
+            .toMutableSet()
+        val extraPhonesToPreserve = mutableListOf<ContactPhone>()
+        for (dup in duplicates) {
+            for (phone in dup.phones) {
+                val cleanNum = phone.number.trim()
+                if (cleanNum.isEmpty()) continue
+                val key = PhoneNumberNormalizer.normalizeLookupKey(cleanNum).ifEmpty { cleanNum }
+                if (primaryNormalizedPhones.add(key)) {
+                    extraPhonesToPreserve.add(ContactPhone(number = cleanNum, label = phone.label.ifBlank { "Mobile" }))
+                }
+            }
+        }
+
+        val baseMergedNotes = listOf(primary.notes, *duplicates.map { it.notes }.toTypedArray())
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
             .joinToString("\n")
+        val mergedNotes = if (primary.isLocalOnly && extraPhonesToPreserve.isNotEmpty()) {
+            val altLine = "Alt phones: ${extraPhonesToPreserve.joinToString(", ") { it.number }}"
+            if (baseMergedNotes.contains(altLine)) {
+                baseMergedNotes
+            } else {
+                listOf(baseMergedNotes, altLine).filter { it.isNotBlank() }.joinToString("\n")
+            }
+        } else {
+            baseMergedNotes
+        }
         val mergedFavorite = primary.isFavorite || duplicates.any { it.isFavorite }
         val mergedAddress = primary.postalAddress?.takeIf { it.isNotBlank() }
             ?: duplicates.firstNotNullOfOrNull { it.postalAddress?.takeIf { a -> a.isNotBlank() } }
@@ -509,8 +534,11 @@ class ContactsRepository(
                 "id = ?",
                 arrayOf(localId.toString()),
             )
-        } else if (hasWriteContactsPermission() && targetNumber.isNotEmpty()) {
-            updateSystemContact(
+        } else {
+            if (!hasWriteContactsPermission() || targetNumber.isEmpty()) {
+                return false
+            }
+            val updated = updateSystemContact(
                 contactId = primary.id,
                 name = primary.displayName,
                 phone = targetNumber,
@@ -522,6 +550,11 @@ class ContactsRepository(
                 birthday = mergedBirthday,
                 anniversary = mergedAnniversary,
             )
+            if (!updated) return false
+            if (extraPhonesToPreserve.isNotEmpty()) {
+                val added = addExtraPhonesToSystemContact(primary.id, extraPhonesToPreserve)
+                if (!added) return false
+            }
         }
 
         duplicates.forEach { dup ->
@@ -954,6 +987,42 @@ class ContactsRepository(
             )
             upsertSystemEventDate(contactId, ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY, birthday)
             upsertSystemEventDate(contactId, ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY, anniversary)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun addExtraPhonesToSystemContact(
+        contactId: Long,
+        extraPhones: List<ContactPhone>,
+    ): Boolean {
+        if (extraPhones.isEmpty()) return true
+        val rawContactId = runCatching {
+            context.contentResolver.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(ContactsContract.RawContacts._ID),
+                "${ContactsContract.RawContacts.CONTACT_ID} = ?",
+                arrayOf(contactId.toString()),
+                null,
+            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        }.getOrNull() ?: return false
+
+        return runCatching {
+            for (extra in extraPhones) {
+                val (typeInt, customLabel) = mapPhoneTypeAndLabel(extra.label)
+                val inserted = context.contentResolver.insert(
+                    ContactsContract.Data.CONTENT_URI,
+                    ContentValues().apply {
+                        put(ContactsContract.Data.RAW_CONTACT_ID, rawContactId)
+                        put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                        put(ContactsContract.CommonDataKinds.Phone.NUMBER, extra.number)
+                        put(ContactsContract.CommonDataKinds.Phone.TYPE, typeInt)
+                        if (customLabel != null) {
+                            put(ContactsContract.CommonDataKinds.Phone.LABEL, customLabel)
+                        }
+                    },
+                )
+                if (inserted == null) return false
+            }
             true
         }.getOrDefault(false)
     }

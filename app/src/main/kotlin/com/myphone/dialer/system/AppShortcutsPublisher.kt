@@ -49,6 +49,7 @@ object AppShortcutsPublisher {
                 .setIntent(
                     Intent(context, MainActivity::class.java).apply {
                         action = MainActivity.ACTION_TOGGLE_SPAM_SHIELD
+                        MainActivity.attachInternalToken(context, this)
                     }
                 )
                 .build()
@@ -152,6 +153,7 @@ object AppShortcutsPublisher {
             .setIntent(
                 Intent(context, MainActivity::class.java).apply {
                     action = MainActivity.ACTION_OPEN_VOICE_MEMOS
+                    MainActivity.attachInternalToken(context, this)
                 }
             )
             .build()

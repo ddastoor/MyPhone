@@ -42,12 +42,11 @@ object Api34CallEndpointHelper {
         route: AudioRouteOption,
     ): Boolean {
         val current = currentEndpoint ?: service.currentCallEndpoint
-        val targetType = toEndpointType(route)
-        if (current != null && current.endpointType == targetType) {
+        if (current != null && toAudioRouteOption(current.endpointType) == route) {
             return true
         }
 
-        val matchingEndpoint = availableEndpoints.firstOrNull { it.endpointType == targetType }
+        val matchingEndpoint = availableEndpoints.firstOrNull { toAudioRouteOption(it.endpointType) == route }
         if (matchingEndpoint != null) {
             val dispatched = runCatching {
                 service.requestCallEndpointChange(
@@ -88,13 +87,6 @@ object Api34CallEndpointHelper {
             .mapNotNull { toAudioRouteOption(it.endpointType) }
             .distinct()
         CallManager.onEndpointsUpdated(currentOpt, supportedOpts)
-    }
-
-    private fun toEndpointType(route: AudioRouteOption): Int = when (route) {
-        AudioRouteOption.EARPIECE -> CallEndpoint.TYPE_EARPIECE
-        AudioRouteOption.SPEAKER -> CallEndpoint.TYPE_SPEAKER
-        AudioRouteOption.BLUETOOTH -> CallEndpoint.TYPE_BLUETOOTH
-        AudioRouteOption.WIRED_HEADSET -> CallEndpoint.TYPE_WIRED_HEADSET
     }
 
     private fun toAudioRouteOption(endpointType: Int): AudioRouteOption? = when (endpointType) {

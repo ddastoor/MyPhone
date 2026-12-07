@@ -16,7 +16,9 @@ class ProcessTextDialActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
-            val selectedText = intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            val selectedText = runCatching {
+                intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            }.getOrNull()
             val parsed = SmartDialClipParser.parse(selectedText)
             if (parsed != null) {
                 val dialIntent = Intent(this, MainActivity::class.java).apply {
@@ -30,6 +32,8 @@ class ProcessTextDialActivity : ComponentActivity() {
             } else {
                 Toast.makeText(this, "No phone number found in selected text", Toast.LENGTH_SHORT).show()
             }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to read selected text", Toast.LENGTH_SHORT).show()
         } finally {
             finish()
         }

@@ -1,20 +1,24 @@
 package com.myphone.dialer.telecom
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.telecom.Call
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.content.ContextCompat
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.R
 import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.domain.telecom.DialUriBuilder
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.ui.PhoneTab
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
@@ -28,8 +32,9 @@ object CallNotificationManager {
     const val CHANNEL_MISSED = "myphone_missed_channel"
     const val CHANNEL_REMINDERS = "myphone_callback_reminders_channel"
     const val CALL_NOTIFICATION_ID = 1001
-    const val REMINDER_NOTIFICATION_BASE_ID = 2000
-    const val QUEUED_CONTEXT_CALL_BASE_ID = 4200
+    const val REMINDER_NOTIFICATION_BASE_ID = 100_000
+    const val FOCUS_SHIELD_NOTIFICATION_BASE_ID = 200_000
+    const val QUEUED_CONTEXT_CALL_BASE_ID = 300_000
 
     const val ACTION_ANSWER = "com.myphone.dialer.action.ANSWER_CALL"
     const val ACTION_DECLINE = "com.myphone.dialer.action.DECLINE_CALL"
@@ -201,7 +206,8 @@ object CallNotificationManager {
         reminder: CallbackReminder,
     ): Notification {
         ensureChannels(context)
-        val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminder.id.toInt() and 0x7FFF)
+        val maskedId = reminder.id.toInt() and 0x3FFF
+        val notifId = REMINDER_NOTIFICATION_BASE_ID + maskedId
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -214,19 +220,34 @@ object CallNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val callNowIntent = PendingIntent.getBroadcast(
+        val hasCallPhone = ContextCompat.checkSelfPermission(
             context,
-            notifId + 10_000,
-            Intent(context, CallbackReminderReceiver::class.java).apply {
-                action = CallbackReminderReceiver.ACTION_CALL_NOW
-                putExtra(CallbackReminderReceiver.EXTRA_REMINDER_ID, reminder.id)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+            Manifest.permission.CALL_PHONE,
+        ) == PackageManager.PERMISSION_GRANTED
+        val callNowIntent = if (hasCallPhone) {
+            PendingIntent.getBroadcast(
+                context,
+                120_000 + maskedId,
+                Intent(context, CallbackReminderReceiver::class.java).apply {
+                    action = CallbackReminderReceiver.ACTION_CALL_NOW
+                    putExtra(CallbackReminderReceiver.EXTRA_REMINDER_ID, reminder.id)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            PendingIntent.getActivity(
+                context,
+                120_000 + maskedId,
+                Intent(Intent.ACTION_DIAL, DialUriBuilder.buildTelUri(reminder.phoneNumber)).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         val snoozeIntent = PendingIntent.getBroadcast(
             context,
-            notifId + 20_000,
+            140_000 + maskedId,
             Intent(context, CallbackReminderReceiver::class.java).apply {
                 action = CallbackReminderReceiver.ACTION_SNOOZE_15M
                 putExtra(CallbackReminderReceiver.EXTRA_REMINDER_ID, reminder.id)
@@ -236,7 +257,7 @@ object CallNotificationManager {
 
         val dismissIntent = PendingIntent.getBroadcast(
             context,
-            notifId + 30_000,
+            160_000 + maskedId,
             Intent(context, CallbackReminderReceiver::class.java).apply {
                 action = CallbackReminderReceiver.ACTION_DISMISS
                 putExtra(CallbackReminderReceiver.EXTRA_REMINDER_ID, reminder.id)
@@ -270,7 +291,7 @@ object CallNotificationManager {
         reminder: CallbackReminder,
     ) {
         val notification = buildCallbackReminderNotification(context, reminder)
-        val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminder.id.toInt() and 0x7FFF)
+        val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminder.id.toInt() and 0x3FFF)
         try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
         } catch (_: SecurityException) {
@@ -282,7 +303,7 @@ object CallNotificationManager {
         context: Context,
         reminderId: Long,
     ) {
-        val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminderId.toInt() and 0x7FFF)
+        val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminderId.toInt() and 0x3FFF)
         val nm = context.getSystemService(NotificationManager::class.java)
         nm?.cancel(notifId)
     }
@@ -301,7 +322,8 @@ object CallNotificationManager {
             defaultCountryIso = defaultCountryIso,
         ) ?: return false
 
-        val notifId = 3500 + (rawNumber.hashCode() and 0x3FFF)
+        val maskedHash = rawNumber.hashCode() and 0x3FFF
+        val notifId = FOCUS_SHIELD_NOTIFICATION_BASE_ID + maskedHash
         val replyPendingIntent = PendingIntent.getActivity(
             context,
             notifId,
@@ -310,7 +332,7 @@ object CallNotificationManager {
         )
         val openAppPendingIntent = PendingIntent.getActivity(
             context,
-            notifId + 1000,
+            220_000 + maskedHash,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             },
@@ -348,7 +370,8 @@ object CallNotificationManager {
         val cleanNumber = rawNumber.trim()
         if (cleanNumber.isEmpty()) return false
         ensureChannels(context)
-        val notifId = QUEUED_CONTEXT_CALL_BASE_ID + (cleanNumber.hashCode() and 0x1FFF)
+        val maskedHash = cleanNumber.hashCode() and 0x1FFF
+        val notifId = QUEUED_CONTEXT_CALL_BASE_ID + maskedHash
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -361,20 +384,35 @@ object CallNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val callNowPendingIntent = PendingIntent.getBroadcast(
+        val hasCallPhone = ContextCompat.checkSelfPermission(
             context,
-            notifId + 10_000,
-            Intent(context, CallNotificationActionReceiver::class.java).apply {
-                action = ACTION_QUEUED_CONTEXT_CALL_NOW
-                putExtra(EXTRA_QUEUED_CALL_NUMBER, cleanNumber)
-                putExtra(EXTRA_QUEUED_NOTIF_ID, notifId)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+            Manifest.permission.CALL_PHONE,
+        ) == PackageManager.PERMISSION_GRANTED
+        val callNowPendingIntent = if (hasCallPhone) {
+            PendingIntent.getBroadcast(
+                context,
+                310_000 + maskedHash,
+                Intent(context, CallNotificationActionReceiver::class.java).apply {
+                    action = ACTION_QUEUED_CONTEXT_CALL_NOW
+                    putExtra(EXTRA_QUEUED_CALL_NUMBER, cleanNumber)
+                    putExtra(EXTRA_QUEUED_NOTIF_ID, notifId)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            PendingIntent.getActivity(
+                context,
+                310_000 + maskedHash,
+                Intent(Intent.ACTION_DIAL, DialUriBuilder.buildTelUri(cleanNumber)).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         val cancelPendingIntent = PendingIntent.getBroadcast(
             context,
-            notifId + 20_000,
+            320_000 + maskedHash,
             Intent(context, CallNotificationActionReceiver::class.java).apply {
                 action = ACTION_QUEUED_CONTEXT_CANCEL
                 putExtra(EXTRA_QUEUED_NOTIF_ID, notifId)

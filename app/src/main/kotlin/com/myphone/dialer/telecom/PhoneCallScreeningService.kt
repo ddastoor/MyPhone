@@ -2,6 +2,7 @@ package com.myphone.dialer.telecom
 
 import android.telecom.Call
 import android.telecom.CallScreeningService
+import android.telecom.TelecomManager
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.domain.blocking.BlockDecision
@@ -20,7 +21,19 @@ class PhoneCallScreeningService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
         val rawHandle = callDetails.handle?.schemeSpecificPart ?: callDetails.handle?.toString()
         val isIncoming = CallBlockingEvaluator.isIncomingDirection(callDetails.callDirection)
-        val accountId = runCatching { callDetails.accountHandle?.id }.getOrNull()
+        val accountHandle = runCatching { callDetails.accountHandle }.getOrNull()
+        val accountId = accountHandle?.id
+        val incomingSimLabel = if (accountHandle != null) {
+            runCatching {
+                getSystemService(TelecomManager::class.java)
+                    ?.getPhoneAccount(accountHandle)
+                    ?.label
+                    ?.toString()
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        } else {
+            null
+        }
         val (_, response) = screenCallValues(
             rawHandle = rawHandle,
             isIncoming = isIncoming,
@@ -31,6 +44,7 @@ class PhoneCallScreeningService : CallScreeningService() {
                 android.telecom.Connection.VERIFICATION_STATUS_NOT_VERIFIED
             },
             incomingAccountId = accountId,
+            incomingSimLabel = incomingSimLabel,
         )
         respondToCall(callDetails, response)
     }
@@ -62,7 +76,7 @@ class PhoneCallScreeningService : CallScreeningService() {
 
         return when (decision) {
             is BlockDecision.Blocked -> {
-                if (!container.blockedNumbersRepository.wasRecentlyBlocked(rawHandle)) {
+                if (!container.blockedNumbersRepository.wasRecentlyBlocked(rawHandle, windowMillis = 3_000L)) {
                     container.blockedNumbersRepository.recordBlockedCall(rawHandle, decision)
                     container.callLogRepository.refresh()
                 }

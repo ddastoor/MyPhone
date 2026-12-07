@@ -101,11 +101,18 @@ object CountryTimeZoneResolver {
 
     fun allSupportedCountries(): List<CountryTimeZoneInfo> = SUPPORTED_COUNTRIES
 
-    fun resolveCountryForNumber(rawNumber: String?): CountryTimeZoneInfo? {
+    private fun extractInternationalDigits(rawNumber: String?): String? {
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
-        if (!sanitized.startsWith("+")) return null
-        val digits = sanitized.drop(1)
-        if (digits.length < 4 || !digits.all { it in '0'..'9' }) return null
+        val digits = when {
+            sanitized.startsWith("+") -> sanitized.drop(1)
+            sanitized.startsWith("00") && sanitized.length >= 6 -> sanitized.drop(2)
+            else -> return null
+        }
+        return if (digits.length >= 4 && digits.all { it in '0'..'9' }) digits else null
+    }
+
+    fun resolveCountryForNumber(rawNumber: String?): CountryTimeZoneInfo? {
+        val digits = extractInternationalDigits(rawNumber) ?: return null
 
         for (info in COUNTRIES_BY_PREFIX_LENGTH) {
             if (digits.startsWith(info.callingCode)) {
@@ -157,12 +164,9 @@ object CountryTimeZoneResolver {
         nowMillis: Long = System.currentTimeMillis(),
         userZoneId: ZoneId = ZoneId.systemDefault(),
     ): TimeZoneGuardStatus? {
-        val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
-        if (!sanitized.startsWith("+")) return null
-        val digits = sanitized.drop(1)
-        if (digits.length < 4 || !digits.all { it in '0'..'9' }) return null
+        val digits = extractInternationalDigits(rawNumber) ?: return null
 
-        val destInfo = resolveCountryForNumber(sanitized) ?: return null
+        val destInfo = resolveCountryForNumber("+$digits") ?: return null
         val nationalDigits = digits.length - destInfo.callingCode.length
         if (nationalDigits < 2) return null
 

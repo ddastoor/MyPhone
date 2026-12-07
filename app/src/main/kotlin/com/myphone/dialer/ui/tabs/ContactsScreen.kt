@@ -422,6 +422,7 @@ fun ContactDetailSheet(
     onReportSpam: ((number: String, category: SpamCategory, alsoBlock: Boolean) -> Unit)? = null,
     onMarkNotSpam: ((number: String) -> Unit)? = null,
     onScheduleReminder: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long) -> Unit)? = null,
+    onScheduleReminderWithRecurrence: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long, recurrence: com.myphone.dialer.data.CallbackReminderRecurrence) -> Unit)? = null,
     stayInTouchCadence: StayInTouchCadence = StayInTouchCadence.OFF,
     onSelectStayInTouchCadence: ((StayInTouchCadence) -> Unit)? = null,
     contactCallNotes: List<CallNote> = emptyList(),
@@ -1678,13 +1679,21 @@ fun ContactDetailSheet(
 
     if (showQrDialog) {
         val qrMatrix = remember(contact) {
-            val vcard = QrCodeGenerator.buildVCard30(
+            val fullVCard = QrCodeGenerator.buildVCard30(
                 displayName = contact.displayName,
                 phones = contact.phones.map { it.number to it.label },
                 email = contact.email,
                 notes = contact.notes,
             )
-            QrCodeGenerator.encode(vcard)
+            runCatching { QrCodeGenerator.encode(fullVCard) }.getOrElse {
+                val compactVCard = QrCodeGenerator.buildVCard30(
+                    displayName = contact.displayName.take(80),
+                    phones = contact.phones.take(3).map { it.number.take(32) to it.label.take(16) },
+                    email = contact.email.take(80),
+                    notes = "",
+                )
+                runCatching { QrCodeGenerator.encode(compactVCard) }.getOrNull()
+            }
         }
         AlertDialog(
             onDismissRequest = { showQrDialog = false },
@@ -1698,37 +1707,45 @@ fun ContactDetailSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.White,
-                        modifier = Modifier.padding(4.dp),
-                    ) {
-                        Canvas(
-                            modifier = Modifier
-                                .size(220.dp)
-                                .padding(12.dp)
-                                .testTag("contact_qr_canvas"),
+                    if (qrMatrix != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White,
+                            modifier = Modifier.padding(4.dp),
                         ) {
-                            drawRect(Color.White)
-                            val modulePx = size.width / qrMatrix.size.toFloat()
-                            for (y in 0 until qrMatrix.size) {
-                                for (x in 0 until qrMatrix.size) {
-                                    if (qrMatrix.get(x, y)) {
-                                        drawRect(
-                                            color = Color.Black,
-                                            topLeft = Offset(x * modulePx, y * modulePx),
-                                            size = Size(modulePx + 0.5f, modulePx + 0.5f),
-                                        )
+                            Canvas(
+                                modifier = Modifier
+                                    .size(220.dp)
+                                    .padding(12.dp)
+                                    .testTag("contact_qr_canvas"),
+                            ) {
+                                drawRect(Color.White)
+                                val modulePx = size.width / qrMatrix.size.toFloat()
+                                for (y in 0 until qrMatrix.size) {
+                                    for (x in 0 until qrMatrix.size) {
+                                        if (qrMatrix.get(x, y)) {
+                                            drawRect(
+                                                color = Color.Black,
+                                                topLeft = Offset(x * modulePx, y * modulePx),
+                                                size = Size(modulePx + 0.5f, modulePx + 0.5f),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
+                        Text(
+                            text = "Scan to import contact offline (vCard 3.0)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = "Contact details are too long to fit in a QR code. Use Share Contact (.vcf) instead.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        text = "Scan to import contact offline (vCard 3.0)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             },
             confirmButton = {
@@ -1900,7 +1917,7 @@ fun ContactDetailSheet(
         )
     }
 
-    if (showReminderDialog && onScheduleReminder != null && contact.primaryNumber.isNotBlank()) {
+    if (showReminderDialog && (onScheduleReminder != null || onScheduleReminderWithRecurrence != null) && contact.primaryNumber.isNotBlank()) {
         val latestNote = recentCalls.firstOrNull { !it.note.isNullOrBlank() }?.note.orEmpty()
         CallbackReminderDialog(
             phoneNumber = contact.primaryNumber,
@@ -1908,8 +1925,14 @@ fun ContactDetailSheet(
             initialNote = latestNote,
             onDismiss = { showReminderDialog = false },
             onConfirm = { noteText, remindAtMillis ->
-                onScheduleReminder(contact.primaryNumber, contact.displayName, noteText, remindAtMillis)
+                onScheduleReminder?.invoke(contact.primaryNumber, contact.displayName, noteText, remindAtMillis)
                 showReminderDialog = false
+            },
+            onConfirmWithRecurrence = onScheduleReminderWithRecurrence?.let { handler ->
+                { noteText, remindAtMillis, recurrence ->
+                    handler(contact.primaryNumber, contact.displayName, noteText, remindAtMillis, recurrence)
+                    showReminderDialog = false
+                }
             },
             calendarSuggestions = calendarSuggestions,
             onAddTalkingPoint = onAddTalkingPoint,
@@ -2127,11 +2150,11 @@ fun CreateEditContactDialog(
     onSaveFull: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?, birthday: String?, anniversary: String?, postalAddress: String, notes: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    var name by remember { mutableStateOf(existingContact?.displayName ?: "") }
-    var phone by remember { mutableStateOf(existingContact?.primaryNumber ?: initialNumber) }
-    var label by remember { mutableStateOf(existingContact?.phones?.firstOrNull()?.label ?: "Mobile") }
-    var isFavorite by remember { mutableStateOf(existingContact?.isFavorite ?: false) }
-    var email by remember { mutableStateOf(existingContact?.email ?: "") }
+    var name by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.displayName ?: "") }
+    var phone by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.primaryNumber ?: initialNumber) }
+    var label by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.phones?.firstOrNull()?.label ?: "Mobile") }
+    var isFavorite by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.isFavorite ?: false) }
+    var email by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.email ?: "") }
     var upiId by remember(initialUpiId) { mutableStateOf(initialUpiId) }
     var postalAddress by remember(existingContact) { mutableStateOf(existingContact?.postalAddress ?: "") }
     var notes by remember(existingContact) { mutableStateOf(existingContact?.notes ?: "") }

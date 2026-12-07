@@ -215,6 +215,8 @@ object PhoneNumberNormalizer {
             if (sanitized.startsWith("+")) {
                 // Keep exact explicit international prefix without rewriting country codes.
                 out.add(sanitized)
+            } else if (sanitized.startsWith("00") && sanitized.length >= 9 && sanitized.all { it in '0'..'9' }) {
+                out.add("+${sanitized.drop(2)}")
             } else if (countryCode != null && sanitized.all { it in '0'..'9' }) {
                 val isTenDigitIndianMobile = countryCode == "91" &&
                     sanitized.length == 10 &&
@@ -230,8 +232,16 @@ object PhoneNumberNormalizer {
                 }
             }
         } else {
-            if (sanitized.startsWith("+")) {
-                val digits = sanitized.drop(1)
+            val normalizedIntl = when {
+                sanitized.startsWith("+") -> sanitized
+                sanitized.startsWith("00") && sanitized.length >= 9 && sanitized.all { it in '0'..'9' } -> {
+                    out.add(sanitized)
+                    "+${sanitized.drop(2)}"
+                }
+                else -> null
+            }
+            if (normalizedIntl != null) {
+                val digits = normalizedIntl.drop(1)
                 if (digits.isNotEmpty()) {
                     out.add(digits)
                     if (countryCode != null && digits.startsWith(countryCode)) {
@@ -241,7 +251,7 @@ object PhoneNumberNormalizer {
                             out.add("0$national")
                         }
                     }
-                    splitCountryCode(sanitized)?.let { (_, rawNational) ->
+                    splitCountryCode(normalizedIntl)?.let { (_, rawNational) ->
                         val national = rawNational.trimStart('0').ifEmpty { rawNational }
                         if (national.length >= 6) {
                             out.add(national)

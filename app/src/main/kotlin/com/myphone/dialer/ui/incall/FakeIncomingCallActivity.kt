@@ -91,6 +91,7 @@ class FakeIncomingCallActivity : ComponentActivity() {
     private var callerNameState by mutableStateOf("Office")
     private var callerSubtitleState by mutableStateOf("Mobile")
     private var callSessionNonce by mutableIntStateOf(0)
+    private var isFakeCallAnswered by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -104,10 +105,12 @@ class FakeIncomingCallActivity : ComponentActivity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
 
-        callerNameState = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_NAME)
-            .orEmpty().ifBlank { "Office" }
-        callerSubtitleState = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_SUBTITLE)
-            .orEmpty().ifBlank { "Mobile" }
+        callerNameState = savedInstanceState?.getString(STATE_CALLER_NAME)
+            ?: intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_NAME).orEmpty().ifBlank { "Office" }
+        callerSubtitleState = savedInstanceState?.getString(STATE_CALLER_SUBTITLE)
+            ?: intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_SUBTITLE).orEmpty().ifBlank { "Mobile" }
+        callSessionNonce = savedInstanceState?.getInt(STATE_SESSION_NONCE, 0) ?: 0
+        isFakeCallAnswered = savedInstanceState?.getBoolean(STATE_ANSWERED, false) ?: false
 
         if (savedInstanceState == null) {
             startRingingAlerts()
@@ -119,7 +122,10 @@ class FakeIncomingCallActivity : ComponentActivity() {
                     callerName = callerNameState,
                     callerSubtitle = callerSubtitleState,
                     sessionKey = callSessionNonce,
-                    onAnswered = { stopRingingAlerts() },
+                    onAnswered = {
+                        isFakeCallAnswered = true
+                        stopRingingAlerts()
+                    },
                     onDismissed = {
                         stopRingingAlerts()
                         SafeExitCallScheduler.dismissNotification(this)
@@ -130,6 +136,14 @@ class FakeIncomingCallActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_CALLER_NAME, callerNameState)
+        outState.putString(STATE_CALLER_SUBTITLE, callerSubtitleState)
+        outState.putInt(STATE_SESSION_NONCE, callSessionNonce)
+        outState.putBoolean(STATE_ANSWERED, isFakeCallAnswered)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -138,6 +152,7 @@ class FakeIncomingCallActivity : ComponentActivity() {
         callerSubtitleState = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_SUBTITLE)
             .orEmpty().ifBlank { "Mobile" }
         callSessionNonce += 1
+        isFakeCallAnswered = false
         stopRingingAlerts()
         startRingingAlerts()
     }
@@ -148,7 +163,7 @@ class FakeIncomingCallActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+        if (!isFakeCallAnswered && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
             stopRingingAlerts()
             return true
         }
@@ -196,6 +211,11 @@ class FakeIncomingCallActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val STATE_CALLER_NAME = "fake_call_caller_name"
+        private const val STATE_CALLER_SUBTITLE = "fake_call_caller_subtitle"
+        private const val STATE_SESSION_NONCE = "fake_call_session_nonce"
+        private const val STATE_ANSWERED = "fake_call_answered"
+
         fun createIntent(
             context: Context,
             callerName: String,

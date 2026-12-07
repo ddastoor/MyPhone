@@ -760,15 +760,16 @@ fun RecentsScreen(
                     }
                     else -> null
                 }
+                val hasCallableNumber = entry.number.isNotBlank()
                 val recentActions = buildList {
-                    add(
-                        ActionPopupItem(
-                            label = "Message",
-                            icon = Icons.AutoMirrored.Rounded.Message,
-                            onClick = { onMessageNumber(entry.number) },
-                        ),
-                    )
-                    if (entry.number.isNotBlank()) {
+                    if (hasCallableNumber) {
+                        add(
+                            ActionPopupItem(
+                                label = "Message",
+                                icon = Icons.AutoMirrored.Rounded.Message,
+                                onClick = { onMessageNumber(entry.number) },
+                            ),
+                        )
                         add(
                             ActionPopupItem(
                                 label = "Call with Context",
@@ -779,24 +780,24 @@ fun RecentsScreen(
                                 testTag = "recent_action_call_with_context",
                             ),
                         )
+                        add(
+                            ActionPopupItem(
+                                label = "Meet Video",
+                                icon = Icons.Rounded.Videocam,
+                                onClick = { handleVideoCall(entry) },
+                                testTag = "recent_action_meet_video_${entry.id}",
+                            ),
+                        )
+                        add(
+                            ActionPopupItem(
+                                label = "Direct Chat",
+                                icon = Icons.AutoMirrored.Rounded.Chat,
+                                onClick = { directChatNumber = entry.number },
+                                testTag = "recent_direct_chat_button",
+                            ),
+                        )
                     }
-                    add(
-                        ActionPopupItem(
-                            label = "Meet Video",
-                            icon = Icons.Rounded.Videocam,
-                            onClick = { handleVideoCall(entry) },
-                            testTag = "recent_action_meet_video_${entry.id}",
-                        ),
-                    )
-                    add(
-                        ActionPopupItem(
-                            label = "Direct Chat",
-                            icon = Icons.AutoMirrored.Rounded.Chat,
-                            onClick = { directChatNumber = entry.number },
-                            testTag = "recent_direct_chat_button",
-                        ),
-                    )
-                    if (onPolitePing != null && entry.number.isNotBlank()) {
+                    if (onPolitePing != null && hasCallableNumber) {
                         add(
                             ActionPopupItem(
                                 label = "Ping: \"Free to talk?\"",
@@ -806,7 +807,7 @@ fun RecentsScreen(
                             ),
                         )
                     }
-                    if (onSmartCopy != null && entry.number.isNotBlank()) {
+                    if (onSmartCopy != null && hasCallableNumber) {
                         add(
                             ActionPopupItem(
                                 label = "Smart Copy (Forms / E.164)",
@@ -817,7 +818,7 @@ fun RecentsScreen(
                         )
                     }
                     if (onDialPrivately != null &&
-                        entry.number.isNotBlank() &&
+                        hasCallableNumber &&
                         !PhoneNumberNormalizer.isEmergencyNumber(entry.number)
                     ) {
                         add(
@@ -829,7 +830,7 @@ fun RecentsScreen(
                             ),
                         )
                     }
-                    if (onScheduleReminder != null) {
+                    if (onScheduleReminder != null && hasCallableNumber) {
                         add(
                             ActionPopupItem(
                                 label = "Remind",
@@ -839,7 +840,7 @@ fun RecentsScreen(
                             ),
                         )
                     }
-                    if (!entry.isKnownContact && entry.number.isNotBlank()) {
+                    if (!entry.isKnownContact && hasCallableNumber) {
                         if (onOpenQuickAliasForNumber != null) {
                             add(
                                 ActionPopupItem(
@@ -859,7 +860,7 @@ fun RecentsScreen(
                         )
                     }
                     if (onExpectCallForNumber != null &&
-                        entry.number.isNotBlank() &&
+                        hasCallableNumber &&
                         !PhoneNumberNormalizer.isEmergencyNumber(entry.number)
                     ) {
                         add(
@@ -872,7 +873,7 @@ fun RecentsScreen(
                         )
                     }
                     if (onRequestAutoRedial != null &&
-                        entry.number.isNotBlank() &&
+                        hasCallableNumber &&
                         !PhoneNumberNormalizer.isEmergencyNumber(entry.number)
                     ) {
                         add(
@@ -884,7 +885,7 @@ fun RecentsScreen(
                             ),
                         )
                     }
-                    if (entry.type == CallDirectionType.BLOCKED && onUnblockNumber != null) {
+                    if (hasCallableNumber && entry.type == CallDirectionType.BLOCKED && onUnblockNumber != null) {
                         add(
                             ActionPopupItem(
                                 label = "Unblock",
@@ -894,37 +895,39 @@ fun RecentsScreen(
                             ),
                         )
                     }
-                    add(
-                        ActionPopupItem(
-                            label = "Block / Pattern",
-                            icon = Icons.Rounded.Block,
-                            onClick = {
-                                if (onAddBlockRule != null) {
-                                    smartBlockerNumber = entry.number
-                                } else {
-                                    onBlockWithPattern(entry.number)
-                                }
-                            },
-                        ),
-                    )
-                    if (!entry.isSpamEntry && onReportSpam != null) {
+                    if (hasCallableNumber) {
                         add(
                             ActionPopupItem(
-                                label = "Report spam",
-                                icon = Icons.Rounded.WarningAmber,
-                                onClick = { reportingSpamEntry = entry },
-                                testTag = "recent_action_report_spam_${entry.id}",
+                                label = "Block / Pattern",
+                                icon = Icons.Rounded.Block,
+                                onClick = {
+                                    if (onAddBlockRule != null) {
+                                        smartBlockerNumber = entry.number
+                                    } else {
+                                        onBlockWithPattern(entry.number)
+                                    }
+                                },
                             ),
                         )
-                    } else if (entry.isSpamEntry && onMarkNotSpam != null) {
-                        add(
-                            ActionPopupItem(
-                                label = "Not spam",
-                                icon = Icons.Rounded.CheckCircle,
-                                onClick = { onMarkNotSpam(entry.number) },
-                                testTag = "recent_action_not_spam_${entry.id}",
-                            ),
-                        )
+                        if (!entry.isSpamEntry && onReportSpam != null) {
+                            add(
+                                ActionPopupItem(
+                                    label = "Report spam",
+                                    icon = Icons.Rounded.WarningAmber,
+                                    onClick = { reportingSpamEntry = entry },
+                                    testTag = "recent_action_report_spam_${entry.id}",
+                                ),
+                            )
+                        } else if (entry.isSpamEntry && onMarkNotSpam != null) {
+                            add(
+                                ActionPopupItem(
+                                    label = "Not spam",
+                                    icon = Icons.Rounded.CheckCircle,
+                                    onClick = { onMarkNotSpam(entry.number) },
+                                    testTag = "recent_action_not_spam_${entry.id}",
+                                ),
+                            )
+                        }
                     }
                     if (onSaveCallNote != null) {
                         add(
@@ -1066,20 +1069,22 @@ fun RecentsScreen(
                             onClick = { detailsGroup = activeActionGroup },
                         ),
                     )
-                    add(
-                        ActionPopupItem(
-                            label = "Copy",
-                            icon = Icons.Rounded.ContentCopy,
-                            onClick = { clipboard.setText(AnnotatedString(entry.number)) },
-                        ),
-                    )
-                    add(
-                        ActionPopupItem(
-                            label = "Edit",
-                            icon = Icons.Rounded.Edit,
-                            onClick = { onEditBeforeCall(entry.number) },
-                        ),
-                    )
+                    if (hasCallableNumber) {
+                        add(
+                            ActionPopupItem(
+                                label = "Copy",
+                                icon = Icons.Rounded.ContentCopy,
+                                onClick = { clipboard.setText(AnnotatedString(entry.number)) },
+                            ),
+                        )
+                        add(
+                            ActionPopupItem(
+                                label = "Edit",
+                                icon = Icons.Rounded.Edit,
+                                onClick = { onEditBeforeCall(entry.number) },
+                            ),
+                        )
+                    }
                     add(
                         ActionPopupItem(
                             label = "Delete",
@@ -1091,22 +1096,24 @@ fun RecentsScreen(
                 }
 
                 val quickStripActions = buildList {
-                    add(
-                        ActionPopupQuickAction(
-                            label = "Call",
-                            icon = Icons.Rounded.Call,
-                            onClick = { onCallNumber(entry.number) },
-                            testTag = "recents_quick_call_${entry.id}",
-                        ),
-                    )
-                    add(
-                        ActionPopupQuickAction(
-                            label = "Chat",
-                            icon = Icons.AutoMirrored.Rounded.Chat,
-                            onClick = { directChatNumber = entry.number },
-                            testTag = "recents_quick_chat_${entry.id}",
-                        ),
-                    )
+                    if (hasCallableNumber) {
+                        add(
+                            ActionPopupQuickAction(
+                                label = "Call",
+                                icon = Icons.Rounded.Call,
+                                onClick = { onCallNumber(entry.number) },
+                                testTag = "recents_quick_call_${entry.id}",
+                            ),
+                        )
+                        add(
+                            ActionPopupQuickAction(
+                                label = "Chat",
+                                icon = Icons.AutoMirrored.Rounded.Chat,
+                                onClick = { directChatNumber = entry.number },
+                                testTag = "recents_quick_chat_${entry.id}",
+                            ),
+                        )
+                    }
                     if (onSaveCallNote != null) {
                         add(
                             ActionPopupQuickAction(
@@ -1117,7 +1124,7 @@ fun RecentsScreen(
                             ),
                         )
                     }
-                    if (onScheduleReminder != null) {
+                    if (onScheduleReminder != null && hasCallableNumber) {
                         add(
                             ActionPopupQuickAction(
                                 label = "Callback",
@@ -1247,7 +1254,10 @@ fun RecentsScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
                         text = "Number: ${group.primaryEntry.number}",
                         style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
@@ -1500,6 +1510,7 @@ fun RecentsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .testTag("delivery_pass_dialog"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1767,7 +1778,9 @@ internal fun CallNoteEditDialog(
         title = { Text("Call note") },
         text = {
             Column(
-                modifier = Modifier.testTag("call_note_dialog"),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .testTag("call_note_dialog"),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedTextField(

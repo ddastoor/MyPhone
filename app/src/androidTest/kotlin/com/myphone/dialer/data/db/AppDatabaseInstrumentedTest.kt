@@ -45,8 +45,13 @@ class AppDatabaseInstrumentedTest {
                 AppDatabaseHelper.TABLE_QUICK_SNIPPETS,
                 AppDatabaseHelper.TABLE_TALKING_POINTS,
                 AppDatabaseHelper.TABLE_CONTACT_CALL_PREFS,
+                AppDatabaseHelper.TABLE_QUICK_ALIASES,
+                AppDatabaseHelper.TABLE_TEMP_ALLOWLIST,
             )
-            assertTrue("Expected all 21 tables, missing: ${expectedTables - tables}", tables.containsAll(expectedTables))
+            assertTrue("Expected all 23 tables, missing: ${expectedTables - tables}", tables.containsAll(expectedTables))
+
+            val reminderColumns = readColumnNames(db, AppDatabaseHelper.TABLE_CALLBACK_REMINDERS)
+            assertTrue(reminderColumns.contains("recurrence"))
 
             val voiceColumns = readColumnNames(db, AppDatabaseHelper.TABLE_VOICE_CALL_NOTES)
             assertTrue(voiceColumns.contains("call_log_id"))

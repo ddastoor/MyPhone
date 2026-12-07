@@ -230,7 +230,7 @@ class V130QoLSuiteTest {
     fun feature3_politePingBuildsSmsFallbackIntentAndWorksInQuietHoursDialog() {
         val smsIntent = PolitePingHelper.buildSmsPingIntent("+91 98200 11111", "Free for a quick call?")
         assertEquals(Intent.ACTION_SENDTO, smsIntent.action)
-        assertEquals("smsto:%2B91%2098200%2011111", smsIntent.dataString)
+        assertEquals("smsto:+919820011111", smsIntent.dataString)
         assertEquals("Free for a quick call?", smsIntent.getStringExtra("sms_body"))
 
         val ukZone = ZoneId.of("Europe/London")

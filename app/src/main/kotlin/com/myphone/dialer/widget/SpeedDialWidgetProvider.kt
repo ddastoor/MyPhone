@@ -33,8 +33,10 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
         fun buildRemoteViews(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_speed_dial)
             val app = context.applicationContext as? MyPhoneApplication
+            val isGuestMode = app?.container?.settingsRepository?.readSnapshotBlocking()
+                ?.guestDialerModeEnabled == true
 
-            val entries = if (app != null) {
+            val entries = if (app != null && !isGuestMode) {
                 val speedDials = runCatching {
                     app.container.speedDialRepository.getSpeedDialsSnapshot().values
                         .sortedBy { it.digit }
@@ -59,9 +61,27 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
                 R.id.widget_speed_dial_slot_3,
             )
 
-            if (entries.isEmpty()) {
+            val dialpadIntent = Intent(context, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_OPEN_DIALPAD
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val dialpadPi = PendingIntent.getActivity(
+                context,
+                199,
+                dialpadIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            if (isGuestMode) {
+                views.setTextViewText(R.id.widget_speed_dial_slot_1, "Guest Dialer active — tap to open dialpad")
+                views.setViewVisibility(R.id.widget_speed_dial_slot_1, View.VISIBLE)
+                views.setOnClickPendingIntent(R.id.widget_speed_dial_slot_1, dialpadPi)
+                views.setViewVisibility(R.id.widget_speed_dial_slot_2, View.GONE)
+                views.setViewVisibility(R.id.widget_speed_dial_slot_3, View.GONE)
+            } else if (entries.isEmpty()) {
                 views.setTextViewText(R.id.widget_speed_dial_slot_1, "Add speed dials or favorites")
                 views.setViewVisibility(R.id.widget_speed_dial_slot_1, View.VISIBLE)
+                views.setOnClickPendingIntent(R.id.widget_speed_dial_slot_1, dialpadPi)
                 views.setViewVisibility(R.id.widget_speed_dial_slot_2, View.GONE)
                 views.setViewVisibility(R.id.widget_speed_dial_slot_3, View.GONE)
             } else {
@@ -87,16 +107,6 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            val dialpadIntent = Intent(context, MainActivity::class.java).apply {
-                action = MainActivity.ACTION_OPEN_DIALPAD
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val dialpadPi = PendingIntent.getActivity(
-                context,
-                199,
-                dialpadIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
             views.setOnClickPendingIntent(R.id.widget_speed_dial_open, dialpadPi)
             return views
         }

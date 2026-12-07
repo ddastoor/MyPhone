@@ -35,21 +35,26 @@ class ReactiveStreamsAndNavigationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = SettingsRepository(context)
 
-        repo.settingsFlow.test {
-            val initial = awaitItem()
-            assertFalse(initial.dailyDigestEnabled)
+        try {
+            repo.settingsFlow.test {
+                val initial = awaitItem()
+                assertFalse(initial.dailyDigestEnabled)
 
-            repo.setDailyDigestConfig(enabled = true, hour = 20, minute = 15)
-            val updatedDigest = awaitItem()
-            assertTrue(updatedDigest.dailyDigestEnabled)
-            assertEquals(20, updatedDigest.dailyDigestHour)
-            assertEquals(15, updatedDigest.dailyDigestMinute)
+                repo.setDailyDigestConfig(enabled = true, hour = 20, minute = 15)
+                val updatedDigest = awaitItem()
+                assertTrue(updatedDigest.dailyDigestEnabled)
+                assertEquals(20, updatedDigest.dailyDigestHour)
+                assertEquals(15, updatedDigest.dailyDigestMinute)
 
-            repo.setThemeMode(ThemeMode.DARK)
-            val updatedTheme = awaitItem()
-            assertEquals(ThemeMode.DARK, updatedTheme.themeMode)
+                repo.setThemeMode(ThemeMode.DARK)
+                val updatedTheme = awaitItem()
+                assertEquals(ThemeMode.DARK, updatedTheme.themeMode)
 
-            cancelAndIgnoreRemainingEvents()
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            repo.setDailyDigestConfig(enabled = false, hour = 20, minute = 0)
+            repo.setThemeMode(ThemeMode.SYSTEM)
         }
     }
 

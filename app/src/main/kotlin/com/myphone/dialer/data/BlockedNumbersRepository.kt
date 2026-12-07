@@ -139,7 +139,12 @@ class BlockedNumbersRepository(
                     arrayOf(existing.id.toString()),
                 )
                 if (valid.kind == RuleKind.EXACT) {
-                    syncExactNumberToSystem(valid.normalizedPattern, block = enabled)
+                    val shouldBlockInSystem = shouldSyncExactToSystem(
+                        normalizedNumber = valid.normalizedPattern,
+                        enabled = enabled,
+                        expiresAtMillis = expiresAtMillis,
+                    )
+                    syncExactNumberToSystem(valid.normalizedPattern, block = shouldBlockInSystem)
                 }
                 refresh()
                 val reactivated = findRuleById(existing.id) ?: existing.copy(
@@ -188,7 +193,12 @@ class BlockedNumbersRepository(
         )
 
         if (enabled && valid.kind == RuleKind.EXACT) {
-            syncExactNumberToSystem(valid.normalizedPattern, block = true)
+            val shouldBlockInSystem = shouldSyncExactToSystem(
+                normalizedNumber = valid.normalizedPattern,
+                enabled = true,
+                expiresAtMillis = expiresAtMillis,
+            )
+            syncExactNumberToSystem(valid.normalizedPattern, block = shouldBlockInSystem)
         }
 
         refresh()
@@ -241,7 +251,12 @@ class BlockedNumbersRepository(
             }
         }
         if (valid.kind == RuleKind.EXACT) {
-            syncExactNumberToSystem(valid.normalizedPattern, block = enabled)
+            val shouldBlockInSystem = shouldSyncExactToSystem(
+                normalizedNumber = valid.normalizedPattern,
+                enabled = enabled,
+                expiresAtMillis = expiresAtMillis,
+            )
+            syncExactNumberToSystem(valid.normalizedPattern, block = shouldBlockInSystem)
         }
 
         refresh()
@@ -262,7 +277,12 @@ class BlockedNumbersRepository(
             arrayOf(ruleId.toString()),
         )
         if (existing.kind == RuleKind.EXACT) {
-            syncExactNumberToSystem(existing.normalizedPattern, block = enabled)
+            val shouldBlockInSystem = shouldSyncExactToSystem(
+                normalizedNumber = existing.normalizedPattern,
+                enabled = enabled,
+                expiresAtMillis = existing.expiresAtMillis,
+            )
+            syncExactNumberToSystem(existing.normalizedPattern, block = shouldBlockInSystem)
         }
         refresh()
     }
@@ -533,9 +553,15 @@ class BlockedNumbersRepository(
 
     fun wasRecentlyBlocked(rawNumber: String?, windowMillis: Long = 15_000L): Boolean {
         val normalized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
-        if (normalized.isEmpty()) return false
         val defaultCountryIso = settingsRepository.resolveDefaultCountryIso()
         val cutoff = System.currentTimeMillis() - windowMillis
+        if (normalized.isEmpty()) {
+            return getBlockedLogsSnapshot().any {
+                it.timestampMillis >= cutoff &&
+                    it.reason == BlockReason.UNKNOWN_OR_PRIVATE &&
+                    it.normalizedNumber.isEmpty()
+            }
+        }
         return getBlockedLogsSnapshot().any {
             it.timestampMillis >= cutoff && (
                 it.normalizedNumber == normalized ||
@@ -953,6 +979,42 @@ class BlockedNumbersRepository(
             CallDirectionType.REJECTED,
             CallDirectionType.VOICEMAIL,
         )
+    }
+
+    /**
+     * Reconciles all EXACT rules with Android's system BlockedNumberContract so temporary rules,
+     * scheduled blocking modes, and active Temporary VIP Passes are never bypassed at the OS layer.
+     */
+    fun reconcileSystemBlockedNumbers(nowMillis: Long = System.currentTimeMillis()) {
+        for (rule in readRulesFromDb()) {
+            if (rule.kind != RuleKind.EXACT) continue
+            val shouldBlock = shouldSyncExactToSystem(
+                normalizedNumber = rule.normalizedPattern,
+                enabled = rule.enabled,
+                expiresAtMillis = rule.expiresAtMillis,
+                nowMillis = nowMillis,
+            )
+            syncExactNumberToSystem(rule.normalizedPattern, block = shouldBlock)
+        }
+    }
+
+    internal fun shouldSyncExactToSystem(
+        normalizedNumber: String,
+        enabled: Boolean,
+        expiresAtMillis: Long?,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!enabled) return false
+        // Temporary rules must be enforced by CallScreeningService so they stop blocking on expiry.
+        if (expiresAtMillis != null) return false
+        val settings = settingsRepository.settingsFlow.value
+        // Scheduled blocking must be evaluated dynamically by CallScreeningService, not 24/7 in OS.
+        if (settings.blockingScheduleMode != com.myphone.dialer.domain.blocking.BlockingScheduleMode.STRICTLY_ALL) return false
+        val defaultCountryIso = settingsRepository.resolveDefaultCountryIso()
+        if (tempAllowlistRepository?.findActiveMatch(normalizedNumber, defaultCountryIso, nowMillis) != null) {
+            return false
+        }
+        return true
     }
 
     private fun syncExactNumberToSystem(normalizedNumber: String, block: Boolean) {

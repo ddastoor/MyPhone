@@ -58,7 +58,9 @@ fun ReceiveUpiQrDialog(
         )
     }
     val qrMatrix = remember(receiveUri) {
-        receiveUri?.toString()?.let { QrCodeGenerator.encode(it) }
+        receiveUri?.toString()?.let { uriStr ->
+            runCatching { QrCodeGenerator.encode(uriStr) }.getOrNull()
+        }
     }
 
     AlertDialog(
@@ -129,7 +131,7 @@ fun ReceiveUpiQrDialog(
                     )
                     OutlinedTextField(
                         value = note,
-                        onValueChange = { note = it },
+                        onValueChange = { note = it.take(80) },
                         label = { Text("Note (optional)") },
                         singleLine = true,
                         modifier = Modifier

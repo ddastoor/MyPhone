@@ -88,8 +88,15 @@ object SmartDialClipParser {
             val sepMatch = EXPLICIT_SEP_REGEX.find(remainder)
             if (sepMatch != null) {
                 val sep = sepMatch.groupValues[1].first()
+                val trimmedRemainder = remainder.trimStart()
+                val hasSpaceAfterComma = sep == ',' &&
+                    trimmedRemainder.startsWith(",") &&
+                    trimmedRemainder.drop(1).firstOrNull()?.isWhitespace() == true
                 val extSeq = sanitizeExtension(sepMatch.groupValues[2])
-                if (extSeq.isNotEmpty()) {
+                val looksLikeSeparatePhoneNumber = hasSpaceAfterComma &&
+                    extSeq.all { it in '0'..'9' } &&
+                    extSeq.length >= 7
+                if (extSeq.isNotEmpty() && !looksLikeSeparatePhoneNumber) {
                     return ParsedDialClip(
                         baseNumber = baseNumber,
                         extensionSequence = extSeq,

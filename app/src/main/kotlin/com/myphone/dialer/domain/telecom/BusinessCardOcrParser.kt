@@ -128,7 +128,7 @@ object BusinessCardOcrParser {
             }
 
             val hasPhoneLabel = PHONE_LABEL_REGEX.containsMatchIn(workingLine)
-            val looksLikeAddress = !hasPhoneLabel && isAddressLine(workingLine)
+            val looksLikeAddress = !hasPhoneLabel && isAddressLine(workingLine, allowBarePostalCode = false)
 
             if (looksLikeAddress) {
                 addressLines.add(cleanAddressPrefix(workingLine))
@@ -262,7 +262,10 @@ object BusinessCardOcrParser {
         return false
     }
 
-    private fun isAddressLine(line: String): Boolean {
+    private fun isAddressLine(
+        line: String,
+        allowBarePostalCode: Boolean = true,
+    ): Boolean {
         if (URL_REGEX.containsMatchIn(line)) return false
         val trimmed = line.trim()
         // Do not misclassify honorific/name lines like "Dr. Rajesh Sharma" or "St. Mary Clinic" (without digits) as street addresses
@@ -272,7 +275,7 @@ object BusinessCardOcrParser {
         }
         if (STREET_KEYWORDS_REGEX.containsMatchIn(trimmed)) return true
         if (CITY_STATE_ZIP_REGEX.containsMatchIn(trimmed)) return true
-        if (POSTAL_CODE_LINE_REGEX.containsMatchIn(trimmed) && trimmed.any { it.isLetter() }) return true
+        if (allowBarePostalCode && POSTAL_CODE_LINE_REGEX.containsMatchIn(trimmed) && trimmed.any { it.isLetter() }) return true
         return false
     }
 

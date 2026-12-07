@@ -31,22 +31,44 @@ class WorkSimQuietTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val app = applicationContext as? MyPhoneApplication ?: return
-        val settings = app.container.settingsRepository.readSnapshotBlocking()
-        val nextManual = !settings.workSimQuietManualEnabled
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                app.container.settingsRepository.setWorkSimQuietManualEnabled(nextManual)
+        val runAction = {
+            val app = applicationContext as? MyPhoneApplication
+            if (app != null) {
+                val settings = app.container.settingsRepository.readSnapshotBlocking()
+                if (!settings.guestDialerModeEnabled) {
+                    val hasWorkSim = settings.workSimAccountId.isNotBlank() || settings.workSimLabel.isNotBlank()
+                    if (!hasWorkSim) {
+                        updateTileStateForContext(
+                            context = applicationContext,
+                            tile = qsTile,
+                            active = false,
+                            manualEnabled = false,
+                            simLabel = "",
+                        )
+                    } else {
+                        val nextManual = !settings.workSimQuietManualEnabled
+                        runCatching {
+                            runBlocking(Dispatchers.IO) {
+                                app.container.settingsRepository.setWorkSimQuietManualEnabled(nextManual)
+                            }
+                        }
+                        val updated = settings.copy(workSimQuietManualEnabled = nextManual)
+                        updateTileStateForContext(
+                            context = applicationContext,
+                            tile = qsTile,
+                            active = WorkSimQuietEvaluator.isWorkSimQuietActive(updated),
+                            manualEnabled = nextManual,
+                            simLabel = updated.workSimLabel,
+                        )
+                    }
+                }
             }
         }
-        val updated = settings.copy(workSimQuietManualEnabled = nextManual)
-        updateTileStateForContext(
-            context = applicationContext,
-            tile = qsTile,
-            active = WorkSimQuietEvaluator.isWorkSimQuietActive(updated),
-            manualEnabled = nextManual,
-            simLabel = updated.workSimLabel,
-        )
+        if (isLocked) {
+            unlockAndRun(runAction)
+        } else {
+            runAction()
+        }
     }
 
     override fun onDestroy() {
@@ -67,7 +89,7 @@ class WorkSimQuietTileService : TileService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val simPrefix = simLabel.trim().takeIf { it.isNotEmpty() }?.let { "$it • " }.orEmpty()
                 tile.subtitle = when {
-                    manualEnabled -> "${simPrefix}Silenced"
+                    active && manualEnabled -> "${simPrefix}Silenced"
                     active -> "${simPrefix}Schedule"
                     simLabel.isNotBlank() -> simLabel.trim()
                     else -> "Select SIM"

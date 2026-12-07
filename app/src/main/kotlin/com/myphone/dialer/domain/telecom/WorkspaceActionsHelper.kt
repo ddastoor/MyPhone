@@ -1,5 +1,6 @@
 package com.myphone.dialer.domain.telecom
 
+import android.content.ClipData
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -574,6 +575,7 @@ object WorkspaceActionsHelper {
                         putExtra(Intent.EXTRA_SUBJECT, subject)
                         putExtra(Intent.EXTRA_TEXT, body)
                         putExtra(Intent.EXTRA_STREAM, streamUri)
+                        clipData = ClipData.newRawUri(subject, streamUri)
                         if (!pkg.isNullOrBlank()) {
                             setPackage(pkg)
                         }
@@ -713,6 +715,9 @@ object WorkspaceActionsHelper {
         val started = runCatching {
             val chooser = Intent.createChooser(intent, chooserTitle).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if ((intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
             context.startActivity(chooser)
             true

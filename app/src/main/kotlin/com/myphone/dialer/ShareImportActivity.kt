@@ -32,6 +32,7 @@ class ShareImportActivity : ComponentActivity() {
                     putExtra(MainActivity.EXTRA_SHARED_ADDRESS, parsedCard.postalAddress)
                     putExtra(MainActivity.EXTRA_SHARED_NOTES, parsedCard.notes)
                     putExtra(MainActivity.EXTRA_SHARED_UPI, parsedCard.upiId)
+                    MainActivity.attachInternalToken(this@ShareImportActivity, this)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -40,6 +41,8 @@ class ShareImportActivity : ComponentActivity() {
             } else {
                 Toast.makeText(this, "No contact details found in shared content", Toast.LENGTH_SHORT).show()
             }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to read shared content", Toast.LENGTH_SHORT).show()
         } finally {
             finish()
         }
@@ -85,12 +88,14 @@ class ShareImportActivity : ComponentActivity() {
         }
 
         private fun readStreamUri(intent: Intent): Uri? {
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(Intent.EXTRA_STREAM)
-            }
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+            }.getOrNull()
         }
 
         internal fun isAllowedImportUri(context: Context, uri: Uri): Boolean {

@@ -96,7 +96,7 @@ class TempAllowlistRepository(
         expiresAtMillis: Long,
         nowMillis: Long = nowProvider(),
     ): AddTempAllowlistResult {
-        val validation = WildcardPhoneMatcher.validateAndNormalizePattern(rawPattern)
+        val validation = validatePattern(rawPattern)
         if (validation is PatternValidationResult.Invalid) {
             return AddTempAllowlistResult.ValidationError(validation.errorMessage)
         }
@@ -165,8 +165,8 @@ class TempAllowlistRepository(
         }
     }
 
-    fun restoreEntries(entries: List<TempAllowlistEntry>, nowMillis: Long = nowProvider()) {
-        if (entries.isEmpty()) return
+    fun restoreEntries(entries: List<TempAllowlistEntry>, nowMillis: Long = nowProvider()): Int {
+        if (entries.isEmpty()) return 0
         val db = dbHelper.writableDatabase
         var inserted = 0
         db.beginTransaction()
@@ -199,6 +199,7 @@ class TempAllowlistRepository(
             db.endTransaction()
         }
         if (inserted > 0) refresh(nowMillis)
+        return inserted
     }
 
     private fun pruneExpiredInternal(nowMillis: Long) {
@@ -240,5 +241,20 @@ class TempAllowlistRepository(
             }
         }
         return list
+    }
+
+    companion object {
+        fun validatePattern(rawPattern: String): PatternValidationResult {
+            val base = WildcardPhoneMatcher.validateAndNormalizePattern(rawPattern)
+            if (base is PatternValidationResult.Invalid) return base
+            val valid = base as PatternValidationResult.Valid
+            val digitCount = valid.normalizedPattern.count { it in '0'..'9' }
+            if (digitCount < 3) {
+                return PatternValidationResult.Invalid(
+                    "Enter at least 3 digits for a temporary VIP pass (e.g. 022* or +919820011223).",
+                )
+            }
+            return valid
+        }
     }
 }

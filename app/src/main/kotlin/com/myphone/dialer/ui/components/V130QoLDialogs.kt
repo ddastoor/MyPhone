@@ -146,9 +146,14 @@ fun MissedCallTriageDialog(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    val compactBtnPadding = androidx.compose.foundation.layout.PaddingValues(
+                                        horizontal = 8.dp,
+                                        vertical = 6.dp,
+                                    )
                                     Button(
                                         onClick = { onCallBack(item) },
                                         shape = RoundedCornerShape(12.dp),
+                                        contentPadding = compactBtnPadding,
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("missed_triage_call_$idx"),
@@ -156,14 +161,20 @@ fun MissedCallTriageDialog(
                                         Icon(
                                             imageVector = Icons.Rounded.Call,
                                             contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(14.dp),
                                         )
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Call", maxLines = 1)
+                                        Text(
+                                            "Call",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                     OutlinedButton(
                                         onClick = { onPolitePing(item) },
                                         shape = RoundedCornerShape(12.dp),
+                                        contentPadding = compactBtnPadding,
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("missed_triage_ping_$idx"),
@@ -171,14 +182,20 @@ fun MissedCallTriageDialog(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Rounded.Chat,
                                             contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(14.dp),
                                         )
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Ping", maxLines = 1)
+                                        Text(
+                                            "Ping",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                     OutlinedButton(
                                         onClick = { onRemindLater(item) },
                                         shape = RoundedCornerShape(12.dp),
+                                        contentPadding = compactBtnPadding,
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("missed_triage_remind_$idx"),
@@ -186,10 +203,15 @@ fun MissedCallTriageDialog(
                                         Icon(
                                             imageVector = Icons.Rounded.Schedule,
                                             contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(14.dp),
                                         )
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Later", maxLines = 1)
+                                        Text(
+                                            "Later",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -248,7 +270,9 @@ fun SmartCopyDialog(
         title = { Text("Smart Copy") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 rows.forEach { (title, value, tag) ->

@@ -25,21 +25,33 @@ class SpamShieldTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val app = applicationContext as? MyPhoneApplication ?: return
-        val currentlyActive = app.container.settingsRepository.readSnapshotBlocking().isStrictFocusShieldActive()
-        val nextActive = !currentlyActive
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                app.container.settingsRepository.setStrictFocusShield(
-                    enabled = nextActive,
-                    durationMillis = STRICT_SHIELD_DURATION_MILLIS,
-                )
+        val runAction = {
+            val app = applicationContext as? MyPhoneApplication
+            if (app != null) {
+                val settings = app.container.settingsRepository.readSnapshotBlocking()
+                if (!settings.guestDialerModeEnabled) {
+                    val currentlyActive = settings.isStrictFocusShieldActive()
+                    val nextActive = !currentlyActive
+                    runCatching {
+                        runBlocking(Dispatchers.IO) {
+                            app.container.settingsRepository.setStrictFocusShield(
+                                enabled = nextActive,
+                                durationMillis = STRICT_SHIELD_DURATION_MILLIS,
+                            )
+                        }
+                    }
+                    applyTileState(qsTile, nextActive)
+                    AppShortcutsPublisher.publish(applicationContext)
+                    SpeedDialWidgetProvider.updateAll(applicationContext)
+                    FollowUpWidgetProvider.updateAll(applicationContext)
+                }
             }
         }
-        applyTileState(qsTile, nextActive)
-        AppShortcutsPublisher.publish(applicationContext)
-        SpeedDialWidgetProvider.updateAll(applicationContext)
-        FollowUpWidgetProvider.updateAll(applicationContext)
+        if (isLocked) {
+            unlockAndRun(runAction)
+        } else {
+            runAction()
+        }
     }
 
     override fun onDestroy() {

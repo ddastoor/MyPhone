@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -195,7 +196,7 @@ fun BlockedNumbersScreen(
         }
     }
 
-    val testDecision = remember(testInput, testAsSavedContact, rules, settings) {
+    val testDecision = remember(testInput, testAsSavedContact, rules, settings, tempAllowlistEntries) {
         if (testInput.isBlank()) null
         else onEvaluateTestNumber(testInput, testAsSavedContact)
     }
@@ -1143,8 +1144,8 @@ private fun AddOrEditBlockRuleDialog(
     onDismiss: () -> Unit,
     onSave: (pattern: String, label: String, expiresAtMillis: Long?) -> String?,
 ) {
-    var pattern by remember { mutableStateOf(existingRule?.rawPattern ?: initialPattern) }
-    var label by remember { mutableStateOf(existingRule?.label ?: "") }
+    var pattern by remember(existingRule, initialPattern) { mutableStateOf(existingRule?.rawPattern ?: initialPattern) }
+    var label by remember(existingRule, initialPattern) { mutableStateOf(existingRule?.label ?: "") }
     var selectedTtlHours by remember(existingRule) {
         mutableStateOf<Int?>(
             existingRule?.expiresAtMillis?.let { exp ->
@@ -1173,7 +1174,9 @@ private fun AddOrEditBlockRuleDialog(
         title = { Text(if (existingRule == null) "Block a number or pattern" else "Edit blocking rule") },
         text = {
             Column(
-                modifier = Modifier.imePadding(),
+                modifier = Modifier
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(

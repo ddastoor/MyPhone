@@ -263,21 +263,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val tempAllowlistFlow: StateFlow<List<com.myphone.dialer.data.TempAllowlistEntry>> =
         container.tempAllowlistRepository.entriesFlow
 
-    private val _dismissedTriageKeys = MutableStateFlow<Set<String>>(emptySet())
+    private val _dismissedTriageUpTo = MutableStateFlow<Map<String, Long>>(emptyMap())
     val missedCallTriageItemsFlow: StateFlow<List<com.myphone.dialer.domain.telecom.MissedCallTriageItem>> = combine(
         callLogsFlow,
-        _dismissedTriageKeys,
+        _dismissedTriageUpTo,
         settingsFlow,
-    ) { logs, dismissed, _ ->
+    ) { logs, dismissedUpTo, _ ->
         com.myphone.dialer.domain.telecom.MissedCallTriageEvaluator.evaluate(
             callLogs = logs,
-            dismissedKeys = dismissed,
+            dismissedUpToByPhoneKey = dismissedUpTo,
             defaultCountryIso = resolveDefaultCountryIso(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun dismissMissedTriageItem(phoneKey: String) {
-        _dismissedTriageKeys.value = _dismissedTriageKeys.value + phoneKey
+    fun dismissMissedTriageItem(
+        phoneKey: String,
+        upToTimestampMillis: Long = System.currentTimeMillis(),
+    ) {
+        val current = _dismissedTriageUpTo.value
+        val existing = current[phoneKey] ?: Long.MIN_VALUE
+        _dismissedTriageUpTo.value = current + (phoneKey to maxOf(existing, upToTimestampMillis))
     }
 
     private val _pendingCallLaterPrompt = MutableStateFlow<PendingCallLaterPrompt?>(null)
@@ -321,7 +326,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Survives Activity recreation while SAF CreateDocument or Keyguard credential Activity is open
     private var pendingSafExportOptions: Pair<Set<VaultBackupCategory>, String?>? = null
-    var pendingDeviceCredentialTask: (() -> Unit)? = null
+    var pendingDeviceCredentialRequestId: String? = null
+    private val _grantedDeviceCredentialRequestId = MutableStateFlow<String?>(null)
+    val grantedDeviceCredentialRequestIdFlow: StateFlow<String?> = _grantedDeviceCredentialRequestId.asStateFlow()
+
+    fun markDeviceCredentialGranted(requestId: String) {
+        _grantedDeviceCredentialRequestId.value = requestId
+    }
+
+    fun consumeGrantedDeviceCredentialRequestId() {
+        _grantedDeviceCredentialRequestId.value = null
+    }
 
     fun storePendingVaultSafExport(categories: Set<VaultBackupCategory>, passphrase: String?) {
         pendingSafExportOptions = categories to passphrase
@@ -542,7 +557,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.quickAliasesRepository.refresh()
         com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
         container.tempAllowlistRepository.refresh()
-        val curSettings = settingsFlow.value
+        val curSettings = container.settingsRepository.readSnapshotBlocking()
         if (curSettings.dailyDigestEnabled) {
             com.myphone.dialer.telecom.DailyDigestScheduler.syncSchedule(
                 context = app,
@@ -612,7 +627,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleStrictFocusShield(enabled: Boolean? = null) {
         viewModelScope.launch {
-            val target = enabled ?: !settingsFlow.value.isStrictFocusShieldActive()
+            val target = enabled ?: !container.settingsRepository.readSnapshotBlocking().isStrictFocusShieldActive()
             container.settingsRepository.setStrictFocusShield(
                 enabled = target,
                 durationMillis = SpamShieldTileService.STRICT_SHIELD_DURATION_MILLIS,
@@ -777,6 +792,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteContact(contact: PhoneContact) {
         container.contactsRepository.deleteContact(contact)
+        container.callLogRepository.refresh()
+        refreshSystemSurfaces()
     }
 
     // Call log actions
@@ -1053,6 +1070,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBlockingScheduleMode(mode: BlockingScheduleMode) = viewModelScope.launch {
         container.settingsRepository.setBlockingScheduleMode(mode)
+        container.blockedNumbersRepository.reconcileSystemBlockedNumbers()
     }
 
     fun setCustomScheduleWindow(startMinute: Int, endMinute: Int) = viewModelScope.launch {
@@ -1592,6 +1610,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         rawNumber: String,
         displayName: String,
         amountRaw: String,
+        currencySymbol: String = "₹",
         note: String = "",
         upiAppLabel: String = "",
     ): PaymentLedgerEntry? {
@@ -1600,6 +1619,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             rawNumber = rawNumber,
             displayName = displayName,
             amountRaw = amountRaw,
+            currencySymbol = currencySymbol,
             note = note,
             upiAppLabel = upiAppLabel,
             defaultCountryIso = iso,
@@ -1730,11 +1750,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _callQueueState.value = CallQueueReducer.start(title, targets)
     }
 
-    fun callNextInQueue(onDial: (String) -> Unit) {
+    fun callNextInQueue(onDial: (String) -> Boolean) {
         val state = _callQueueState.value ?: return
         val current = state.currentItem ?: return
-        onDial(current.phoneNumber)
-        _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.CALLED)
+        if (onDial(current.phoneNumber)) {
+            _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.CALLED)
+        }
     }
 
     fun skipCurrentInQueue() {
@@ -1854,16 +1875,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         breakThroughSilent: Boolean = true,
     ): com.myphone.dialer.data.AddTempAllowlistResult {
         val expiresAt = duration.computeExpiresAtMillis()
-        return container.tempAllowlistRepository.addEntry(
+        val result = container.tempAllowlistRepository.addEntry(
             rawPattern = rawPattern,
             label = label,
             breakThroughSilent = breakThroughSilent,
             expiresAtMillis = expiresAt,
         )
+        if (result is com.myphone.dialer.data.AddTempAllowlistResult.Success) {
+            container.blockedNumbersRepository.reconcileSystemBlockedNumbers()
+        }
+        return result
     }
 
     fun deleteTempAllowlistPass(id: Long) {
         container.tempAllowlistRepository.deleteEntry(id)
+        container.blockedNumbersRepository.reconcileSystemBlockedNumbers()
     }
 
     fun endCallQueue() {
@@ -1903,7 +1929,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setGuestDialerModeEnabled(enabled: Boolean) {
-        viewModelScope.launch { container.settingsRepository.setGuestDialerModeEnabled(enabled) }
+        viewModelScope.launch {
+            container.settingsRepository.setGuestDialerModeEnabled(enabled)
+            refreshSystemSurfaces()
+        }
     }
 
     fun setDailyDigestConfig(enabled: Boolean? = null, hour: Int? = null, minute: Int? = null) {
