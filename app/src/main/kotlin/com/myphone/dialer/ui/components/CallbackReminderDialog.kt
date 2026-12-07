@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.data.CallbackReminderRecurrence
 import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
@@ -80,6 +81,7 @@ object CallbackPresetCalculator {
         displayName: String,
         noteText: String,
         remindAtMillis: Long,
+        recurrence: CallbackReminderRecurrence = CallbackReminderRecurrence.NONE,
     ): Intent {
         val who = displayName.trim().ifEmpty { phoneNumber.trim() }
         val desc = buildString {
@@ -94,6 +96,9 @@ object CallbackPresetCalculator {
             putExtra(CalendarContract.Events.DESCRIPTION, desc)
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, remindAtMillis)
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, remindAtMillis + 15L * 60_000L)
+            recurrence.rrule?.let { rrule ->
+                putExtra(CalendarContract.Events.RRULE, rrule)
+            }
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
     }
@@ -104,12 +109,14 @@ object CallbackPresetCalculator {
         displayName: String,
         noteText: String,
         remindAtMillis: Long,
+        recurrence: CallbackReminderRecurrence = CallbackReminderRecurrence.NONE,
     ): Boolean {
         val intent = buildCalendarInsertIntent(
             phoneNumber = phoneNumber,
             displayName = displayName,
             noteText = noteText,
             remindAtMillis = remindAtMillis,
+            recurrence = recurrence,
         )
         return runCatching {
             context.startActivity(intent)
@@ -132,6 +139,8 @@ fun CallbackReminderDialog(
     onAddTalkingPoint: ((String) -> Unit)? = null,
     defaultDestination: ReminderDestination = ReminderDestination.IN_APP,
     onLaunchCalendarReminder: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long) -> Boolean)? = null,
+    onConfirmWithRecurrence: ((noteText: String, remindAtMillis: Long, recurrence: CallbackReminderRecurrence) -> Unit)? = null,
+    onLaunchCalendarReminderWithRecurrence: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long, recurrence: CallbackReminderRecurrence) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     var noteText by remember(phoneNumber, initialNote) { mutableStateOf(initialNote) }
@@ -141,6 +150,7 @@ fun CallbackReminderDialog(
     var customMinutesText by remember { mutableStateOf("30") }
     var alsoSetClockAlarm by remember { mutableStateOf(false) }
     var selectedDestination by remember(phoneNumber, defaultDestination) { mutableStateOf(defaultDestination) }
+    var selectedRecurrence by remember(phoneNumber) { mutableStateOf(CallbackReminderRecurrence.NONE) }
 
     fun computeTargetMillis(): Long {
         selectedCalendarSuggestion?.let { return it.remindAtMillis }
@@ -276,6 +286,28 @@ fun CallbackReminderDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
+                        text = "Repeat",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CallbackReminderRecurrence.entries.forEach { rec ->
+                            RefinedFilterChip(
+                                selected = selectedRecurrence == rec,
+                                onClick = { selectedRecurrence = rec },
+                                label = rec.displayName,
+                                modifier = Modifier.testTag("callback_repeat_${rec.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
                         text = "Save reminder in",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -337,22 +369,40 @@ fun CallbackReminderDialog(
                         onAddTalkingPoint?.invoke(talkingPointText.trim())
                     }
                     if (selectedDestination == ReminderDestination.DEFAULT_CALENDAR) {
-                        val launched = onLaunchCalendarReminder?.invoke(
-                            phoneNumber,
-                            displayName,
-                            cleanNote,
-                            targetMillis,
-                        ) ?: CallbackPresetCalculator.launchCalendarReminder(
-                            context = context,
-                            phoneNumber = phoneNumber,
-                            displayName = displayName,
-                            noteText = cleanNote,
-                            remindAtMillis = targetMillis,
-                        )
+                        val launched = when {
+                            onLaunchCalendarReminderWithRecurrence != null ->
+                                onLaunchCalendarReminderWithRecurrence(
+                                    phoneNumber,
+                                    displayName,
+                                    cleanNote,
+                                    targetMillis,
+                                    selectedRecurrence,
+                                )
+                            onLaunchCalendarReminder != null ->
+                                onLaunchCalendarReminder(
+                                    phoneNumber,
+                                    displayName,
+                                    cleanNote,
+                                    targetMillis,
+                                )
+                            else ->
+                                CallbackPresetCalculator.launchCalendarReminder(
+                                    context = context,
+                                    phoneNumber = phoneNumber,
+                                    displayName = displayName,
+                                    noteText = cleanNote,
+                                    remindAtMillis = targetMillis,
+                                    recurrence = selectedRecurrence,
+                                )
+                        }
                         if (launched) {
                             onDismiss()
                         } else {
-                            onConfirm(cleanNote, targetMillis)
+                            if (onConfirmWithRecurrence != null) {
+                                onConfirmWithRecurrence(cleanNote, targetMillis, selectedRecurrence)
+                            } else {
+                                onConfirm(cleanNote, targetMillis)
+                            }
                             Toast.makeText(
                                 context,
                                 "No Calendar app found — saved as in-app reminder",
@@ -360,7 +410,11 @@ fun CallbackReminderDialog(
                             ).show()
                         }
                     } else {
-                        onConfirm(cleanNote, targetMillis)
+                        if (onConfirmWithRecurrence != null) {
+                            onConfirmWithRecurrence(cleanNote, targetMillis, selectedRecurrence)
+                        } else {
+                            onConfirm(cleanNote, targetMillis)
+                        }
                         if (alsoSetClockAlarm) {
                             val zoned = Instant.ofEpochMilli(targetMillis).atZone(ZoneId.systemDefault())
                             val who = displayName.trim().ifEmpty { phoneNumber.trim() }

@@ -339,6 +339,20 @@
         </activity>
 
         <activity
+            android:name=".ProcessTextCallLaterActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/process_text_call_later_label"
+            android:noHistory="true"
+            android:theme="@style/Theme.Phone">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".ShareImportActivity"
             android:excludeFromRecents="true"
             android:exported="true"
@@ -426,6 +440,10 @@
 
         <receiver
             android:name=".telecom.AutoRedialAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".telecom.QuickAliasReminderReceiver"
             android:exported="false" />
 
         <service

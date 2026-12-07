@@ -55,6 +55,7 @@ data class IncomingCallContext(
     val isRepeatCallerRecent: Boolean = false,
     val spamAssessment: SpamAssessment? = null,
     val isVipContact: Boolean = false,
+    val isTempAllowlisted: Boolean = false,
 )
 
 enum class BlockReason {
@@ -117,6 +118,11 @@ object CallBlockingEvaluator {
         }
 
         if (context.isEmergency || PhoneNumberNormalizer.isEmergencyNumber(context.rawHandle)) {
+            return BlockDecision.Allowed
+        }
+
+        // Targeted "Expecting a Call" Temporary VIP Pass overrides all block & focus rules.
+        if (context.isTempAllowlisted) {
             return BlockDecision.Allowed
         }
 

@@ -74,6 +74,7 @@ class BlockedNumbersRepository(
     private val settingsRepository: SettingsRepository,
     private val spamReputationRepository: SpamReputationRepository? = null,
     private val contactTagsRepository: ContactTagsRepository? = null,
+    private val tempAllowlistRepository: TempAllowlistRepository? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -706,6 +707,11 @@ class BlockedNumbersRepository(
         }
 
         val resolvedVip = isVipContact ?: (contactTagsRepository?.isVipNumber(rawNumber, defaultCountryIso) == true)
+        val isTempAllowlisted = tempAllowlistRepository?.findActiveMatch(
+            rawNumber = rawNumber,
+            defaultCountryIso = defaultCountryIso,
+            nowMillis = nowMillis,
+        ) != null
 
         val decision = CallBlockingEvaluator.evaluate(
             context = IncomingCallContext(
@@ -719,6 +725,7 @@ class BlockedNumbersRepository(
                 isRepeatCallerRecent = isRepeatRecent,
                 spamAssessment = spamAssessment,
                 isVipContact = resolvedVip,
+                isTempAllowlisted = isTempAllowlisted,
             ),
             rules = rules,
             settings = blockingSettings,

@@ -93,6 +93,8 @@ data class VaultAppSettingsDto(
     val safeExitCallerName: String = "Office",
     val safeExitDelaySeconds: Int = 30,
     val defaultReminderDestination: String = ReminderDestination.IN_APP.name,
+    val internationalQuietHoursGuardEnabled: Boolean = true,
+    val defaultQuickAliasCadence: String = QuickAliasReminderCadence.MONTHLY.name,
 )
 
 @Serializable
@@ -168,6 +170,7 @@ data class VaultCallbackReminderDto(
     val noteText: String = "",
     val remindAtMillis: Long,
     val status: String = CallbackReminderStatus.PENDING.name,
+    val recurrence: String = CallbackReminderRecurrence.NONE.name,
     val createdAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
 )
@@ -250,6 +253,26 @@ data class VaultContactCallPrefDto(
 )
 
 @Serializable
+data class VaultQuickAliasDto(
+    val phoneKey: String = "",
+    val displayNumber: String,
+    val aliasName: String,
+    val reminderCadence: String = QuickAliasReminderCadence.MONTHLY.name,
+    val nextRemindAtMillis: Long? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
+)
+
+@Serializable
+data class VaultTempAllowlistDto(
+    val rawPattern: String,
+    val label: String = "",
+    val breakThroughSilent: Boolean = true,
+    val expiresAtMillis: Long,
+    val createdAtMillis: Long = 0L,
+)
+
+@Serializable
 data class MyPhoneVaultPayload(
     val version: Int,
     val exportedAtMillis: Long,
@@ -270,6 +293,8 @@ data class MyPhoneVaultPayload(
     val quickSnippets: List<VaultQuickSnippetDto> = emptyList(),
     val talkingPoints: List<VaultTalkingPointDto> = emptyList(),
     val contactCallPrefs: List<VaultContactCallPrefDto> = emptyList(),
+    val quickAliases: List<VaultQuickAliasDto> = emptyList(),
+    val tempAllowlist: List<VaultTempAllowlistDto> = emptyList(),
     val includedCategories: List<String> = emptyList(),
 )
 
@@ -290,13 +315,15 @@ data class VaultExportSummary(
     val quickSnippetsCount: Int = 0,
     val talkingPointsCount: Int = 0,
     val contactCallPrefsCount: Int = 0,
+    val quickAliasesCount: Int = 0,
+    val tempAllowlistCount: Int = 0,
 ) {
     val totalRecords: Int
         get() = blockRulesCount + ivrShortcutsCount + callNotesCount + speedDialsCount +
             preferredSimsCount + spamReputationsCount + stayInTouchCount +
             callbackRemindersCount + localContactsCount + contactUpiIdsCount + contactTagsCount +
             starredCallsCount + paymentLedgerCount + quickSnippetsCount + talkingPointsCount +
-            contactCallPrefsCount
+            contactCallPrefsCount + quickAliasesCount + tempAllowlistCount
 }
 
 data class VaultImportSummary(
@@ -316,6 +343,8 @@ data class VaultImportSummary(
     val quickSnippetsRestored: Int = 0,
     val talkingPointsRestored: Int = 0,
     val contactCallPrefsRestored: Int = 0,
+    val quickAliasesRestored: Int = 0,
+    val tempAllowlistRestored: Int = 0,
     val settingsRestored: Boolean = false,
     val skippedCategories: List<String> = emptyList(),
     val capabilityNotes: List<String> = emptyList(),
@@ -325,7 +354,7 @@ data class VaultImportSummary(
             preferredSimsRestored + spamReputationsRestored + stayInTouchRestored +
             callbackRemindersRestored + localContactsRestored + contactUpiIdsRestored + contactTagsRestored +
             starredCallsRestored + paymentLedgerRestored + quickSnippetsRestored + talkingPointsRestored +
-            contactCallPrefsRestored
+            contactCallPrefsRestored + quickAliasesRestored + tempAllowlistRestored
 }
 
 class VaultBackupRepository(
@@ -347,6 +376,8 @@ class VaultBackupRepository(
     private val talkingPointsRepository: TalkingPointsRepository? = null,
     private val contactCallPrefsRepository: ContactCallPrefsRepository? = null,
     private val dbHelper: AppDatabaseHelper? = null,
+    private val quickAliasesRepository: QuickAliasesRepository? = null,
+    private val tempAllowlistRepository: TempAllowlistRepository? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -359,10 +390,11 @@ class VaultBackupRepository(
 
         val blockRulesRes = runCatching { blockedNumbersRepository.getRulesSnapshot().size }
         val spamRes = runCatching { spamReputationRepository.getAllRecordsSnapshot().size }
+        val tempAllowRes = runCatching { tempAllowlistRepository?.getAllActiveSnapshot(nowMillis)?.size ?: 0 }
         if (blockRulesRes.isFailure && spamRes.isFailure) {
             unavailable.add(VaultBackupCategory.BLOCKING_AND_SPAM)
         }
-        val blockingCount = blockRulesRes.getOrDefault(0) + spamRes.getOrDefault(0)
+        val blockingCount = blockRulesRes.getOrDefault(0) + spamRes.getOrDefault(0) + tempAllowRes.getOrDefault(0)
 
         val tagsRes = runCatching { contactTagsRepository?.snapshot()?.size ?: 0 }
         val speedDialsRes = runCatching { speedDialRepository.getSpeedDialsSnapshot().size }
@@ -372,7 +404,8 @@ class VaultBackupRepository(
         val localContactsRes = runCatching {
             contactsRepository.getLocalContactsSnapshot(includeExpired = false, nowMillis = nowMillis).size
         }
-        val contactsResults = listOf(tagsRes, speedDialsRes, simsRes, callPrefsRes, sitRes, localContactsRes)
+        val quickAliasesRes = runCatching { quickAliasesRepository?.getAllAliasesSnapshot()?.size ?: 0 }
+        val contactsResults = listOf(tagsRes, speedDialsRes, simsRes, callPrefsRes, sitRes, localContactsRes, quickAliasesRes)
         if (contactsResults.all { it.isFailure }) {
             unavailable.add(VaultBackupCategory.CONTACTS_AND_ORGANIZATION)
         }
@@ -548,6 +581,7 @@ class VaultBackupRepository(
                             noteText = rem.noteText,
                             remindAtMillis = rem.remindAtMillis,
                             status = rem.status.name,
+                            recurrence = rem.recurrence.name,
                             createdAtMillis = rem.createdAtMillis,
                             updatedAtMillis = rem.updatedAtMillis,
                         )
@@ -688,6 +722,38 @@ class VaultBackupRepository(
             } else {
                 emptyList()
             },
+            quickAliases = if (includeContacts) {
+                runCatching {
+                    quickAliasesRepository?.getAllAliasesSnapshot().orEmpty().map { alias ->
+                        VaultQuickAliasDto(
+                            phoneKey = alias.phoneKey,
+                            displayNumber = alias.displayNumber,
+                            aliasName = alias.aliasName,
+                            reminderCadence = alias.reminderCadence.name,
+                            nextRemindAtMillis = alias.nextRemindAtMillis,
+                            createdAtMillis = alias.createdAtMillis,
+                            updatedAtMillis = alias.updatedAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            },
+            tempAllowlist = if (includeBlocking) {
+                runCatching {
+                    tempAllowlistRepository?.getAllActiveSnapshot(nowMillis).orEmpty().map { entry ->
+                        VaultTempAllowlistDto(
+                            rawPattern = entry.rawPattern,
+                            label = entry.label,
+                            breakThroughSilent = entry.breakThroughSilent,
+                            expiresAtMillis = entry.expiresAtMillis,
+                            createdAtMillis = entry.createdAtMillis,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            },
             includedCategories = selectedCategories.map { it.name },
         )
         return json.encodeToString(payload)
@@ -751,6 +817,8 @@ class VaultBackupRepository(
             quickSnippetsCount = if (includeProd) runCatching { quickSnippetsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
             talkingPointsCount = if (includeMemory) runCatching { talkingPointsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
             contactCallPrefsCount = if (includeContacts) runCatching { contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            quickAliasesCount = if (includeContacts) runCatching { quickAliasesRepository?.getAllAliasesSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            tempAllowlistCount = if (includeBlocking) runCatching { tempAllowlistRepository?.getAllActiveSnapshot(nowMillis)?.size ?: 0 }.getOrDefault(0) else 0,
         )
     }
 
@@ -816,10 +884,10 @@ class VaultBackupRepository(
             )
         }
 
-        val blockingCount = payload.blockRules.size + payload.spamReputations.size
+        val blockingCount = payload.blockRules.size + payload.spamReputations.size + payload.tempAllowlist.size
         val contactsCount = payload.contactTags.size + payload.speedDials.size +
             payload.preferredSims.size + payload.contactCallPrefs.size +
-            payload.stayInTouchCadences.size + payload.localContacts.size
+            payload.stayInTouchCadences.size + payload.localContacts.size + payload.quickAliases.size
         val memoryCount = payload.callNotes.size + payload.starredCalls.size +
             payload.talkingPoints.size + payload.callbackReminders.size
         val prodCount = payload.paymentLedger.size + payload.contactUpiIds.size +
@@ -894,6 +962,7 @@ class VaultBackupRepository(
 
         var blockRulesRestored = 0
         var spamReputationsRestored = 0
+        var tempAllowlistRestored = 0
         if (VaultBackupCategory.BLOCKING_AND_SPAM in selectedCategories) {
             if (replaceExisting) {
                 runCatching {
@@ -904,6 +973,7 @@ class VaultBackupRepository(
                 clearTablesSafely(
                     AppDatabaseHelper.TABLE_BLOCK_RULES,
                     AppDatabaseHelper.TABLE_SPAM_REPUTATION,
+                    AppDatabaseHelper.TABLE_TEMP_ALLOWLIST,
                 )
             }
             runCatching {
@@ -930,8 +1000,32 @@ class VaultBackupRepository(
             }.onFailure {
                 skipped.add("Spam reputation")
             }
+            runCatching {
+                val repo = tempAllowlistRepository
+                if (repo != null && payload.tempAllowlist.isNotEmpty()) {
+                    val before = repo.getAllActiveSnapshot(nowMillis).size
+                    repo.restoreEntries(
+                        payload.tempAllowlist.map { dto ->
+                            TempAllowlistEntry(
+                                rawPattern = dto.rawPattern,
+                                normalizedPattern = "",
+                                kind = com.myphone.dialer.domain.blocking.RuleKind.EXACT,
+                                label = dto.label,
+                                breakThroughSilent = dto.breakThroughSilent,
+                                expiresAtMillis = dto.expiresAtMillis,
+                                createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
+                            )
+                        },
+                        nowMillis = nowMillis,
+                    )
+                    tempAllowlistRestored = (repo.getAllActiveSnapshot(nowMillis).size - before).coerceAtLeast(0)
+                }
+            }.onFailure {
+                skipped.add("Temporary VIP allowlist")
+            }
             runCatching { blockedNumbersRepository.refresh() }
             runCatching { spamReputationRepository.refresh() }
+            runCatching { tempAllowlistRepository?.refresh(nowMillis) }
         }
 
         var speedDialsRestored = 0
@@ -940,6 +1034,7 @@ class VaultBackupRepository(
         var localContactsRestored = 0
         var contactTagsRestored = 0
         var contactCallPrefsRestored = 0
+        var quickAliasesRestored = 0
         if (VaultBackupCategory.CONTACTS_AND_ORGANIZATION in selectedCategories) {
             if (replaceExisting) {
                 clearTablesSafely(
@@ -949,6 +1044,7 @@ class VaultBackupRepository(
                     AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
                     AppDatabaseHelper.TABLE_CONTACT_TAGS,
                     AppDatabaseHelper.TABLE_CONTACT_CALL_PREFS,
+                    AppDatabaseHelper.TABLE_QUICK_ALIASES,
                 )
             }
             runCatching {
@@ -1040,12 +1136,35 @@ class VaultBackupRepository(
                     },
                 ) ?: 0
             }.onFailure { skipped.add("Contact call prefs") }
+            runCatching {
+                val repo = quickAliasesRepository
+                if (repo != null && payload.quickAliases.isNotEmpty()) {
+                    val before = repo.getAllAliasesSnapshot().size
+                    repo.restoreAliases(
+                        payload.quickAliases.map { dto ->
+                            val cadence = QuickAliasReminderCadence.entries.firstOrNull { it.name == dto.reminderCadence }
+                                ?: QuickAliasReminderCadence.MONTHLY
+                            QuickAlias(
+                                phoneKey = dto.phoneKey,
+                                displayNumber = dto.displayNumber,
+                                aliasName = dto.aliasName,
+                                reminderCadence = cadence,
+                                nextRemindAtMillis = dto.nextRemindAtMillis,
+                                createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
+                                updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+                            )
+                        },
+                    )
+                    quickAliasesRestored = (repo.getAllAliasesSnapshot().size - before).coerceAtLeast(0)
+                }
+            }.onFailure { skipped.add("Quick aliases") }
             runCatching { speedDialRepository.refresh() }
             runCatching { preferredSimRepository.refresh() }
             runCatching { stayInTouchRepository.refresh() }
             runCatching { contactsRepository.refresh() }
             runCatching { contactTagsRepository?.refresh() }
             runCatching { contactCallPrefsRepository?.refresh() }
+            runCatching { quickAliasesRepository?.refresh() }
         }
 
         var callNotesRestored = 0
@@ -1080,6 +1199,8 @@ class VaultBackupRepository(
                 val remModels = payload.callbackReminders.map { dto ->
                     val status = CallbackReminderStatus.entries
                         .firstOrNull { it.name == dto.status } ?: CallbackReminderStatus.PENDING
+                    val recurrence = CallbackReminderRecurrence.entries
+                        .firstOrNull { it.name == dto.recurrence } ?: CallbackReminderRecurrence.NONE
                     CallbackReminder(
                         id = 0L,
                         phoneKey = dto.phoneKey,
@@ -1088,6 +1209,7 @@ class VaultBackupRepository(
                         noteText = dto.noteText,
                         remindAtMillis = dto.remindAtMillis,
                         status = status,
+                        recurrence = recurrence,
                         createdAtMillis = dto.createdAtMillis,
                         updatedAtMillis = dto.updatedAtMillis,
                     )
@@ -1234,6 +1356,8 @@ class VaultBackupRepository(
             quickSnippetsRestored = quickSnippetsRestored,
             talkingPointsRestored = talkingPointsRestored,
             contactCallPrefsRestored = contactCallPrefsRestored,
+            quickAliasesRestored = quickAliasesRestored,
+            tempAllowlistRestored = tempAllowlistRestored,
             settingsRestored = settingsRestored,
             skippedCategories = skipped.distinct(),
             capabilityNotes = capabilityNotes.distinct(),
@@ -1421,6 +1545,8 @@ class VaultBackupRepository(
         safeExitCallerName = safeExitCallerName,
         safeExitDelaySeconds = safeExitDelaySeconds,
         defaultReminderDestination = defaultReminderDestination.name,
+        internationalQuietHoursGuardEnabled = internationalQuietHoursGuardEnabled,
+        defaultQuickAliasCadence = defaultQuickAliasCadence.name,
     )
 
     companion object {

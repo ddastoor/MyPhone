@@ -107,6 +107,7 @@ import com.myphone.dialer.data.FlashOnRingMode
 import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.QuickSnippet
+import com.myphone.dialer.data.QuickAliasReminderCadence
 import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
@@ -257,6 +258,8 @@ fun SettingsScreen(
     onStorePendingSafExport: ((Set<VaultBackupCategory>, String?) -> Unit)? = null,
     onConsumePendingSafExport: (() -> Pair<Set<VaultBackupCategory>, String?>?)? = null,
     onSetDefaultReminderDestination: (ReminderDestination) -> Unit = {},
+    onSetInternationalQuietHoursGuard: (Boolean) -> Unit = {},
+    onSetDefaultQuickAliasCadence: (QuickAliasReminderCadence) -> Unit = {},
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -284,6 +287,7 @@ fun SettingsScreen(
     var showWorkSimQuietDialog by remember { mutableStateOf(false) }
     var showFlashOnRingDialog by remember { mutableStateOf(false) }
     var showReminderDestinationDialog by remember { mutableStateOf(false) }
+    var showQuickAliasCadenceDialog by remember { mutableStateOf(false) }
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
@@ -1158,6 +1162,29 @@ fun SettingsScreen(
                         subtitle = "${settings.defaultReminderDestination.displayName} — ${settings.defaultReminderDestination.description}",
                         onClick = { showReminderDestinationDialog = true },
                         modifier = Modifier.testTag("settings_reminder_destination_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "International Quiet-Hours Guard",
+                        subtitle = "Warn before dialing foreign numbers between 10 PM and 8 AM their local time, with 1-tap schedule for 9:00 AM",
+                        checked = settings.internationalQuietHoursGuardEnabled,
+                        onCheckedChange = onSetInternationalQuietHoursGuard,
+                        modifier = Modifier.testTag("settings_intl_quiet_guard_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Quick Alias promotion reminder",
+                        subtitle = "${settings.defaultQuickAliasCadence.displayName} — ${settings.defaultQuickAliasCadence.description}",
+                        onClick = { showQuickAliasCadenceDialog = true },
+                        modifier = Modifier.testTag("settings_quick_alias_cadence_row"),
                     )
                 }
                 }
@@ -2750,6 +2777,54 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showReminderDestinationDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showQuickAliasCadenceDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuickAliasCadenceDialog = false },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("Quick Alias promotion reminder") },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("settings_quick_alias_cadence_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    QuickAliasReminderCadence.entries.forEach { cadence ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSetDefaultQuickAliasCadence(cadence)
+                                    showQuickAliasCadenceDialog = false
+                                }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_quick_alias_cadence_${cadence.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.defaultQuickAliasCadence == cadence,
+                                onClick = {
+                                    onSetDefaultQuickAliasCadence(cadence)
+                                    showQuickAliasCadenceDialog = false
+                                },
+                            )
+                            Column {
+                                Text(cadence.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    cadence.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickAliasCadenceDialog = false }) { Text("Close") }
             },
         )
     }

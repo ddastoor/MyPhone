@@ -37,7 +37,10 @@ class CallbackReminderReceiver : BroadcastReceiver() {
                 if (placed) {
                     CallbackReminderScheduler.clearAlerted(context, reminderId)
                     CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
-                    repo.markCompleted(reminderId)
+                    val nextRecurring = repo.completeOrAdvanceReminder(reminderId)
+                    if (nextRecurring != null) {
+                        CallbackReminderScheduler.schedule(context, nextRecurring)
+                    }
                 }
             }
 
@@ -51,7 +54,10 @@ class CallbackReminderReceiver : BroadcastReceiver() {
             ACTION_DISMISS -> {
                 CallbackReminderScheduler.clearAlerted(context, reminderId)
                 CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
-                repo.dismissReminder(reminderId)
+                val nextRecurring = repo.dismissOrAdvanceReminder(reminderId)
+                if (nextRecurring != null) {
+                    CallbackReminderScheduler.schedule(context, nextRecurring)
+                }
             }
         }
     }

@@ -858,12 +858,19 @@ object CallManager {
         val rawNumber = details.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: "Unknown"
         val app = context.applicationContext as? MyPhoneApplication
         val contactName = app?.container?.contactsRepository?.lookupDisplayName(rawNumber)
+        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
+        val quickAliasName = if (contactName.isNullOrBlank()) {
+            app?.container?.quickAliasesRepository?.lookupAliasForNumber(rawNumber, defaultIso)?.aliasName
+        } else {
+            null
+        }
         val callerDisplayName = details.callerDisplayName?.takeIf { it.isNotBlank() }
         val isConference = (details.callProperties and Call.Details.PROPERTY_CONFERENCE) != 0
 
         val displayName = when {
             isConference -> "Conference call"
             !contactName.isNullOrBlank() -> contactName
+            !quickAliasName.isNullOrBlank() -> "$quickAliasName (Alias)"
             !callerDisplayName.isNullOrBlank() -> callerDisplayName
             details.handlePresentation != TelecomManager.PRESENTATION_ALLOWED -> "Private number"
             else -> null

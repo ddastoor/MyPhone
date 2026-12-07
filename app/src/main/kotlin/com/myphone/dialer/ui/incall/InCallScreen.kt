@@ -1812,6 +1812,36 @@ fun InCallScreen(
                     modifier = Modifier.testTag("incall_note_dialog"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val markStamp = SmartNoteActionExtractor.formatTimestampBookmark(state.elapsedSeconds)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = GoogleBluePrimaryContainerLight,
+                            modifier = Modifier
+                                .clickable {
+                                    noteDraft = if (noteDraft.isBlank()) {
+                                        markStamp
+                                    } else if (noteDraft.endsWith("\n")) {
+                                        "$noteDraft$markStamp"
+                                    } else {
+                                        "$noteDraft\n$markStamp"
+                                    }
+                                }
+                                .testTag("incall_note_mark_timestamp_button"),
+                        ) {
+                            Text(
+                                text = "+ ${markStamp.trim()} Mark",
+                                color = GoogleBlueOnPrimaryContainerLight,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = noteDraft,
                         onValueChange = { noteDraft = it },
@@ -1935,6 +1965,81 @@ fun InCallScreen(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                         )
                                     }
+                                }
+                            }
+                            extractedNoteActions.referenceCodes.forEachIndexed { idx, ref ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFFEF7E0),
+                                    modifier = Modifier
+                                        .clickable {
+                                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText(ref.label, ref.code))
+                                            Toast.makeText(
+                                                context,
+                                                "Copied ${ref.label}: ${ref.code}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        .testTag("incall_note_action_ref_$idx"),
+                                ) {
+                                    Text(
+                                        text = "Copy ${ref.label} ${ref.code}",
+                                        color = Color(0xFF7A4F01),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                            extractedNoteActions.phoneNumbers.forEachIndexed { idx, ph ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFF1F3F4),
+                                    modifier = Modifier
+                                        .clickable {
+                                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Phone", ph.dialableNumber))
+                                            Toast.makeText(
+                                                context,
+                                                "Copied ${ph.dialableNumber}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        .testTag("incall_note_action_phone_$idx"),
+                                ) {
+                                    Text(
+                                        text = "Copy ${ph.dialableNumber}",
+                                        color = InCallOnBackground,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                            extractedNoteActions.emails.forEachIndexed { idx, em ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFF3E8FD),
+                                    modifier = Modifier
+                                        .clickable {
+                                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Email", em.email))
+                                            Toast.makeText(
+                                                context,
+                                                "Copied ${em.email}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        .testTag("incall_note_action_email_$idx"),
+                                ) {
+                                    Text(
+                                        text = "Copy ${em.email}",
+                                        color = Color(0xFF5E2B97),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
                                 }
                             }
                         }

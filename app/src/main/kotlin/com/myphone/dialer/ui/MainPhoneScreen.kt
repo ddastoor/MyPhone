@@ -304,6 +304,11 @@ fun MainPhoneScreen(
     val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsState()
     val prefillRulePattern by viewModel.prefillRulePattern.collectAsState()
     val openVoiceMemosRequested by viewModel.openVoiceMemosRequestedFlow.collectAsState()
+    val quickAliases by viewModel.quickAliasesFlow.collectAsState()
+    val dueQuickAliases by viewModel.dueQuickAliasesFlow.collectAsState()
+    val tempAllowlistEntries by viewModel.tempAllowlistFlow.collectAsState()
+    val pendingCallLaterPrompt by viewModel.pendingCallLaterPromptFlow.collectAsState()
+    val openQuickAliasReviewRequested by viewModel.openQuickAliasReviewRequestedFlow.collectAsState()
     val defaultCountryIso = remember(settings.defaultCountryIsoOverride) {
         viewModel.resolveDefaultCountryIso()
     }
@@ -327,6 +332,12 @@ fun MainPhoneScreen(
     var showSafeExitDialog by remember { mutableStateOf(false) }
     var talkingPointsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var contactCallPrefsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingIntlQuietGuard by remember {
+        mutableStateOf<Triple<String, String, com.myphone.dialer.domain.telecom.TimeZoneGuardStatus>?>(null)
+    }
+    var quickAliasTargetNumber by remember { mutableStateOf<String?>(null) }
+    var showQuickAliasReviewDialog by remember { mutableStateOf(false) }
+    var tempAllowlistTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
     var isAuthenticatingBiometric by remember { mutableStateOf(false) }
     val deviceCredentialFallbackLauncher = rememberLauncherForActivityResult(
@@ -372,7 +383,17 @@ fun MainPhoneScreen(
             showSafeExitDialog = false
             talkingPointsTarget = null
             contactCallPrefsTarget = null
+            pendingIntlQuietGuard = null
+            quickAliasTargetNumber = null
+            showQuickAliasReviewDialog = false
+            tempAllowlistTarget = null
             viewModel.setSearchQuery("")
+        }
+    }
+    LaunchedEffect(openQuickAliasReviewRequested) {
+        if (openQuickAliasReviewRequested) {
+            showQuickAliasReviewDialog = true
+            viewModel.consumeOpenQuickAliasReviewRequest()
         }
     }
     var followUpActedNoteKey by remember { mutableStateOf<String?>(null) }
@@ -819,12 +840,33 @@ fun MainPhoneScreen(
         )
     }
 
-    fun placeCall(number: String) {
+    fun placeCallDirect(number: String) {
         DialerCallController.placeCall(
             context = context,
             rawNumber = number,
             onShowDeviceInfoDialog = { msg -> deviceInfoDialogMessage = msg },
         )
+    }
+
+    fun placeCall(number: String) {
+        if (settings.internationalQuietHoursGuardEnabled &&
+            !PhoneNumberNormalizer.isEmergencyNumber(number)
+        ) {
+            val tzStatus = com.myphone.dialer.domain.telecom.CountryTimeZoneResolver.evaluateForNumber(
+                rawNumber = number,
+                defaultCountryIso = defaultCountryIso,
+            )
+            if (tzStatus != null && tzStatus.isForeignZone && tzStatus.isOffHours) {
+                val matchedName = contacts.firstOrNull { c ->
+                    c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, number, defaultCountryIso) }
+                }?.displayName
+                    ?: viewModel.lookupQuickAlias(number)?.aliasName
+                    ?: ""
+                pendingIntlQuietGuard = Triple(number, matchedName, tzStatus)
+                return
+            }
+        }
+        placeCallDirect(number)
     }
 
     val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
@@ -956,6 +998,9 @@ fun MainPhoneScreen(
                     onToggleDeliveryPass = { enabled ->
                         viewModel.setDeliveryPass(enabled = enabled, durationMillis = 30L * 60_000L)
                     },
+                    tempAllowlistEntries = tempAllowlistEntries,
+                    onAddTempAllowlistPass = viewModel::addTempAllowlistPass,
+                    onDeleteTempAllowlistPass = viewModel::deleteTempAllowlistPass,
                 )
             }
 
@@ -1220,6 +1265,8 @@ fun MainPhoneScreen(
                     onStorePendingSafExport = viewModel::storePendingVaultSafExport,
                     onConsumePendingSafExport = viewModel::consumePendingVaultSafExport,
                     onSetDefaultReminderDestination = viewModel::setDefaultReminderDestination,
+                    onSetInternationalQuietHoursGuard = viewModel::setInternationalQuietHoursGuardEnabled,
+                    onSetDefaultQuickAliasCadence = viewModel::setDefaultQuickAliasCadence,
                 )
             }
 
@@ -1376,6 +1423,13 @@ fun MainPhoneScreen(
                             )
                         },
                         defaultReminderDestination = settings.defaultReminderDestination,
+                        onScheduleReminderWithRecurrence = { number, name, note, remindAt, recurrence ->
+                            viewModel.scheduleCallbackReminder(number, name, note, remindAt, recurrence)
+                        },
+                        dueQuickAliases = dueQuickAliases,
+                        onOpenQuickAliasReview = { showQuickAliasReviewDialog = true },
+                        onOpenQuickAliasForNumber = { num -> quickAliasTargetNumber = num },
+                        onExpectCallForNumber = { num, name -> tempAllowlistTarget = num to name },
                     )
                 }
                 if (confirmClearAll) {
@@ -2461,6 +2515,13 @@ fun MainPhoneScreen(
                                                 )
                                             },
                                             defaultReminderDestination = settings.defaultReminderDestination,
+                                            onScheduleReminderWithRecurrence = { number, name, note, remindAt, recurrence ->
+                                                viewModel.scheduleCallbackReminder(number, name, note, remindAt, recurrence)
+                                            },
+                                            dueQuickAliases = dueQuickAliases,
+                                            onOpenQuickAliasReview = { showQuickAliasReviewDialog = true },
+                                            onOpenQuickAliasForNumber = { num -> quickAliasTargetNumber = num },
+                                            onExpectCallForNumber = { num, name -> tempAllowlistTarget = num to name },
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -2568,6 +2629,13 @@ fun MainPhoneScreen(
                             onRequestAutoRedial = { num ->
                                 viewModel.closeDialpad()
                                 autoRedialTarget = num to ""
+                            },
+                            onScheduleCallback = { num, label ->
+                                viewModel.closeDialpad()
+                                viewModel.presentCallLaterPrompt(
+                                    phoneNumber = num,
+                                    displayName = label,
+                                )
                             },
                         )
                     }
@@ -3072,6 +3140,14 @@ fun MainPhoneScreen(
                 viewModel.dismissSharedContactImport()
                 triggerPayUpi(upiId, phone, name)
             },
+            onCallLater = { phone, name, notes ->
+                viewModel.dismissSharedContactImport()
+                viewModel.presentCallLaterPrompt(
+                    phoneNumber = phone,
+                    displayName = name,
+                    initialNote = notes,
+                )
+            },
         )
     }
 
@@ -3528,6 +3604,7 @@ fun MainPhoneScreen(
                                 displayName = reminder.displayName,
                                 noteText = reminder.noteText,
                                 remindAtMillis = reminder.remindAtMillis.coerceAtLeast(System.currentTimeMillis() + 60_000L),
+                                recurrence = reminder.recurrence,
                             )
                             if (launched) {
                                 dueReminderAlert = null
@@ -3581,6 +3658,172 @@ fun MainPhoneScreen(
                     }
                 }
             },
+        )
+    }
+
+    pendingIntlQuietGuard?.let { (numberToCall, displayName, tzStatus) ->
+        com.myphone.dialer.ui.components.InternationalQuietHoursDialog(
+            phoneNumber = numberToCall,
+            displayName = displayName,
+            status = tzStatus,
+            defaultReminderDestination = settings.defaultReminderDestination,
+            onDismiss = { pendingIntlQuietGuard = null },
+            onCallAnyway = {
+                pendingIntlQuietGuard = null
+                placeCallDirect(numberToCall)
+            },
+            onScheduleNineAm = {
+                pendingIntlQuietGuard = null
+                val targetMillis = tzStatus.nextNineAmMillis.takeIf { it > System.currentTimeMillis() }
+                    ?: com.myphone.dialer.domain.telecom.CountryTimeZoneResolver.computeNextNineAmMillis(tzStatus.destinationZoneId)
+                val note = "9:00 AM in ${tzStatus.countryLabel}"
+                if (settings.defaultReminderDestination == com.myphone.dialer.data.ReminderDestination.DEFAULT_CALENDAR) {
+                    val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                        context = context,
+                        phoneNumber = numberToCall,
+                        displayName = displayName,
+                        noteText = note,
+                        remindAtMillis = targetMillis,
+                    )
+                    if (!launched) {
+                        viewModel.scheduleCallbackReminder(numberToCall, displayName, note, targetMillis)
+                        Toast.makeText(
+                            context,
+                            "No Calendar app found — reminder set for ${tzStatus.nextNineAmLocalTimeLabel}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                } else {
+                    viewModel.scheduleCallbackReminder(numberToCall, displayName, note, targetMillis)
+                    Toast.makeText(
+                        context,
+                        "Callback reminder set for ${tzStatus.nextNineAmLocalTimeLabel} (9 AM in ${tzStatus.countryLabel})",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
+    }
+
+    quickAliasTargetNumber?.let { targetNum ->
+        val existingAlias = remember(targetNum, quickAliases) {
+            viewModel.lookupQuickAlias(targetNum)
+        }
+        com.myphone.dialer.ui.components.QuickAliasDialog(
+            phoneNumber = targetNum,
+            existingAlias = existingAlias,
+            defaultCadence = settings.defaultQuickAliasCadence,
+            onDismiss = { quickAliasTargetNumber = null },
+            onSave = { aliasName, cadence ->
+                viewModel.saveQuickAlias(targetNum, aliasName, cadence)
+                quickAliasTargetNumber = null
+                Toast.makeText(
+                    context,
+                    "Quick Alias saved ($aliasName)",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onDelete = if (existingAlias != null) {
+                {
+                    viewModel.deleteQuickAlias(existingAlias.phoneKey)
+                    quickAliasTargetNumber = null
+                    Toast.makeText(context, "Quick Alias removed", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                null
+            },
+        )
+    }
+
+    if (showQuickAliasReviewDialog) {
+        val reviewList = dueQuickAliases.ifEmpty { quickAliases }
+        com.myphone.dialer.ui.components.QuickAliasReviewDialog(
+            aliases = reviewList,
+            onDismiss = { showQuickAliasReviewDialog = false },
+            onPromoteToContact = { alias ->
+                val ok = viewModel.promoteQuickAliasToContact(alias)
+                Toast.makeText(
+                    context,
+                    if (ok) "Saved ${alias.aliasName} permanently to Contacts" else "Unable to save contact",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onSnooze = { alias ->
+                viewModel.snoozeQuickAlias(alias.phoneKey)
+                Toast.makeText(
+                    context,
+                    "Snoozed reminder for ${alias.aliasName}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onKeepLocal = { alias ->
+                viewModel.keepQuickAliasLocal(alias.phoneKey)
+                Toast.makeText(
+                    context,
+                    "Kept ${alias.aliasName} local-only",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onDelete = { alias ->
+                viewModel.deleteQuickAlias(alias.phoneKey)
+                Toast.makeText(context, "Deleted ${alias.aliasName}", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+
+    tempAllowlistTarget?.let { (num, label) ->
+        com.myphone.dialer.ui.components.TempAllowlistDialog(
+            initialPattern = num,
+            initialLabel = label,
+            onDismiss = { tempAllowlistTarget = null },
+            onConfirm = { rawPattern, passLabel, duration, breakThroughSilent ->
+                when (val result = viewModel.addTempAllowlistPass(rawPattern, passLabel, duration, breakThroughSilent)) {
+                    is com.myphone.dialer.data.AddTempAllowlistResult.Success -> {
+                        tempAllowlistTarget = null
+                        Toast.makeText(
+                            context,
+                            "VIP Pass active for ${result.entry.rawPattern} (${duration.displayName})",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    is com.myphone.dialer.data.AddTempAllowlistResult.ValidationError -> {
+                        Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
+    }
+
+    pendingCallLaterPrompt?.let { prompt ->
+        com.myphone.dialer.ui.components.CallbackReminderDialog(
+            phoneNumber = prompt.phoneNumber,
+            displayName = prompt.displayName,
+            initialNote = prompt.initialNote,
+            onDismiss = viewModel::dismissCallLaterPrompt,
+            onConfirm = { noteText, remindAtMillis ->
+                viewModel.scheduleCallbackReminder(
+                    phoneNumber = prompt.phoneNumber,
+                    displayName = prompt.displayName,
+                    noteText = noteText,
+                    remindAtMillis = remindAtMillis,
+                )
+                viewModel.dismissCallLaterPrompt()
+                Toast.makeText(context, "Callback reminder saved", Toast.LENGTH_SHORT).show()
+            },
+            onConfirmWithRecurrence = { noteText, remindAtMillis, recurrence ->
+                viewModel.scheduleCallbackReminder(
+                    phoneNumber = prompt.phoneNumber,
+                    displayName = prompt.displayName,
+                    noteText = noteText,
+                    remindAtMillis = remindAtMillis,
+                    recurrence = recurrence,
+                )
+                viewModel.dismissCallLaterPrompt()
+                Toast.makeText(context, "Callback reminder saved", Toast.LENGTH_SHORT).show()
+            },
+            calendarSuggestions = calendarSuggestions,
+            onAddTalkingPoint = { text -> viewModel.addTalkingPoint(prompt.phoneNumber, text) },
+            defaultDestination = settings.defaultReminderDestination,
         )
     }
 }

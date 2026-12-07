@@ -8,6 +8,11 @@ data class ParsedDialClip(
     val hasExtension: Boolean,
 )
 
+data class LabeledClipNumber(
+    val label: String,
+    val parsed: ParsedDialClip,
+)
+
 /**
  * Parses copied calendar invites, business cards, and conference strings into clean
  * base numbers plus `;` (post-dial wait) or `,` (2-second DTMF pause) suffixes.
@@ -103,6 +108,91 @@ object SmartDialClipParser {
             dialableString = baseNumber,
             hasExtension = false,
         )
+    }
+
+    /**
+     * Extracts all distinct phone numbers from multi-line or multi-number clipboard text
+     * alongside concise nearby labels (e.g. "Rajesh • 98200 11223", "Office: 022-2411 8899").
+     */
+    fun parseAll(rawClipboard: String?): List<LabeledClipNumber> {
+        if (rawClipboard.isNullOrBlank()) return emptyList()
+        val results = mutableListOf<LabeledClipNumber>()
+        val seenKeys = mutableSetOf<String>()
+        val text = rawClipboard.trim()
+
+        val matches = PHONE_CANDIDATE_REGEX.findAll(text).toList()
+        var lastConsumedEnd = 0
+
+        for (match in matches) {
+            if (match.range.first < lastConsumedEnd) continue
+            val rawBase = match.value
+            val baseNumber = normalizeBaseNumber(rawBase)
+            val isUssd = baseNumber.startsWith("*") || baseNumber.startsWith("#")
+            val digitCount = baseNumber.count { it in '0'..'9' }
+            // Avoid grabbing years (2026), short dates, or 4-digit PINs as standalone numbers
+            if (!isUssd && digitCount < 7) continue
+            if (digitCount > 18) continue
+
+            val segmentAfter = text.substring(match.range.last + 1)
+            val lineEndOffset = segmentAfter.indexOf('\n').let { if (it >= 0) it else segmentAfter.length }
+            val sameLineRemainder = segmentAfter.substring(0, lineEndOffset)
+            val parsed = parse("$rawBase$sameLineRemainder") ?: continue
+            val dedupKey = parsed.dialableString.filter { it in '0'..'9' || it == '*' || it == '#' }
+            if (dedupKey.isEmpty() || !seenKeys.add(dedupKey)) continue
+
+            // Consume any attached extension digits so they aren't re-parsed as another phone number
+            if (parsed.hasExtension && !parsed.extensionSequence.isNullOrEmpty()) {
+                val extEndInLine = sameLineRemainder.indexOf(parsed.extensionSequence)
+                    .takeIf { it >= 0 }
+                    ?.let { it + parsed.extensionSequence.length }
+                    ?: 0
+                lastConsumedEnd = match.range.last + 1 + extEndInLine
+            } else {
+                lastConsumedEnd = match.range.last + 1
+            }
+
+            val label = extractNearbyLabel(
+                fullText = text,
+                matchStart = match.range.first,
+                previousBoundary = results.lastOrNull()?.let { match.range.first } ?: 0,
+            )
+            results.add(LabeledClipNumber(label = label, parsed = parsed))
+        }
+        return results
+    }
+
+    private fun extractNearbyLabel(
+        fullText: String,
+        matchStart: Int,
+        previousBoundary: Int,
+    ): String {
+        val lineStart = fullText.lastIndexOf('\n', (matchStart - 1).coerceAtLeast(0))
+            .let { if (it < 0) 0 else it + 1 }
+        val rawBefore = fullText.substring(lineStart, matchStart)
+        // Take the clause closest to the number (after /, |, ;, or a prior phone number)
+        val clause = rawBefore
+            .substringAfterLast('/')
+            .substringAfterLast('|')
+            .substringAfterLast(';')
+            .substringAfterLast(',')
+            .replace(Regex("""\+?\d[\d\s().-]{5,}\d"""), " ")
+            .trim()
+            .trimEnd(':', '-', '–', '—', '•', '.', '(', '[')
+            .trimStart('•', '-', '–', '*', '(', '[')
+            .trim()
+        val stripped = clause
+            .replace(
+                Regex("""(?i)\b(?:phone|ph|tel|mob|mobile|cell|call|contact|number|no\.?)\b[:.\-\s]*$"""),
+                "",
+            )
+            .trim()
+            .trimEnd(':', '-', '–', '—', '•', '.')
+            .trim()
+        val candidate = stripped.ifBlank { clause }
+        if (candidate.isBlank() || candidate.all { it.isDigit() || it in "+-(). " }) {
+            return ""
+        }
+        return candidate.take(28)
     }
 
     private fun normalizeBaseNumber(raw: String): String {

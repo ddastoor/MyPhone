@@ -89,6 +89,7 @@ import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.domain.telecom.NumberRiskLevel
 import com.myphone.dialer.domain.telecom.SmartDialClipParser
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
+import com.myphone.dialer.ui.components.ClipboardMultiNumberPickerDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
@@ -148,6 +149,7 @@ fun DialpadSheet(
     onOpenHelplines: (() -> Unit)? = null,
     onPayNumber: ((number: String, payeeName: String?) -> Unit)? = null,
     onRequestAutoRedial: ((number: String) -> Unit)? = null,
+    onScheduleCallback: ((number: String, label: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -161,9 +163,11 @@ fun DialpadSheet(
     val darkSurface = isAppDarkSurface()
     var assigningDigit by remember { mutableStateOf<Int?>(null) }
     var showDirectChatDialog by remember { mutableStateOf(false) }
+    var showMultiClipPicker by remember { mutableStateOf(false) }
     var pendingPremiumCallNumber by remember { mutableStateOf<Pair<String, String>?>(null) }
     val clipText = clipboard.getText()?.text.orEmpty()
     val parsedClip = remember(clipText) { SmartDialClipParser.parse(clipText) }
+    val parsedClips = remember(clipText) { SmartDialClipParser.parseAll(clipText) }
     val numberInspection = remember(input, defaultCountryIso, nowMillisProvider()) {
         if (input.isBlank()) null
         else DialpadNumberInspector.inspect(
@@ -303,6 +307,38 @@ fun DialpadSheet(
                     )
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            } else if (input.isEmpty() && parsedClips.size >= 2) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                    border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .heightIn(max = 34.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { showMultiClipPicker = true }
+                        .testTag("dialpad_multi_clip_chip"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Paste (${parsedClips.size} numbers)",
+                            style = TabularLabelStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
             } else if (input.isEmpty() && parsedClip != null) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -794,6 +830,16 @@ fun DialpadSheet(
                     Text("Cancel")
                 }
             },
+        )
+    }
+
+    if (showMultiClipPicker && parsedClips.size >= 2) {
+        ClipboardMultiNumberPickerDialog(
+            candidates = parsedClips,
+            onDismiss = { showMultiClipPicker = false },
+            onFillDialpad = { number -> onPopulateInput(number) },
+            onCall = { number -> onCall(number) },
+            onCallLater = onScheduleCallback,
         )
     }
 

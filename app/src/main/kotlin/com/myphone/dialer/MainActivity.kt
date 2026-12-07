@@ -141,7 +141,9 @@ class MainActivity : ComponentActivity() {
             intent?.action == ACTION_TOGGLE_SPAM_SHIELD ||
             intent?.action == ACTION_IMPORT_SHARED_CONTACT ||
             intent?.action == ACTION_OPEN_VOICE_MEMOS ||
-            intent?.action == ACTION_START_DIGEST_QUEUE
+            intent?.action == ACTION_START_DIGEST_QUEUE ||
+            intent?.action == ACTION_SCHEDULE_CALL_LATER ||
+            intent?.action == ACTION_REVIEW_QUICK_ALIASES
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
@@ -190,6 +192,24 @@ class MainActivity : ComponentActivity() {
                 mainViewModel.selectTab(PhoneTab.RECENTS)
                 mainViewModel.startDailyDigestCallQueue()
             }
+            ACTION_SCHEDULE_CALL_LATER -> {
+                if (isGuestMode) return
+                val number = intent.getStringExtra(EXTRA_DIAL_NUMBER).orEmpty()
+                val name = intent.getStringExtra(EXTRA_CALL_LATER_NAME).orEmpty()
+                val note = intent.getStringExtra(EXTRA_CALL_LATER_NOTE).orEmpty()
+                if (number.isNotBlank()) {
+                    mainViewModel.presentCallLaterPrompt(
+                        phoneNumber = number,
+                        displayName = name,
+                        initialNote = note,
+                    )
+                }
+            }
+            ACTION_REVIEW_QUICK_ALIASES -> {
+                if (isGuestMode) return
+                mainViewModel.selectTab(PhoneTab.RECENTS)
+                mainViewModel.requestOpenQuickAliasReview()
+            }
             Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
                 val data: Uri? = intent.data
                 val type = intent.type
@@ -216,7 +236,11 @@ class MainActivity : ComponentActivity() {
         const val ACTION_IMPORT_SHARED_CONTACT = "com.myphone.dialer.action.IMPORT_SHARED_CONTACT"
         const val ACTION_OPEN_VOICE_MEMOS = "com.myphone.dialer.action.OPEN_VOICE_MEMOS"
         const val ACTION_START_DIGEST_QUEUE = "com.myphone.dialer.action.START_DIGEST_QUEUE"
+        const val ACTION_SCHEDULE_CALL_LATER = "com.myphone.dialer.action.SCHEDULE_CALL_LATER"
+        const val ACTION_REVIEW_QUICK_ALIASES = "com.myphone.dialer.action.REVIEW_QUICK_ALIASES"
         const val EXTRA_DIAL_NUMBER = "extra_dial_number"
+        const val EXTRA_CALL_LATER_NAME = "extra_call_later_name"
+        const val EXTRA_CALL_LATER_NOTE = "extra_call_later_note"
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val EXTRA_SHARED_NAME = "extra_shared_name"
         const val EXTRA_SHARED_PHONE = "extra_shared_phone"

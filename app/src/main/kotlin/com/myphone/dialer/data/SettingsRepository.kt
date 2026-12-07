@@ -185,6 +185,8 @@ data class AppSettings(
     val safeExitCallerName: String = "Office",
     val safeExitDelaySeconds: Int = 30,
     val defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
+    val internationalQuietHoursGuardEnabled: Boolean = true,
+    val defaultQuickAliasCadence: QuickAliasReminderCadence = QuickAliasReminderCadence.MONTHLY,
     val lastVaultBackupAtMillis: Long = 0L,
     val vaultBackupNudgeDismissedAtMillis: Long = 0L,
 ) {
@@ -547,6 +549,14 @@ class SettingsRepository(
         prefs[KEY_DEFAULT_REMINDER_DESTINATION] = destination.name
     }
 
+    suspend fun setInternationalQuietHoursGuardEnabled(enabled: Boolean) = updatePreference { prefs ->
+        prefs[KEY_INTL_QUIET_HOURS_GUARD] = enabled
+    }
+
+    suspend fun setDefaultQuickAliasCadence(cadence: QuickAliasReminderCadence) = updatePreference { prefs ->
+        prefs[KEY_DEFAULT_QUICK_ALIAS_CADENCE] = cadence.name
+    }
+
     suspend fun markVaultBackedUp(timestampMillis: Long = System.currentTimeMillis()) = updatePreference { prefs ->
         prefs[KEY_LAST_VAULT_BACKUP_AT] = timestampMillis
     }
@@ -583,6 +593,8 @@ class SettingsRepository(
             ?: FlashOnRingMode.OFF
         val reminderDest = ReminderDestination.entries.firstOrNull { it.name == dto.defaultReminderDestination }
             ?: ReminderDestination.IN_APP
+        val quickAliasCadence = QuickAliasReminderCadence.entries.firstOrNull { it.name == dto.defaultQuickAliasCadence }
+            ?: QuickAliasReminderCadence.MONTHLY
         val normWorkStart = ((dto.workSimQuietStartMinute % 1440) + 1440) % 1440
         val normWorkEnd = ((dto.workSimQuietEndMinute % 1440) + 1440) % 1440
 
@@ -653,6 +665,8 @@ class SettingsRepository(
             prefs[KEY_SAFE_EXIT_CALLER_NAME] = dto.safeExitCallerName.trim().ifBlank { "Office" }
             prefs[KEY_SAFE_EXIT_DELAY_SECONDS] = dto.safeExitDelaySeconds.coerceIn(5, 600)
             prefs[KEY_DEFAULT_REMINDER_DESTINATION] = reminderDest.name
+            prefs[KEY_INTL_QUIET_HOURS_GUARD] = dto.internationalQuietHoursGuardEnabled
+            prefs[KEY_DEFAULT_QUICK_ALIAS_CADENCE] = quickAliasCadence.name
         }
     }
 
@@ -713,6 +727,10 @@ class SettingsRepository(
         val defaultReminderDest = prefs[KEY_DEFAULT_REMINDER_DESTINATION]?.let { name ->
             ReminderDestination.entries.firstOrNull { it.name == name }
         } ?: ReminderDestination.IN_APP
+
+        val defaultQuickAliasCadence = prefs[KEY_DEFAULT_QUICK_ALIAS_CADENCE]?.let { name ->
+            QuickAliasReminderCadence.entries.firstOrNull { it.name == name }
+        } ?: QuickAliasReminderCadence.MONTHLY
 
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
@@ -784,6 +802,8 @@ class SettingsRepository(
             safeExitCallerName = (prefs[KEY_SAFE_EXIT_CALLER_NAME] ?: "Office").ifBlank { "Office" },
             safeExitDelaySeconds = (prefs[KEY_SAFE_EXIT_DELAY_SECONDS] ?: 30).coerceIn(5, 600),
             defaultReminderDestination = defaultReminderDest,
+            internationalQuietHoursGuardEnabled = prefs[KEY_INTL_QUIET_HOURS_GUARD] ?: true,
+            defaultQuickAliasCadence = defaultQuickAliasCadence,
             lastVaultBackupAtMillis = prefs[KEY_LAST_VAULT_BACKUP_AT] ?: 0L,
             vaultBackupNudgeDismissedAtMillis = prefs[KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT] ?: 0L,
         )
@@ -857,6 +877,8 @@ class SettingsRepository(
         private val KEY_SAFE_EXIT_CALLER_NAME = stringPreferencesKey("safe_exit_caller_name")
         private val KEY_SAFE_EXIT_DELAY_SECONDS = intPreferencesKey("safe_exit_delay_seconds")
         private val KEY_DEFAULT_REMINDER_DESTINATION = stringPreferencesKey("default_reminder_destination")
+        private val KEY_INTL_QUIET_HOURS_GUARD = booleanPreferencesKey("international_quiet_hours_guard_enabled")
+        private val KEY_DEFAULT_QUICK_ALIAS_CADENCE = stringPreferencesKey("default_quick_alias_cadence")
         private val KEY_LAST_VAULT_BACKUP_AT = longPreferencesKey("last_vault_backup_at_millis")
         private val KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT = longPreferencesKey("vault_backup_nudge_dismissed_at_millis")
     }

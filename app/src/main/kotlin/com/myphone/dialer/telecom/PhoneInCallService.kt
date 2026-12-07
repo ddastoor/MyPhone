@@ -250,8 +250,15 @@ class PhoneInCallService : InCallService() {
         val settings = app?.container?.settingsRepository?.readSnapshotBlocking()
             ?: com.myphone.dialer.data.AppSettings()
         val deliveryPassActive = settings.isDeliveryPassActive()
+        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
+        val tempAllowMatch = app?.container?.tempAllowlistRepository?.findActiveMatch(
+            rawNumber = primaryCall.number,
+            defaultCountryIso = defaultIso,
+        )
+        val isTempAllowlisted = tempAllowMatch != null
 
-        if (primaryCall.isSpam &&
+        if (!isTempAllowlisted &&
+            primaryCall.isSpam &&
             settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER &&
             (!deliveryPassActive || primaryCall.spamVerdict == SpamVerdict.USER_REPORTED_SPAM)
         ) {
@@ -260,14 +267,13 @@ class PhoneInCallService : InCallService() {
             return
         }
 
-        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
         val matchedContact = app?.container?.contactsRepository?.lookupContactByNumber(primaryCall.number)
         val isSavedContact = matchedContact != null ||
             (app?.container?.contactsRepository?.isSavedPhoneNumber(primaryCall.number) == true)
         val isVip = app?.container?.contactTagsRepository?.isVipNumber(primaryCall.number, defaultIso) == true
 
         val isEmergency = PhoneNumberNormalizer.isEmergencyNumber(primaryCall.number)
-        val workSimSilenced = WorkSimQuietEvaluator.shouldSilenceIncomingCall(
+        val workSimSilenced = !isTempAllowlisted && WorkSimQuietEvaluator.shouldSilenceIncomingCall(
             settings = settings,
             incomingAccountId = primaryCall.accountId,
             incomingSimLabel = primaryCall.simLabel,
@@ -275,14 +281,15 @@ class PhoneInCallService : InCallService() {
             isVipContact = isVip,
             deliveryPassActive = deliveryPassActive,
         )
-        val focusShieldSilenced = FocusShieldReplyHelper.isEligibleForReply(
+        val focusShieldSilenced = !isTempAllowlisted && FocusShieldReplyHelper.isEligibleForReply(
             strictFocusShieldActive = settings.isStrictFocusShieldActive() && !deliveryPassActive,
             autoReplyEnabled = settings.focusShieldAutoReplyEnabled,
             isSavedContact = isSavedContact,
             isSpam = primaryCall.isSpam,
             isVipContact = isVip,
         )
-        val busyMeetingSilenced = if (app != null &&
+        val busyMeetingSilenced = if (!isTempAllowlisted &&
+            app != null &&
             settings.autoSilenceUnknownDuringMeetings &&
             !isSavedContact &&
             !isVip &&
@@ -339,11 +346,17 @@ class PhoneInCallService : InCallService() {
         } else {
             false
         }
+        val forceBreakthrough = tempAllowMatch?.breakThroughSilent == true
+        val effectiveUrgentMode = if (forceBreakthrough) {
+            com.myphone.dialer.data.VipUrgentRingMode.EVERY_VIP_CALL
+        } else {
+            settings.vipUrgentRingMode
+        }
         vipUrgentRingerController?.startIfEligible(
             callId = primaryCall.id,
-            mode = settings.vipUrgentRingMode,
-            isVip = isVip,
-            isRepeatWithin2Min = isRepeatWithin2Min,
+            mode = effectiveUrgentMode,
+            isVip = isVip || forceBreakthrough,
+            isRepeatWithin2Min = isRepeatWithin2Min || forceBreakthrough,
         )
         if (app != null) {
             val callerTags = app.container.contactTagsRepository.getTagsForNumber(primaryCall.number, defaultIso)

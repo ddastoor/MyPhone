@@ -73,9 +73,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.AddRuleResult
+import com.myphone.dialer.data.AddTempAllowlistResult
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedCallLog
 import com.myphone.dialer.data.BlockedNumbersRepository
+import com.myphone.dialer.data.TempAllowlistDuration
+import com.myphone.dialer.data.TempAllowlistEntry
 import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.BlockReason
 import com.myphone.dialer.domain.blocking.BlockRule
@@ -91,6 +94,7 @@ import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
+import com.myphone.dialer.ui.components.TempAllowlistDialog
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.TabularLabelStyle
@@ -132,10 +136,14 @@ fun BlockedNumbersScreen(
     onUpdateRuleWithExpiry: ((id: Long, pattern: String, label: String, enabled: Boolean, expiresAtMillis: Long?) -> AddRuleResult)? = null,
     onToggleStrictFocusShield: ((Boolean) -> Unit)? = null,
     onToggleDeliveryPass: ((Boolean) -> Unit)? = null,
+    tempAllowlistEntries: List<TempAllowlistEntry> = emptyList(),
+    onAddTempAllowlistPass: ((rawPattern: String, label: String, duration: TempAllowlistDuration, breakThroughSilent: Boolean) -> AddTempAllowlistResult)? = null,
+    onDeleteTempAllowlistPass: ((Long) -> Unit)? = null,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var editingRule by remember { mutableStateOf<BlockRule?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showTempAllowlistDialog by remember { mutableStateOf(false) }
     var showCustomScheduleDialog by remember { mutableStateOf(false) }
     var dialogInitialPattern by remember { mutableStateOf("") }
     var testInput by remember { mutableStateOf("") }
@@ -350,6 +358,83 @@ fun BlockedNumbersScreen(
                                 },
                                 modifier = Modifier.testTag("blocked_delivery_pass_chip"),
                             )
+                        }
+                    }
+
+                    // Feature #5: Targeted "Expecting a Call" Temporary VIP Pass Allowlist
+                    if (onAddTempAllowlistPass != null) {
+                        item {
+                            TonalSurfaceCard(
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.testTag("temp_allowlist_section"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Expecting a Call (VIP Pass)",
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            Text(
+                                                text = "Let a specific number or prefix (022-6123*) break through Focus Shield, Block Unknown & Silent",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        TextButton(
+                                            onClick = { showTempAllowlistDialog = true },
+                                            modifier = Modifier.testTag("temp_allowlist_add_button"),
+                                        ) {
+                                            Text("+ Add Pass")
+                                        }
+                                    }
+                                    if (tempAllowlistEntries.isNotEmpty()) {
+                                        HorizontalDivider()
+                                        tempAllowlistEntries.forEachIndexed { idx, entry ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("temp_allowlist_entry_$idx"),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = if (entry.label.isNotBlank()) {
+                                                            "${entry.label} (${entry.rawPattern})"
+                                                        } else {
+                                                            entry.rawPattern
+                                                        },
+                                                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                                    )
+                                                    val silentNote = if (entry.breakThroughSilent) " • Rings on Silent" else ""
+                                                    Text(
+                                                        text = "${entry.remainingLabel()}$silentNote",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { onDeleteTempAllowlistPass?.invoke(entry.id) },
+                                                    modifier = Modifier.testTag("temp_allowlist_delete_$idx"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteOutline,
+                                                        contentDescription = "Remove VIP pass",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1016,6 +1101,27 @@ fun BlockedNumbersScreen(
             dismissButton = {
                 TextButton(onClick = { showCustomScheduleDialog = false }) {
                     Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showTempAllowlistDialog && onAddTempAllowlistPass != null) {
+        TempAllowlistDialog(
+            onDismiss = { showTempAllowlistDialog = false },
+            onConfirm = { rawPattern, label, duration, breakThroughSilent ->
+                when (val result = onAddTempAllowlistPass(rawPattern, label, duration, breakThroughSilent)) {
+                    is AddTempAllowlistResult.Success -> {
+                        showTempAllowlistDialog = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar("VIP Pass active for ${result.entry.rawPattern} (${duration.displayName})")
+                        }
+                    }
+                    is AddTempAllowlistResult.ValidationError -> {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(result.message)
+                        }
+                    }
                 }
             },
         )

@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -229,6 +230,11 @@ fun RecentsScreen(
     onAddTalkingPoint: ((rawNumber: String, text: String) -> Unit)? = null,
     onLogNotePayment: ((rawNumber: String, displayName: String, amountText: String, currencySymbol: String, noteText: String) -> Unit)? = null,
     defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
+    onScheduleReminderWithRecurrence: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long, recurrence: com.myphone.dialer.data.CallbackReminderRecurrence) -> Unit)? = null,
+    dueQuickAliases: List<com.myphone.dialer.data.QuickAlias> = emptyList(),
+    onOpenQuickAliasReview: (() -> Unit)? = null,
+    onOpenQuickAliasForNumber: ((String) -> Unit)? = null,
+    onExpectCallForNumber: ((number: String, label: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var actionModalKey by remember { mutableStateOf<String?>(null) }
@@ -420,6 +426,61 @@ fun RecentsScreen(
             )
         }
 
+        if (dueQuickAliases.isNotEmpty() && onOpenQuickAliasReview != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                border = myPhoneSubtleBorder(MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clickable { onOpenQuickAliasReview() }
+                    .testTag("recents_quick_alias_review_banner"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (dueQuickAliases.size == 1) {
+                                "Make \"${dueQuickAliases.first().aliasName}\" permanent?"
+                            } else {
+                                "${dueQuickAliases.size} Quick Aliases ready to review"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Save to Contacts, snooze, or keep local-only",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(
+                        onClick = { onOpenQuickAliasReview() },
+                        modifier = Modifier.testTag("recents_quick_alias_review_button"),
+                    ) {
+                        Text("Review")
+                    }
+                }
+            }
+        }
+
         if (activeReminders.isNotEmpty()) {
             ActiveRemindersSection(
                 reminders = activeReminders,
@@ -436,6 +497,7 @@ fun RecentsScreen(
                         displayName = reminder.displayName,
                         noteText = reminder.noteText,
                         remindAtMillis = reminder.remindAtMillis.coerceAtLeast(System.currentTimeMillis() + 60_000L),
+                        recurrence = reminder.recurrence,
                     )
                     if (!launched) {
                         android.widget.Toast.makeText(
@@ -688,12 +750,35 @@ fun RecentsScreen(
                             ),
                         )
                     }
-                    if (entry.cachedName.isNullOrBlank()) {
+                    if (!entry.isKnownContact && entry.number.isNotBlank()) {
+                        if (onOpenQuickAliasForNumber != null) {
+                            add(
+                                ActionPopupItem(
+                                    label = "Quick Alias (Local)",
+                                    icon = Icons.Rounded.Edit,
+                                    onClick = { onOpenQuickAliasForNumber(entry.number) },
+                                    testTag = "recent_quick_alias_button",
+                                ),
+                            )
+                        }
                         add(
                             ActionPopupItem(
                                 label = "Add contact",
                                 icon = Icons.Rounded.PersonAdd,
                                 onClick = { onCreateContact(entry.number) },
+                            ),
+                        )
+                    }
+                    if (onExpectCallForNumber != null &&
+                        entry.number.isNotBlank() &&
+                        !PhoneNumberNormalizer.isEmergencyNumber(entry.number)
+                    ) {
+                        add(
+                            ActionPopupItem(
+                                label = "Expect a Call (VIP Pass)",
+                                icon = Icons.Rounded.Shield,
+                                onClick = { onExpectCallForNumber(entry.number, entry.cachedName.orEmpty()) },
+                                testTag = "recent_temp_allowlist_button",
                             ),
                         )
                     }
@@ -1209,6 +1294,20 @@ fun RecentsScreen(
                     )
                     reminderEntry = null
                 },
+                onConfirmWithRecurrence = if (onScheduleReminderWithRecurrence != null) {
+                    { noteText, remindAtMillis, recurrence ->
+                        onScheduleReminderWithRecurrence(
+                            entry.number,
+                            entry.cachedName.orEmpty(),
+                            noteText,
+                            remindAtMillis,
+                            recurrence,
+                        )
+                        reminderEntry = null
+                    }
+                } else {
+                    null
+                },
                 calendarSuggestions = calendarSuggestions,
                 onAddTalkingPoint = onAddTalkingPoint?.let { cb ->
                     { text -> cb(entry.number, text) }
@@ -1556,6 +1655,11 @@ internal fun CallNoteEditDialog(
     onOpenExtractedCalendar: ((startMillis: Long, draftText: String) -> Unit)? = null,
     onLogExtractedPayment: ((amountText: String, currencySymbol: String, cleanedNote: String) -> Unit)? = null,
     defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
+    onScheduleReminderWithRecurrence: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long, recurrence: com.myphone.dialer.data.CallbackReminderRecurrence) -> Unit)? = null,
+    dueQuickAliases: List<com.myphone.dialer.data.QuickAlias> = emptyList(),
+    onOpenQuickAliasReview: (() -> Unit)? = null,
+    onOpenQuickAliasForNumber: ((String) -> Unit)? = null,
+    onExpectCallForNumber: ((number: String, label: String) -> Unit)? = null,
 ) {
     var noteDraft by remember(initialNote) { mutableStateOf(initialNote) }
     val extractedActions = remember(noteDraft) { SmartNoteActionExtractor.extract(noteDraft) }
@@ -1685,6 +1789,9 @@ private fun ActiveRemindersSection(
                                 append("Overdue • ")
                             }
                             append(PhoneDisplayFormatter.formatDateTime(reminder.remindAtMillis))
+                            if (reminder.recurrence != com.myphone.dialer.data.CallbackReminderRecurrence.NONE) {
+                                append(" • ${reminder.recurrence.displayName}")
+                            }
                             if (reminder.noteText.isNotBlank()) {
                                 append(" • ${reminder.noteText}")
                             }

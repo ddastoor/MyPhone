@@ -15,6 +15,7 @@ import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.IvrShortcutsRepository
 import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PreferredSimRepository
+import com.myphone.dialer.data.QuickAliasesRepository
 import com.myphone.dialer.data.QuickSnippetsRepository
 import com.myphone.dialer.data.SettingsRepository
 import com.myphone.dialer.data.SpamReputationRepository
@@ -22,6 +23,7 @@ import com.myphone.dialer.data.SpeedDialRepository
 import com.myphone.dialer.data.StarredCallsRepository
 import com.myphone.dialer.data.StayInTouchRepository
 import com.myphone.dialer.data.TalkingPointsRepository
+import com.myphone.dialer.data.TempAllowlistRepository
 import com.myphone.dialer.data.UnsavedNudgeRepository
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VoiceNotesRepository
@@ -31,6 +33,7 @@ import com.myphone.dialer.domain.telecom.AutoRedialController
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.telecom.CallNotificationManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
+import com.myphone.dialer.telecom.QuickAliasReminderScheduler
 import com.myphone.dialer.telecom.SafeExitCallScheduler
 
 class AppContainer(application: Application) {
@@ -43,6 +46,8 @@ class AppContainer(application: Application) {
     )
     val contactUpiRepository = ContactUpiRepository(databaseHelper)
     val contactTagsRepository = ContactTagsRepository(databaseHelper)
+    val quickAliasesRepository = QuickAliasesRepository(databaseHelper)
+    val tempAllowlistRepository = TempAllowlistRepository(databaseHelper)
     val voiceNotesRepository = VoiceNotesRepository(
         context = application,
         dbHelper = databaseHelper,
@@ -53,6 +58,7 @@ class AppContainer(application: Application) {
         settingsRepository = settingsRepository,
         spamReputationRepository = spamReputationRepository,
         contactTagsRepository = contactTagsRepository,
+        tempAllowlistRepository = tempAllowlistRepository,
     )
     val contactsRepository = ContactsRepository(
         context = application,
@@ -70,6 +76,7 @@ class AppContainer(application: Application) {
         callNotesRepository = callNotesRepository,
         spamReputationRepository = spamReputationRepository,
         settingsRepository = settingsRepository,
+        quickAliasesRepository = quickAliasesRepository,
     )
     val voicemailRepository = VoicemailRepository(
         context = application,
@@ -103,6 +110,8 @@ class AppContainer(application: Application) {
         talkingPointsRepository = talkingPointsRepository,
         contactCallPrefsRepository = contactCallPrefsRepository,
         dbHelper = databaseHelper,
+        quickAliasesRepository = quickAliasesRepository,
+        tempAllowlistRepository = tempAllowlistRepository,
     )
 }
 
@@ -116,6 +125,7 @@ class MyPhoneApplication : Application() {
         container = AppContainer(this)
         CallNotificationManager.ensureChannels(this)
         CallbackReminderScheduler.syncPendingReminders(this, container.callbackRemindersRepository)
+        QuickAliasReminderScheduler.syncSchedule(this, container.quickAliasesRepository)
         SafeExitCallScheduler.resyncIfScheduled(this)
         AutoRedialController.restorePendingIfNeeded(this)
         AppShortcutsPublisher.publish(this)

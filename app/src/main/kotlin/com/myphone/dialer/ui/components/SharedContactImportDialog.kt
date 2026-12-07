@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -52,6 +53,7 @@ fun SharedContactImportDialog(
     onWhatsApp: (String) -> Unit,
     onSaveWithUpi: ((name: String, phone: String, email: String, address: String, notes: String, upiId: String, expiresAtMillis: Long?) -> Unit)? = null,
     onPayUpi: ((upiId: String, phone: String, name: String) -> Unit)? = null,
+    onCallLater: ((phone: String, name: String, notes: String) -> Unit)? = null,
 ) {
     var name by remember(initialCard) { mutableStateOf(initialCard.displayName) }
     var phone by remember(initialCard) { mutableStateOf(initialCard.primaryPhone) }
@@ -190,6 +192,20 @@ fun SharedContactImportDialog(
                         Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("WhatsApp")
+                    }
+                }
+                if (onCallLater != null) {
+                    OutlinedButton(
+                        onClick = { onCallLater(phone.trim(), name.trim(), notes.trim()) },
+                        enabled = phone.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("shared_import_call_later_button"),
+                    ) {
+                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Call Later (Remind without saving)")
                     }
                 }
                 if (onPayUpi != null) {

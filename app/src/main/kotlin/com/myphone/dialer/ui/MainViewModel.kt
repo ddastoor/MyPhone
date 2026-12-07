@@ -130,6 +130,12 @@ data class CallNoteSearchResult(
     val displayName: String?,
 )
 
+data class PendingCallLaterPrompt(
+    val phoneNumber: String,
+    val displayName: String = "",
+    val initialNote: String = "",
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as MyPhoneApplication
@@ -249,6 +255,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val quickSnippetsFlow: StateFlow<List<QuickSnippet>> = container.quickSnippetsRepository.snippetsFlow
     val talkingPointsFlow: StateFlow<List<TalkingPointItem>> = container.talkingPointsRepository.talkingPointsFlow
     val contactCallPrefsFlow: StateFlow<List<ContactCallPref>> = container.contactCallPrefsRepository.prefsFlow
+    val quickAliasesFlow: StateFlow<List<com.myphone.dialer.data.QuickAlias>> =
+        container.quickAliasesRepository.aliasesFlow
+    val dueQuickAliasesFlow: StateFlow<List<com.myphone.dialer.data.QuickAlias>> = quickAliasesFlow
+        .map { list -> list.filter { it.isReminderDue() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val tempAllowlistFlow: StateFlow<List<com.myphone.dialer.data.TempAllowlistEntry>> =
+        container.tempAllowlistRepository.entriesFlow
+
+    private val _pendingCallLaterPrompt = MutableStateFlow<PendingCallLaterPrompt?>(null)
+    val pendingCallLaterPromptFlow: StateFlow<PendingCallLaterPrompt?> = _pendingCallLaterPrompt.asStateFlow()
+
+    private val _openQuickAliasReviewRequested = MutableStateFlow(false)
+    val openQuickAliasReviewRequestedFlow: StateFlow<Boolean> = _openQuickAliasReviewRequested.asStateFlow()
+
+    fun presentCallLaterPrompt(phoneNumber: String, displayName: String = "", initialNote: String = "") {
+        val clean = phoneNumber.trim()
+        if (clean.isEmpty()) return
+        _pendingCallLaterPrompt.value = PendingCallLaterPrompt(
+            phoneNumber = clean,
+            displayName = displayName.trim(),
+            initialNote = initialNote.trim(),
+        )
+    }
+
+    fun dismissCallLaterPrompt() {
+        _pendingCallLaterPrompt.value = null
+    }
+
+    fun requestOpenQuickAliasReview() {
+        _openQuickAliasReviewRequested.value = true
+    }
+
+    fun consumeOpenQuickAliasReviewRequest() {
+        _openQuickAliasReviewRequested.value = false
+    }
 
     private val _callQueueState = MutableStateFlow<CallQueueState?>(null)
     val callQueueStateFlow: StateFlow<CallQueueState?> = _callQueueState.asStateFlow()
@@ -338,9 +379,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val t9DialpadMatches: StateFlow<List<T9MatchResult>> = combine(
         _dialpadInput,
         contactsFlow,
-    ) { digits, contacts ->
-        if (digits.isBlank()) emptyList()
-        else T9DialerSearchEngine.search(digits, contacts.map { it.toSearchable() }).take(6)
+        quickAliasesFlow,
+    ) { digits, contacts, aliases ->
+        if (digits.isBlank()) {
+            emptyList()
+        } else {
+            val aliasSearchables = aliases.mapIndexed { idx, alias ->
+                com.myphone.dialer.domain.search.SearchableContact(
+                    id = -500_000L - idx,
+                    displayName = "${alias.aliasName} (Alias)",
+                    phoneNumbers = listOf(alias.displayNumber),
+                    isFavorite = false,
+                )
+            }
+            T9DialerSearchEngine.search(digits, contacts.map { it.toSearchable() } + aliasSearchables).take(6)
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val textSearchContacts: StateFlow<List<PhoneContact>> = combine(
@@ -469,6 +522,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.spamReputationRepository.refresh()
         container.callbackRemindersRepository.refresh()
         CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
+        container.quickAliasesRepository.refresh()
+        com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
+        container.tempAllowlistRepository.refresh()
         val curSettings = settingsFlow.value
         if (curSettings.dailyDigestEnabled) {
             com.myphone.dialer.telecom.DailyDigestScheduler.syncSchedule(
@@ -651,6 +707,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             birthday = birthday,
             anniversary = anniversary,
         )
+        if (ok && expiresAtMillis == null) {
+            container.quickAliasesRepository.deleteAliasForNumber(phoneNumber, resolveDefaultCountryIso())
+            com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
+        }
         container.callLogRepository.refresh()
         return ok
     }
@@ -1170,6 +1230,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         displayName: String,
         noteText: String,
         remindAtMillis: Long,
+        recurrence: com.myphone.dialer.data.CallbackReminderRecurrence = com.myphone.dialer.data.CallbackReminderRecurrence.NONE,
     ): CallbackReminder? {
         val created = container.callbackRemindersRepository.scheduleReminder(
             phoneNumber = phoneNumber,
@@ -1177,6 +1238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             noteText = noteText,
             remindAtMillis = remindAtMillis,
             defaultCountryIso = resolveDefaultCountryIso(),
+            recurrence = recurrence,
         )
         if (created != null) {
             CallbackReminderScheduler.schedule(app, created)
@@ -1197,14 +1259,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun completeCallbackReminder(reminderId: Long) {
         CallbackReminderScheduler.cancel(app, reminderId)
         CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
-        container.callbackRemindersRepository.markCompleted(reminderId)
+        val nextRecurring = container.callbackRemindersRepository.completeOrAdvanceReminder(reminderId)
+        if (nextRecurring != null) {
+            CallbackReminderScheduler.schedule(app, nextRecurring)
+        }
         refreshSystemSurfaces()
     }
 
     fun dismissCallbackReminder(reminderId: Long) {
         CallbackReminderScheduler.cancel(app, reminderId)
         CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
-        container.callbackRemindersRepository.dismissReminder(reminderId)
+        val nextRecurring = container.callbackRemindersRepository.dismissOrAdvanceReminder(reminderId)
+        if (nextRecurring != null) {
+            CallbackReminderScheduler.schedule(app, nextRecurring)
+        }
+        refreshSystemSurfaces()
+    }
+
+    fun deleteCallbackReminder(reminderId: Long) {
+        CallbackReminderScheduler.cancel(app, reminderId)
+        CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+        container.callbackRemindersRepository.deleteReminder(reminderId)
         refreshSystemSurfaces()
     }
 
@@ -1289,6 +1364,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.stayInTouchRepository.refresh()
         container.callbackRemindersRepository.refresh()
         CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
+        container.quickAliasesRepository.refresh()
+        com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
+        container.tempAllowlistRepository.refresh()
         val updated = container.settingsRepository.readSnapshotBlocking()
         com.myphone.dialer.telecom.DailyDigestScheduler.syncSchedule(
             context = app,
@@ -1668,6 +1746,95 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDefaultReminderDestination(destination: com.myphone.dialer.data.ReminderDestination) {
         viewModelScope.launch { container.settingsRepository.setDefaultReminderDestination(destination) }
+    }
+
+    fun setInternationalQuietHoursGuardEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setInternationalQuietHoursGuardEnabled(enabled) }
+    }
+
+    fun setDefaultQuickAliasCadence(cadence: com.myphone.dialer.data.QuickAliasReminderCadence) {
+        viewModelScope.launch { container.settingsRepository.setDefaultQuickAliasCadence(cadence) }
+    }
+
+    // Feature #4: Quick Aliases + Weekly/Monthly promotion reminders
+    fun saveQuickAlias(
+        rawNumber: String,
+        aliasName: String,
+        cadence: com.myphone.dialer.data.QuickAliasReminderCadence = settingsFlow.value.defaultQuickAliasCadence,
+    ): com.myphone.dialer.data.QuickAlias? {
+        val saved = container.quickAliasesRepository.upsertAlias(
+            rawNumber = rawNumber,
+            aliasName = aliasName,
+            cadence = cadence,
+            defaultCountryIso = resolveDefaultCountryIso(),
+        )
+        com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
+        container.callLogRepository.refresh()
+        return saved
+    }
+
+    fun snoozeQuickAlias(phoneKey: String) {
+        container.quickAliasesRepository.snoozeAliasReminder(phoneKey)
+        com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
+        if (container.quickAliasesRepository.getDueAliases().isEmpty()) {
+            com.myphone.dialer.telecom.QuickAliasReminderScheduler.cancelNotification(app)
+        }
+    }
+
+    fun keepQuickAliasLocal(phoneKey: String) {
+        container.quickAliasesRepository.keepLocalWithoutReminder(phoneKey)
+        com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
+        if (container.quickAliasesRepository.getDueAliases().isEmpty()) {
+            com.myphone.dialer.telecom.QuickAliasReminderScheduler.cancelNotification(app)
+        }
+    }
+
+    fun deleteQuickAlias(phoneKey: String) {
+        container.quickAliasesRepository.deleteAlias(phoneKey)
+        com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
+        if (container.quickAliasesRepository.getDueAliases().isEmpty()) {
+            com.myphone.dialer.telecom.QuickAliasReminderScheduler.cancelNotification(app)
+        }
+        container.callLogRepository.refresh()
+    }
+
+    fun promoteQuickAliasToContact(alias: com.myphone.dialer.data.QuickAlias): Boolean {
+        val ok = saveContact(
+            displayName = alias.aliasName,
+            phoneNumber = alias.displayNumber,
+            expiresAtMillis = null,
+        )
+        if (ok) {
+            container.quickAliasesRepository.deleteAlias(alias.phoneKey)
+            com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
+            if (container.quickAliasesRepository.getDueAliases().isEmpty()) {
+                com.myphone.dialer.telecom.QuickAliasReminderScheduler.cancelNotification(app)
+            }
+        }
+        return ok
+    }
+
+    fun lookupQuickAlias(rawNumber: String): com.myphone.dialer.data.QuickAlias? =
+        container.quickAliasesRepository.lookupAliasForNumber(rawNumber, resolveDefaultCountryIso())
+
+    // Feature #5: Targeted "Expecting a Call" Temporary Allowlist VIP Pass
+    fun addTempAllowlistPass(
+        rawPattern: String,
+        label: String,
+        duration: com.myphone.dialer.data.TempAllowlistDuration,
+        breakThroughSilent: Boolean = true,
+    ): com.myphone.dialer.data.AddTempAllowlistResult {
+        val expiresAt = duration.computeExpiresAtMillis()
+        return container.tempAllowlistRepository.addEntry(
+            rawPattern = rawPattern,
+            label = label,
+            breakThroughSilent = breakThroughSilent,
+            expiresAtMillis = expiresAt,
+        )
+    }
+
+    fun deleteTempAllowlistPass(id: Long) {
+        container.tempAllowlistRepository.deleteEntry(id)
     }
 
     fun endCallQueue() {

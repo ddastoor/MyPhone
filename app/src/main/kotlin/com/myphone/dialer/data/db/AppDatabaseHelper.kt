@@ -186,6 +186,7 @@ class AppDatabaseHelper(
                 note_text TEXT NOT NULL DEFAULT '',
                 remind_at_millis INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT 'PENDING',
+                recurrence TEXT NOT NULL DEFAULT 'NONE',
                 created_at_millis INTEGER NOT NULL,
                 updated_at_millis INTEGER NOT NULL
             )
@@ -269,6 +270,7 @@ class AppDatabaseHelper(
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
+        ensureColumnExists(db, TABLE_CALLBACK_REMINDERS, "recurrence", "TEXT NOT NULL DEFAULT 'NONE'")
 
         db.execSQL(
             """
@@ -357,6 +359,41 @@ class AppDatabaseHelper(
             )
             """.trimIndent()
         )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_QUICK_ALIASES (
+                phone_key TEXT PRIMARY KEY,
+                display_number TEXT NOT NULL,
+                alias_name TEXT NOT NULL,
+                reminder_cadence TEXT NOT NULL DEFAULT 'MONTHLY',
+                next_remind_at_millis INTEGER,
+                created_at_millis INTEGER NOT NULL,
+                updated_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_quick_aliases_remind ON $TABLE_QUICK_ALIASES(next_remind_at_millis)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_TEMP_ALLOWLIST (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                raw_pattern TEXT NOT NULL,
+                normalized_pattern TEXT NOT NULL UNIQUE,
+                kind TEXT NOT NULL,
+                label TEXT NOT NULL DEFAULT '',
+                break_through_silent INTEGER NOT NULL DEFAULT 1,
+                expires_at_millis INTEGER NOT NULL,
+                created_at_millis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_temp_allowlist_exp ON $TABLE_TEMP_ALLOWLIST(expires_at_millis)"
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -367,6 +404,7 @@ class AppDatabaseHelper(
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
+        ensureColumnExists(db, TABLE_CALLBACK_REMINDERS, "recurrence", "TEXT NOT NULL DEFAULT 'NONE'")
         ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_log_id", "INTEGER")
         ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_timestamp_millis", "INTEGER")
         db.execSQL(
@@ -380,6 +418,7 @@ class AppDatabaseHelper(
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "postal_address", "TEXT")
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
+            ensureColumnExists(db, TABLE_CALLBACK_REMINDERS, "recurrence", "TEXT NOT NULL DEFAULT 'NONE'")
             ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_log_id", "INTEGER")
             ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_timestamp_millis", "INTEGER")
         }
@@ -408,7 +447,7 @@ class AppDatabaseHelper(
 
     companion object {
         const val DEFAULT_DB_NAME = "myphone_dialer.db"
-        const val DATABASE_VERSION = 8
+        const val DATABASE_VERSION = 9
 
         const val TABLE_BLOCK_RULES = "block_rules"
         const val TABLE_BLOCKED_LOGS = "blocked_call_logs"
@@ -431,5 +470,7 @@ class AppDatabaseHelper(
         const val TABLE_QUICK_SNIPPETS = "quick_snippets"
         const val TABLE_TALKING_POINTS = "talking_points"
         const val TABLE_CONTACT_CALL_PREFS = "contact_call_prefs"
+        const val TABLE_QUICK_ALIASES = "quick_aliases"
+        const val TABLE_TEMP_ALLOWLIST = "temp_allowlist"
     }
 }

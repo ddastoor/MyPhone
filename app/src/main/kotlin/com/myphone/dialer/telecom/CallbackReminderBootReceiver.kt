@@ -19,6 +19,10 @@ class CallbackReminderBootReceiver : BroadcastReceiver() {
             context = app,
             repository = app.container.callbackRemindersRepository,
         )
+        QuickAliasReminderScheduler.syncSchedule(
+            context = app,
+            repository = app.container.quickAliasesRepository,
+        )
         val settings = app.container.settingsRepository.readSnapshotBlocking()
         DailyDigestScheduler.syncSchedule(
             context = app,

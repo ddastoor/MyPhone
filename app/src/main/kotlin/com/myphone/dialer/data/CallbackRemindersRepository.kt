@@ -6,11 +6,46 @@ import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.time.Instant
+import java.time.ZoneId
 
 enum class CallbackReminderStatus {
     PENDING,
     COMPLETED,
     DISMISSED,
+}
+
+enum class CallbackReminderRecurrence(
+    val displayName: String,
+    val rrule: String?,
+) {
+    NONE("Once", null),
+    DAILY("Daily", "FREQ=DAILY"),
+    WEEKLY("Weekly", "FREQ=WEEKLY"),
+    BIWEEKLY("Biweekly", "FREQ=WEEKLY;INTERVAL=2"),
+    MONTHLY("Monthly", "FREQ=MONTHLY");
+
+    fun computeNextOccurrenceMillis(
+        currentRemindAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long? {
+        if (this == NONE) return null
+        val anchorMillis = maxOf(currentRemindAtMillis, nowMillis)
+        var cursor = Instant.ofEpochMilli(currentRemindAtMillis).atZone(zoneId)
+        var guard = 0
+        do {
+            cursor = when (this) {
+                NONE -> return null
+                DAILY -> cursor.plusDays(1)
+                WEEKLY -> cursor.plusWeeks(1)
+                BIWEEKLY -> cursor.plusWeeks(2)
+                MONTHLY -> cursor.plusMonths(1)
+            }
+            guard++
+        } while (cursor.toInstant().toEpochMilli() <= anchorMillis && guard < 1000)
+        return cursor.toInstant().toEpochMilli()
+    }
 }
 
 data class CallbackReminder(
@@ -21,6 +56,7 @@ data class CallbackReminder(
     val noteText: String = "",
     val remindAtMillis: Long,
     val status: CallbackReminderStatus = CallbackReminderStatus.PENDING,
+    val recurrence: CallbackReminderRecurrence = CallbackReminderRecurrence.NONE,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
 )
@@ -57,6 +93,7 @@ class CallbackRemindersRepository(
         remindAtMillis: Long,
         defaultCountryIso: String = "US",
         nowMillis: Long = nowProvider(),
+        recurrence: CallbackReminderRecurrence = CallbackReminderRecurrence.NONE,
     ): CallbackReminder? {
         val cleanNumber = phoneNumber.trim()
         if (cleanNumber.isEmpty()) return null
@@ -70,6 +107,7 @@ class CallbackRemindersRepository(
             put("note_text", noteText.trim())
             put("remind_at_millis", remindAtMillis)
             put("status", CallbackReminderStatus.PENDING.name)
+            put("recurrence", recurrence.name)
             put("created_at_millis", nowMillis)
             put("updated_at_millis", nowMillis)
         }
@@ -122,6 +160,80 @@ class CallbackRemindersRepository(
         )
         if (rows > 0) refresh()
         return rows > 0
+    }
+
+    /**
+     * Completes a one-shot reminder or advances a recurring reminder to its next occurrence.
+     * Returns the updated [CallbackReminder] when advanced (so callers can re-schedule the alarm),
+     * or null when completed permanently.
+     */
+    fun completeOrAdvanceReminder(
+        reminderId: Long,
+        nowMillis: Long = nowProvider(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): CallbackReminder? {
+        val existing = getReminderById(reminderId) ?: return null
+        val nextAt = existing.recurrence.computeNextOccurrenceMillis(
+            currentRemindAtMillis = existing.remindAtMillis,
+            nowMillis = nowMillis,
+            zoneId = zoneId,
+        )
+        if (nextAt != null) {
+            val values = ContentValues().apply {
+                put("remind_at_millis", nextAt)
+                put("status", CallbackReminderStatus.PENDING.name)
+                put("updated_at_millis", nowMillis)
+            }
+            val rows = dbHelper.writableDatabase.update(
+                AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+                values,
+                "id = ?",
+                arrayOf(reminderId.toString()),
+            )
+            if (rows > 0) {
+                refresh()
+                return getReminderById(reminderId)
+            }
+            return null
+        }
+        markCompleted(reminderId, nowMillis)
+        return null
+    }
+
+    /**
+     * Dismisses a one-shot reminder or advances a recurring reminder to its next occurrence.
+     */
+    fun dismissOrAdvanceReminder(
+        reminderId: Long,
+        nowMillis: Long = nowProvider(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): CallbackReminder? {
+        val existing = getReminderById(reminderId) ?: return null
+        val nextAt = existing.recurrence.computeNextOccurrenceMillis(
+            currentRemindAtMillis = existing.remindAtMillis,
+            nowMillis = nowMillis,
+            zoneId = zoneId,
+        )
+        if (nextAt != null) {
+            val values = ContentValues().apply {
+                put("remind_at_millis", nextAt)
+                put("status", CallbackReminderStatus.PENDING.name)
+                put("updated_at_millis", nowMillis)
+            }
+            val rows = dbHelper.writableDatabase.update(
+                AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+                values,
+                "id = ?",
+                arrayOf(reminderId.toString()),
+            )
+            if (rows > 0) {
+                refresh()
+                return getReminderById(reminderId)
+            }
+            return null
+        }
+        dismissReminder(reminderId, nowMillis)
+        return null
     }
 
     fun dismissReminder(
@@ -177,6 +289,7 @@ class CallbackRemindersRepository(
                     put("note_text", r.noteText.trim())
                     put("remind_at_millis", r.remindAtMillis)
                     put("status", r.status.name)
+                    put("recurrence", r.recurrence.name)
                     put("created_at_millis", r.createdAtMillis)
                     put("updated_at_millis", r.updatedAtMillis)
                 }
@@ -199,7 +312,7 @@ class CallbackRemindersRepository(
         val list = mutableListOf<CallbackReminder>()
         db.rawQuery(
             """
-            SELECT id, phone_key, display_number, display_name, note_text, remind_at_millis, status, created_at_millis, updated_at_millis
+            SELECT id, phone_key, display_number, display_name, note_text, remind_at_millis, status, created_at_millis, updated_at_millis, recurrence
             FROM ${AppDatabaseHelper.TABLE_CALLBACK_REMINDERS}
             ORDER BY remind_at_millis ASC, id DESC
             """.trimIndent(),
@@ -209,6 +322,9 @@ class CallbackRemindersRepository(
                 val statusName = cursor.getString(6)
                 val status = CallbackReminderStatus.entries.firstOrNull { it.name == statusName }
                     ?: CallbackReminderStatus.PENDING
+                val recurrenceName = cursor.getString(9)
+                val recurrence = CallbackReminderRecurrence.entries.firstOrNull { it.name == recurrenceName }
+                    ?: CallbackReminderRecurrence.NONE
                 list.add(
                     CallbackReminder(
                         id = cursor.getLong(0),
@@ -218,6 +334,7 @@ class CallbackRemindersRepository(
                         noteText = cursor.getString(4) ?: "",
                         remindAtMillis = cursor.getLong(5),
                         status = status,
+                        recurrence = recurrence,
                         createdAtMillis = cursor.getLong(7),
                         updatedAtMillis = cursor.getLong(8),
                     )

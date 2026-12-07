@@ -22,11 +22,33 @@ data class ExtractedPaymentAction(
     val cleanedNote: String,
 )
 
+data class ExtractedPhoneAction(
+    val rawMatch: String,
+    val dialableNumber: String,
+)
+
+data class ExtractedEmailAction(
+    val email: String,
+)
+
+data class ExtractedReferenceCode(
+    val label: String,
+    val code: String,
+)
+
 data class ExtractedNoteActions(
     val reminderAction: ExtractedTimeAction? = null,
     val paymentAction: ExtractedPaymentAction? = null,
+    val phoneNumbers: List<ExtractedPhoneAction> = emptyList(),
+    val emails: List<ExtractedEmailAction> = emptyList(),
+    val referenceCodes: List<ExtractedReferenceCode> = emptyList(),
 ) {
-    val hasAny: Boolean get() = reminderAction != null || paymentAction != null
+    val hasAny: Boolean
+        get() = reminderAction != null ||
+            paymentAction != null ||
+            phoneNumbers.isNotEmpty() ||
+            emails.isNotEmpty() ||
+            referenceCodes.isNotEmpty()
 }
 
 /**
@@ -55,6 +77,31 @@ object SmartNoteActionExtractor {
         RegexOption.IGNORE_CASE,
     )
 
+    private val EMAIL_REGEX = Regex(
+        """\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""",
+    )
+
+    private val PHONE_REGEX = Regex(
+        """(?<!\d)(\+?\d[\d\s().-]{6,18}\d)(?!\d)""",
+    )
+
+    private val REFERENCE_CODE_REGEX = Regex(
+        """\b(ticket|pnr|ref(?:erence)?|order|conf(?:irmation)?|case|invoice|inv|policy|awb|claim|id|code|otp)\s*(?:no\.?|number|id)?\s*[:#-]?\s*([A-Z0-9][A-Z0-9\-/]{2,19})\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun formatTimestampBookmark(elapsedSeconds: Long): String {
+        val safe = elapsedSeconds.coerceAtLeast(0L)
+        val hours = safe / 3600L
+        val mins = (safe % 3600L) / 60L
+        val secs = safe % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "[%d:%02d:%02d] ", hours, mins, secs)
+        } else {
+            String.format(Locale.US, "[%02d:%02d] ", mins, secs)
+        }
+    }
+
     fun extract(
         noteText: String,
         nowMillis: Long = System.currentTimeMillis(),
@@ -65,7 +112,65 @@ object SmartNoteActionExtractor {
         return ExtractedNoteActions(
             reminderAction = extractTimeAction(text, nowMillis, zoneId),
             paymentAction = extractPaymentAction(text),
+            phoneNumbers = extractPhoneNumbers(text),
+            emails = extractEmails(text),
+            referenceCodes = extractReferenceCodes(text),
         )
+    }
+
+    private fun extractPhoneNumbers(text: String): List<ExtractedPhoneAction> {
+        val seen = mutableSetOf<String>()
+        val results = mutableListOf<ExtractedPhoneAction>()
+        for (match in PHONE_REGEX.findAll(text)) {
+            val raw = match.groupValues[1].trim()
+            val dialable = buildString {
+                for (ch in raw) {
+                    if (ch == '+' && isEmpty()) append(ch)
+                    else if (ch in '0'..'9') append(ch)
+                }
+            }
+            val digitsOnly = dialable.filter { it in '0'..'9' }
+            if (digitsOnly.length in 7..15 && seen.add(digitsOnly)) {
+                results.add(ExtractedPhoneAction(rawMatch = raw, dialableNumber = dialable))
+            }
+            if (results.size >= 4) break
+        }
+        return results
+    }
+
+    private fun extractEmails(text: String): List<ExtractedEmailAction> {
+        val seen = mutableSetOf<String>()
+        val results = mutableListOf<ExtractedEmailAction>()
+        for (match in EMAIL_REGEX.findAll(text)) {
+            val email = match.value.trim()
+            if (seen.add(email.lowercase(Locale.ROOT))) {
+                results.add(ExtractedEmailAction(email = email))
+            }
+            if (results.size >= 4) break
+        }
+        return results
+    }
+
+    private fun extractReferenceCodes(text: String): List<ExtractedReferenceCode> {
+        val seen = mutableSetOf<String>()
+        val results = mutableListOf<ExtractedReferenceCode>()
+        for (match in REFERENCE_CODE_REGEX.findAll(text)) {
+            val rawLabel = match.groupValues[1].trim()
+            val code = match.groupValues[2].trim().trimEnd('.', ',', ';', ')')
+            // Require at least one digit OR uppercase alphanumeric PNR-style code (>= 5 chars)
+            val hasDigit = code.any { it.isDigit() }
+            val isAlphaPnr = rawLabel.equals("pnr", ignoreCase = true) && code.length in 5..10 && code.all { it.isLetterOrDigit() }
+            if (!hasDigit && !isAlphaPnr) continue
+            // Skip if it's purely a long phone number already extracted
+            val digitsOnly = code.filter { it.isDigit() }
+            if (digitsOnly.length >= 10 && code.all { it.isDigit() || it == '-' }) continue
+            val normalizedLabel = rawLabel.replaceFirstChar { it.uppercaseChar() }
+            if (seen.add(code.uppercase(Locale.ROOT))) {
+                results.add(ExtractedReferenceCode(label = normalizedLabel, code = code))
+            }
+            if (results.size >= 4) break
+        }
+        return results
     }
 
     private fun extractTimeAction(

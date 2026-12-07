@@ -879,6 +879,76 @@ fun SmartNoteActionChipsRow(
                 )
             }
         }
+        val chipContext = androidx.compose.ui.platform.LocalContext.current
+        actions.referenceCodes.forEachIndexed { idx, ref ->
+            FilterChip(
+                selected = false,
+                onClick = {
+                    val cm = chipContext.getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText(ref.label, ref.code))
+                    android.widget.Toast.makeText(
+                        chipContext,
+                        "Copied ${ref.label}: ${ref.code}",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                },
+                label = { Text("${ref.label} ${ref.code}") },
+                modifier = Modifier.testTag("smart_note_action_ref_$idx"),
+            )
+        }
+        actions.phoneNumbers.forEachIndexed { idx, ph ->
+            FilterChip(
+                selected = false,
+                onClick = {
+                    val cm = chipContext.getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Phone", ph.dialableNumber))
+                    android.widget.Toast.makeText(
+                        chipContext,
+                        "Copied ${ph.dialableNumber}",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                },
+                label = { Text(ph.dialableNumber) },
+                modifier = Modifier.testTag("smart_note_action_phone_$idx"),
+            )
+        }
+        actions.emails.forEachIndexed { idx, em ->
+            FilterChip(
+                selected = false,
+                onClick = {
+                    val cm = chipContext.getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Email", em.email))
+                    android.widget.Toast.makeText(
+                        chipContext,
+                        "Copied ${em.email}",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                },
+                label = { Text(em.email) },
+                modifier = Modifier.testTag("smart_note_action_email_$idx"),
+            )
+        }
     }
 }
 

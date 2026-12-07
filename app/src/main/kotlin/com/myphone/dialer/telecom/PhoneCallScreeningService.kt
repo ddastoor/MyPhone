@@ -79,6 +79,13 @@ class PhoneCallScreeningService : CallScreeningService() {
                 val settings = container.settingsRepository.readSnapshotBlocking()
                 val deliveryPassActive = settings.isDeliveryPassActive()
                 val defaultIso = container.settingsRepository.resolveDefaultCountryIso()
+                val isTempAllowlisted = container.tempAllowlistRepository.findActiveMatch(
+                    rawNumber = rawHandle,
+                    defaultCountryIso = defaultIso,
+                ) != null
+                if (isTempAllowlisted) {
+                    return decision to allowResponse(silenceCall = false)
+                }
                 val isVip = container.contactTagsRepository.isVipNumber(rawHandle, defaultIso)
                 val shieldSilenced = FocusShieldReplyHelper.isEligibleForReply(
                     strictFocusShieldActive = settings.isStrictFocusShieldActive() && !deliveryPassActive,

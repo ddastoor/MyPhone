@@ -26,6 +26,7 @@ data class TimeZoneGuardStatus(
     val nextNineAmLocalHour: Int,
     val nextNineAmLocalMinute: Int,
     val nextNineAmLocalTimeLabel: String,
+    val nextNineAmMillis: Long = 0L,
 )
 
 /**
@@ -126,11 +127,10 @@ object CountryTimeZoneResolver {
         return true
     }
 
-    fun computeNextNineAmLocalHourMinute(
+    fun computeNextNineAmMillis(
         destinationZoneId: ZoneId,
-        userZoneId: ZoneId = ZoneId.systemDefault(),
         nowMillis: Long = System.currentTimeMillis(),
-    ): Pair<Int, Int> {
+    ): Long {
         val destNow = Instant.ofEpochMilli(nowMillis).atZone(destinationZoneId)
         val nineAm = LocalTime.of(9, 0)
         val targetDate = if (destNow.toLocalTime().isBefore(nineAm)) {
@@ -138,8 +138,16 @@ object CountryTimeZoneResolver {
         } else {
             destNow.toLocalDate().plusDays(1)
         }
-        val destTarget = ZonedDateTime.of(targetDate, nineAm, destinationZoneId)
-        val userTarget = destTarget.withZoneSameInstant(userZoneId)
+        return ZonedDateTime.of(targetDate, nineAm, destinationZoneId).toInstant().toEpochMilli()
+    }
+
+    fun computeNextNineAmLocalHourMinute(
+        destinationZoneId: ZoneId,
+        userZoneId: ZoneId = ZoneId.systemDefault(),
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Pair<Int, Int> {
+        val nextMillis = computeNextNineAmMillis(destinationZoneId, nowMillis)
+        val userTarget = Instant.ofEpochMilli(nextMillis).atZone(userZoneId)
         return userTarget.hour to userTarget.minute
     }
 
@@ -167,11 +175,13 @@ object CountryTimeZoneResolver {
         val destNow = Instant.ofEpochMilli(nowMillis).atZone(destInfo.zoneId)
         val destHour = destNow.hour
         val isOffHours = destHour < 8 || destHour >= 22
-        val (localHour, localMinute) = computeNextNineAmLocalHourMinute(
+        val nextNineAmMillis = computeNextNineAmMillis(
             destinationZoneId = destInfo.zoneId,
-            userZoneId = userZoneId,
             nowMillis = nowMillis,
         )
+        val userTarget = Instant.ofEpochMilli(nextNineAmMillis).atZone(userZoneId)
+        val localHour = userTarget.hour
+        val localMinute = userTarget.minute
         val localNineAmLabel = LocalTime.of(localHour, localMinute).format(TIME_FORMATTER)
 
         return TimeZoneGuardStatus(
@@ -185,6 +195,7 @@ object CountryTimeZoneResolver {
             nextNineAmLocalHour = localHour,
             nextNineAmLocalMinute = localMinute,
             nextNineAmLocalTimeLabel = localNineAmLabel,
+            nextNineAmMillis = nextNineAmMillis,
         )
     }
 }

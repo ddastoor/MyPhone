@@ -7,6 +7,7 @@
     <string name="blocked_channel_name">Blocked Calls</string>
     <string name="reminder_channel_name">Callback Reminders</string>
     <string name="process_text_dial_label">Dial / Chat</string>
+    <string name="process_text_call_later_label">Call later</string>
     <string name="share_import_label">Import Contact</string>
     <string name="tile_spam_shield_label">Spam Shield</string>
     <string name="tile_delivery_pass_label">Delivery Pass</string>

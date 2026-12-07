@@ -43,6 +43,7 @@ class CallLogRepository(
     private val callNotesRepository: CallNotesRepository? = null,
     private val spamReputationRepository: SpamReputationRepository? = null,
     private val settingsRepository: SettingsRepository? = null,
+    private val quickAliasesRepository: QuickAliasesRepository? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var postDisconnectRefreshJob: Job? = null
@@ -196,7 +197,19 @@ class CallLogRepository(
                 if (noteText != null) entry.copy(note = noteText) else entry
             }
         }
-        _callLogs.value = enrichWithSpam(withNotes, defaultCountryIso)
+        val withAliases = if (quickAliasesRepository == null) {
+            withNotes
+        } else {
+            withNotes.map { entry ->
+                if (entry.cachedName.isNullOrBlank()) {
+                    val alias = quickAliasesRepository.lookupAliasForNumber(entry.number, defaultCountryIso)
+                    if (alias != null) entry.copy(cachedName = alias.aliasName) else entry
+                } else {
+                    entry
+                }
+            }
+        }
+        _callLogs.value = enrichWithSpam(withAliases, defaultCountryIso)
     }
 
     fun readRawIncomingCandidates(): List<CallLogEntry> {
