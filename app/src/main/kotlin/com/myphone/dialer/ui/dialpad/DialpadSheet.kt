@@ -22,16 +22,22 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -162,6 +168,7 @@ fun DialpadSheet(
     val callButtonHeight = if (isCompactHeight) 48.dp else 56.dp
     val darkSurface = isAppDarkSurface()
     var assigningDigit by remember { mutableStateOf<Int?>(null) }
+    var showSpeedDialDirectory by remember { mutableStateOf(false) }
     var showDirectChatDialog by remember { mutableStateOf(false) }
     var showMultiClipPicker by remember { mutableStateOf(false) }
     var pendingPremiumCallNumber by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -571,6 +578,115 @@ fun DialpadSheet(
 
             Spacer(Modifier.height(4.dp))
 
+            val assignedSpeedDials = remember(speedDials) {
+                (2..9).mapNotNull { digit ->
+                    speedDials[digit]?.takeIf { it.phoneNumber.isNotBlank() }?.let { digit to it }
+                }
+            }
+            if (input.isEmpty() && assignedSpeedDials.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (isCompactHeight) 4.dp else 6.dp)
+                        .testTag("dialpad_speed_dial_strip"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(assignedSpeedDials, key = { it.first }) { (digit, entry) ->
+                        val pillLabel = entry.displayLabel.trim()
+                            .ifEmpty { PhoneDisplayFormatter.formatNumberForDisplay(entry.phoneNumber) }
+                        val digitChar = ('0' + digit)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (darkSurface) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
+                            },
+                            border = myPhoneSubtleBorder(
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (darkSurface) 0.34f else 0.24f),
+                            ),
+                            modifier = Modifier
+                                .heightIn(max = 32.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        playFeedback(digitChar)
+                                        onCall(entry.phoneNumber)
+                                    },
+                                    onLongClick = {
+                                        if (onAssignSpeedDial != null) {
+                                            playFeedback(digitChar)
+                                            assigningDigit = digit
+                                        }
+                                    },
+                                )
+                                .testTag("dialpad_speed_dial_pill_$digit"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = digit.toString(),
+                                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                }
+                                Text(
+                                    text = pillLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 112.dp),
+                                )
+                            }
+                        }
+                    }
+                    item(key = "speed_dial_manage") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .heightIn(max = 32.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showSpeedDialDirectory = true }
+                                .testTag("dialpad_speed_dial_manage_chip"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "View and manage speed dials 2 to 9",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "2–9",
+                                    style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 3x4 keypad
             DIAL_ROWS.forEach { row ->
                 Row(
@@ -843,6 +959,22 @@ fun DialpadSheet(
         )
     }
 
+    if (showSpeedDialDirectory) {
+        SpeedDialDirectoryDialog(
+            speedDials = speedDials,
+            canEdit = onAssignSpeedDial != null,
+            onDismiss = { showSpeedDialDirectory = false },
+            onCall = { number ->
+                showSpeedDialDirectory = false
+                onCall(number)
+            },
+            onEditSlot = { digit ->
+                showSpeedDialDirectory = false
+                assigningDigit = digit
+            },
+        )
+    }
+
     assigningDigit?.let { digit ->
         SpeedDialAssignDialog(
             digit = digit,
@@ -859,6 +991,150 @@ fun DialpadSheet(
             },
         )
     }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun SpeedDialDirectoryDialog(
+    speedDials: Map<Int, SpeedDialEntry>,
+    canEdit: Boolean,
+    onDismiss: () -> Unit,
+    onCall: (String) -> Unit,
+    onEditSlot: (Int) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .testTag("speed_dial_directory_dialog"),
+        title = { Text("Speed dials (2–9)") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (digit in 2..9) {
+                    val entry = speedDials[digit]?.takeIf { it.phoneNumber.isNotBlank() }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (entry != null) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = entry != null || canEdit) {
+                                if (entry != null) {
+                                    onCall(entry.phoneNumber)
+                                } else if (canEdit) {
+                                    onEditSlot(digit)
+                                }
+                            }
+                            .testTag("speed_dial_dir_slot_$digit"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (entry != null) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = digit.toString(),
+                                    style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (entry != null) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (entry != null) {
+                                    val nameText = entry.displayLabel.trim()
+                                        .ifEmpty { PhoneDisplayFormatter.formatNumberForDisplay(entry.phoneNumber) }
+                                    Text(
+                                        text = nameText,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = PhoneDisplayFormatter.formatNumberForDisplay(entry.phoneNumber),
+                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (canEdit) "Tap to assign" else "Not assigned",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (entry != null) {
+                                if (canEdit) {
+                                    IconButton(
+                                        onClick = { onEditSlot(digit) },
+                                        modifier = Modifier.testTag("speed_dial_dir_edit_$digit"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit speed dial $digit",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onCall(entry.phoneNumber) },
+                                    modifier = Modifier.testTag("speed_dial_dir_call_$digit"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = "Call speed dial $digit",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+    )
 }
 
 @Composable
