@@ -688,7 +688,11 @@ object CallManager {
         }
 
         val handles = fromExtras?.takeIf { it.isNotEmpty() }
-            ?: runCatching { telecomManager?.callCapablePhoneAccounts }.getOrNull().orEmpty()
+            ?: try {
+                telecomManager?.callCapablePhoneAccounts.orEmpty()
+            } catch (_: SecurityException) {
+                emptyList()
+            }
 
         if (handles.size == 1) {
             pendingAccountHandles = emptyList()
@@ -822,7 +826,11 @@ object CallManager {
             isHoldable = (details.callCapabilities and Call.Details.CAPABILITY_SUPPORT_HOLD) != 0 ||
                 (details.callCapabilities and Call.Details.CAPABILITY_HOLD) != 0,
             isConference = isConference,
-            verificationStatus = details.callerNumberVerificationStatus,
+            verificationStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                details.callerNumberVerificationStatus
+            } else {
+                android.telecom.Connection.VERIFICATION_STATUS_NOT_VERIFIED
+            },
             simLabel = simLabel,
             addedAtMillis = callAddedTimes[id] ?: System.currentTimeMillis(),
             spamVerdict = spamAssessment?.verdict ?: SpamVerdict.NONE,
@@ -946,7 +954,11 @@ object CallManager {
             rawNumber = rawNumber,
             isSavedContact = isSavedContact,
             presentation = details.handlePresentation,
-            verificationStatus = details.callerNumberVerificationStatus,
+            verificationStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                details.callerNumberVerificationStatus
+            } else {
+                android.telecom.Connection.VERIFICATION_STATUS_NOT_VERIFIED
+            },
         ).second
     }
 

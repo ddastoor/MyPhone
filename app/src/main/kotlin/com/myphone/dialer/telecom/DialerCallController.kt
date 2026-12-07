@@ -122,7 +122,11 @@ object DialerCallController {
             availableSims = availableSims,
             defaultCountryIso = defaultCountryIso,
         ) ?: return null
-        val handles = runCatching { telecomManager.callCapablePhoneAccounts }.getOrNull().orEmpty()
+        val handles = try {
+            telecomManager.callCapablePhoneAccounts.orEmpty()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
         return handles.firstOrNull { handle ->
             handle.id == selected.accountId &&
                 handle.componentName.flattenToString() == selected.componentName

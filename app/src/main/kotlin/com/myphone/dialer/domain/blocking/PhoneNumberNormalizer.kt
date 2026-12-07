@@ -92,7 +92,11 @@ object PhoneNumberNormalizer {
         }
         val countryCode = callingCodeForCountry(defaultCountryIso)
         if (countryCode != null && sanitized.all { it in '0'..'9' }) {
+            val isTenDigitIndianMobile = countryCode == "91" &&
+                sanitized.length == 10 &&
+                sanitized[0] in '6'..'9'
             return when {
+                isTenDigitIndianMobile -> "+91$sanitized"
                 sanitized.startsWith("0") && sanitized.length >= 7 -> "+$countryCode${sanitized.drop(1)}"
                 sanitized.startsWith(countryCode) && sanitized.length >= countryCode.length + 7 -> "+$sanitized"
                 sanitized.length >= 7 -> "+$countryCode$sanitized"
@@ -211,7 +215,12 @@ object PhoneNumberNormalizer {
                 // Keep exact explicit international prefix without rewriting country codes.
                 out.add(sanitized)
             } else if (countryCode != null && sanitized.all { it in '0'..'9' }) {
-                if (sanitized.startsWith(countryCode) && sanitized.length >= countryCode.length + 7) {
+                val isTenDigitIndianMobile = countryCode == "91" &&
+                    sanitized.length == 10 &&
+                    sanitized[0] in '6'..'9'
+                if (isTenDigitIndianMobile) {
+                    out.add("+91$sanitized")
+                } else if (sanitized.startsWith(countryCode) && sanitized.length >= countryCode.length + 7) {
                     out.add("+$sanitized")
                 } else if (sanitized.startsWith("0") && sanitized.length >= 7) {
                     out.add("+$countryCode${sanitized.drop(1)}")
@@ -245,7 +254,10 @@ object PhoneNumberNormalizer {
             } else {
                 out.add(sanitized)
                 if (countryCode != null && sanitized.all { it in '0'..'9' }) {
-                    if (sanitized.startsWith(countryCode) && sanitized.length >= countryCode.length + 7) {
+                    val isTenDigitIndianMobile = countryCode == "91" &&
+                        sanitized.length == 10 &&
+                        sanitized[0] in '6'..'9'
+                    if (!isTenDigitIndianMobile && sanitized.startsWith(countryCode) && sanitized.length >= countryCode.length + 7) {
                         out.add(sanitized.removePrefix(countryCode))
                     } else if (sanitized.startsWith("0") && sanitized.length >= 7) {
                         out.add(sanitized.drop(1))

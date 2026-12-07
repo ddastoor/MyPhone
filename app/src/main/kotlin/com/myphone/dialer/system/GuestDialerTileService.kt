@@ -1,5 +1,6 @@
 package com.myphone.dialer.system
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -35,10 +36,25 @@ class GuestDialerTileService : TileService() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             runCatching {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(intent)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val pi = PendingIntent.getActivity(
+                        this,
+                        78_219,
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    startActivityAndCollapse(pi)
+                } else {
+                    startLegacyActivityAndCollapse(intent)
+                }
             }
         }
+    }
+
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun startLegacyActivityAndCollapse(intent: Intent) {
+        startActivityAndCollapse(intent)
     }
 
     private fun syncTileState() {

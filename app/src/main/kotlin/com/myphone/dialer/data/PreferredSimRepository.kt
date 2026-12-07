@@ -128,7 +128,11 @@ class PreferredSimRepository(
 
     fun getAvailableSimOptions(context: Context): List<SimAccountOption> {
         val telecomManager = context.getSystemService(TelecomManager::class.java) ?: return emptyList()
-        val handles = runCatching { telecomManager.callCapablePhoneAccounts }.getOrNull().orEmpty()
+        val handles = try {
+            telecomManager.callCapablePhoneAccounts.orEmpty()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
         return handles.mapIndexed { idx, handle ->
             val account = runCatching { telecomManager.getPhoneAccount(handle) }.getOrNull()
             val label = account?.label?.toString()?.takeIf { it.isNotBlank() } ?: "SIM ${idx + 1}"
@@ -152,7 +156,11 @@ class PreferredSimRepository(
     ): PhoneAccountHandle? {
         val record = getPreferredSimForNumber(rawNumber, defaultCountryIso) ?: return null
         val telecomManager = context.getSystemService(TelecomManager::class.java) ?: return null
-        val handles = runCatching { telecomManager.callCapablePhoneAccounts }.getOrNull().orEmpty()
+        val handles = try {
+            telecomManager.callCapablePhoneAccounts.orEmpty()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
         handles.firstOrNull { handle ->
             handle.id == record.accountId &&
                 handle.componentName.flattenToString() == record.componentName

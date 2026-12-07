@@ -1,25 +1,34 @@
-# MyPhone Testing Strategy
+# MyPhone Testing & Quality Strategy
 
-MyPhone (`com.myphone.dialer`) uses a layered, offline-first Android testing pyramid built on **JUnit 4**, **Robolectric 4.16.1**, **Compose UI Testing**, **Roborazzi 1.81.0**, **JaCoCo 0.8.13**, **AndroidX Instrumented Tests**, and **Maestro** headless E2E flows.
+MyPhone (`com.myphone.dialer`) uses a layered, offline-first Android testing and bug-prevention stack built on **Android Lint + Slack Compose Lint**, **Detekt**, **JUnit 4**, **Cash App Turbine**, **Seeded Property/Fuzz Testing**, **Robolectric 4.16.1**, **Compose UI Testing**, **Roborazzi 1.81.0**, **JaCoCo 0.8.13**, **Debug LeakCanary + StrictMode**, **AndroidX Instrumented SQLite + UI Automator**, **Maestro** headless E2E flows, and **GitHub Actions CI**.
 
-## Test Layers
+## Quality & Test Layers
 
-| Layer | Location | Framework | Purpose |
+| Layer | Location | Framework / Tool | Purpose |
 | :--- | :--- | :--- | :--- |
-| **Unit & Domain Tests** | `app/src/test/.../domain/`, `data/`, `telecom/` | JUnit 4 + `kotlinx-coroutines-test` + Robolectric | Fast pure-logic, repository, SQLite, Telecom, and CallScreening verification |
+| **Static Analysis (Kotlin)** | `config/detekt/detekt.yml` | Detekt `1.23.8` | Bug-prevention rules (`potential-bugs`, `coroutines`, `exceptions`, `performance`, `empty-blocks`) with `maxIssues: 0` |
+| **Android & Compose Lint** | `app/build.gradle.kts` (`lint {}`) | AGP Lint + Slack `compose-lint-checks` `1.4.2` | Fatal build gate for `MissingPermission`, `NewApi`, `Exported*`, `MutableImplicitPendingIntent`, `StartActivityAndCollapseDeprecated`, and `RestrictedApi` |
+| **Unit & Domain Tests** | `app/src/test/.../domain/`, `data/`, `telecom/` | JUnit 4 + `kotlinx-coroutines-test` + Robolectric | Pure-logic, repository, SQLite, Telecom, and CallScreening verification |
+| **Reactive Stream Tests** | `app/src/test/.../flow/` | Cash App Turbine `1.2.0` | Deterministic `StateFlow` emission & state-machine verification |
+| **Parser Fuzz & Invariants** | `app/src/test/.../fuzz/ParserFuzzAndInvariantsTest.kt` | Deterministic seeded Kotlin fuzz harness | 1,000+ randomized & adversarial inputs + ReDoS guards across all 8 untrusted-input parsers |
 | **Compose UI Behavior Tests** | `app/src/test/.../ui/` | `androidx.compose.ui:ui-test-junit4` + Robolectric | Screen behavior, dialogs, accessibility/font-scale (`1.5x`), and responsive widths (`DeviceConfigurationOverride`) |
 | **Visual Screenshot Tests** | `app/src/test/.../ui/VisualRegressionScreenshotTest.kt` | Roborazzi `1.81.0` (`@GraphicsMode(NATIVE)`) | Golden `.png` verification in `app/src/test/screenshots/` across Light/Dark, `360×640`, `384×854` (`1.3x`), and `411×914` |
-| **Code Coverage** | `app/build/reports/jacoco/jacocoTestDebugUnitTestReport/` | JaCoCo `0.8.13` | Line & branch coverage (HTML + XML) for `:app` unit & Robolectric suites |
-| **Instrumented SQLite Tests** | `app/src/androidTest/.../data/db/AppDatabaseInstrumentedTest.kt` | AndroidJUnit4 (`AndroidJUnitRunner`) | Verifies `AppDatabaseHelper` schema creation, v5→v6 migration, and constraints on the real Android SQLite engine |
-| **End-to-End (E2E) Flows** | `.maestro/*.yaml` + `scripts/run-e2e-regression.sh` | Maestro + headless KVM emulator (`agent_phone`) | Full APK install, role/permissions, live GSM call simulation (`adb emu`), `dumpsys`, and crash checks |
+| **Code Coverage** | `app/build/reports/jacoco/jacocoTestDebugUnitTestReport/` | JaCoCo `0.8.13` | Line (`79.8%` overall; `94%–100%` on core DB/search/blocking/contacts), method, and branch coverage (HTML + XML) |
+| **Debug Runtime Sentinels** | `MyPhoneApplication.kt` + `debugImplementation` | LeakCanary `2.14` + Android `StrictMode` | Debug-only leak, cursor, broadcast-receiver, and file-URI checks (0 bytes in Release APK) |
+| **Instrumented Device Tests** | `app/src/androidTest/.../` | `AndroidJUnitRunner` + UI Automator `2.3.0` | Real Android SQLite v8 schema/migration verification (`AppDatabaseInstrumentedTest`) + System UI & notification shade resilience (`SystemUiAndDatabaseInstrumentedTest`) |
+| **End-to-End (E2E) Flows** | `.maestro/*.yaml` + `scripts/run-e2e-regression.sh` | Maestro (7 flows) + headless KVM emulator (`agent_phone`) | Full APK install, role/permissions, live GSM call simulation (`adb emu`), `dumpsys`, and crash checks |
+| **Continuous Integration** | `.github/workflows/ci.yml` | GitHub Actions | Runs `:app:detekt`, `:app:lintDebug`, `:app:jacocoTestDebugUnitTestReport`, and `:app:assembleDebugAndroidTest` on every push/PR |
 
 ## Commands
 
 ```bash
-# Run a targeted JVM / Robolectric test class (fast default during development)
-./gradlew :app:testDebugUnitTest --tests "com.myphone.dialer.ui.ResponsiveLayoutCoverageTest"
+# Run Detekt static analysis + strict Android/Compose Lint checks
+./gradlew :app:detekt :app:lintDebug
 
-# Run the full local JVM, Compose UI, and Roborazzi screenshot suite
+# Run a targeted JVM / Robolectric / Fuzz / Turbine test class (fast default during development)
+./gradlew :app:testDebugUnitTest --tests "com.myphone.dialer.fuzz.ParserFuzzAndInvariantsTest"
+
+# Run the full local JVM, Compose UI, Fuzz, Turbine, and Roborazzi screenshot suite (455 tests)
 ./gradlew :app:testDebugUnitTest
 
 # Generate JaCoCo HTML & XML code coverage reports
@@ -31,9 +40,9 @@ MyPhone (`com.myphone.dialer`) uses a layered, offline-first Android testing pyr
 ./gradlew :app:testDebugUnitTest --tests "*.VisualRegressionScreenshotTest" \
   -Proborazzi.test.record=true -Proborazzi.test.verify=false
 
-# Build instrumented androidTest APK (and run on a connected device/emulator)
+# Build & run instrumented SQLite v8 + UI Automator tests on the headless KVM emulator
 ./gradlew :app:assembleDebugAndroidTest
-./gradlew :app:connectedDebugAndroidTest
+./scripts/android-headless-runner.sh -- ./gradlew :app:connectedDebugAndroidTest --no-daemon
 
 # Run the unattended headless KVM emulator E2E regression suite (discretionary for high-risk changes)
 ./scripts/run-e2e-regression.sh

@@ -25,7 +25,11 @@ class PhoneCallScreeningService : CallScreeningService() {
             rawHandle = rawHandle,
             isIncoming = isIncoming,
             presentation = callDetails.handlePresentation,
-            verificationStatus = callDetails.callerNumberVerificationStatus,
+            verificationStatus = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                callDetails.callerNumberVerificationStatus
+            } else {
+                android.telecom.Connection.VERIFICATION_STATUS_NOT_VERIFIED
+            },
             incomingAccountId = accountId,
         )
         respondToCall(callDetails, response)

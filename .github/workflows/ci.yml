@@ -1,0 +1,49 @@
+name: Android CI Quality Gate
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    name: Static Analysis, Unit/Compose/Roborazzi Tests & Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Detekt static analysis
+        run: ./gradlew :app:detekt
+
+      - name: Run Android Lint & Compose Lint checks
+        run: ./gradlew :app:lintDebug
+
+      - name: Run JVM, Compose UI, Fuzz, Turbine & Roborazzi tests + JaCoCo report
+        run: ./gradlew :app:jacocoTestDebugUnitTestReport
+
+      - name: Build instrumented androidTest APK
+        run: ./gradlew :app:assembleDebugAndroidTest
+
+      - name: Upload Lint, Detekt & JaCoCo reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-reports
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/detekt/detekt.html
+            app/build/reports/jacoco/jacocoTestDebugUnitTestReport/html/
+            app/build/reports/jacoco/jacocoTestDebugUnitTestReport/jacocoTestDebugUnitTestReport.xml

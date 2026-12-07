@@ -1,6 +1,8 @@
 package com.myphone.dialer
 
 import android.app.Application
+import android.os.Build
+import android.os.StrictMode
 import com.myphone.dialer.data.BlockedNumbersRepository
 import com.myphone.dialer.data.CallLogRepository
 import com.myphone.dialer.data.CallNotesRepository
@@ -107,9 +109,32 @@ class MyPhoneApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        enableDebugStrictMode()
         container = AppContainer(this)
         CallNotificationManager.ensureChannels(this)
         CallbackReminderScheduler.syncPendingReminders(this, container.callbackRemindersRepository)
         AppShortcutsPublisher.publish(this)
+    }
+
+    private fun enableDebugStrictMode() {
+        if (!BuildConfig.DEBUG || Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) {
+            return
+        }
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder()
+                .detectNetwork()
+                .penaltyLog()
+                .build(),
+        )
+        StrictMode.setVmPolicy(
+            StrictMode.VmPolicy.Builder()
+                .detectLeakedSqlLiteObjects()
+                .detectLeakedClosableObjects()
+                .detectActivityLeaks()
+                .detectLeakedRegistrationObjects()
+                .detectFileUriExposure()
+                .penaltyLog()
+                .build(),
+        )
     }
 }

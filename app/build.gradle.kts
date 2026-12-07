@@ -6,7 +6,16 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
+  alias(libs.plugins.detekt)
   id("jacoco")
+}
+
+detekt {
+  buildUponDefaultConfig = true
+  allRules = false
+  config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+  source.setFrom("src/main/kotlin")
+  parallel = true
 }
 
 jacoco {
@@ -103,6 +112,32 @@ android {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
   }
+
+  lint {
+    abortOnError = true
+    checkReleaseBuilds = true
+    warningsAsErrors = false
+    htmlReport = true
+    xmlReport = true
+    fatal += setOf(
+      "MissingPermission",
+      "NewApi",
+      "ExportedReceiver",
+      "ExportedService",
+      "ExportedActivity",
+      "MutableImplicitPendingIntent",
+      "StartActivityAndCollapseDeprecated",
+      "RestrictedApi",
+    )
+    // Pure style/opinionated checks and default-dialer voicemail permissions
+    disable += setOf(
+      "ProtectedPermissions",
+      "ComposeModifierMissing",
+      "ComposeParameterOrder",
+      "ComposeModifierComposed",
+      "ContextCastToActivity",
+    )
+  }
 }
 
 kotlin {
@@ -138,9 +173,16 @@ dependencies {
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 
+  // Compose Lint (compile/lint-time Compose bug & recomposition checks)
+  lintChecks(libs.compose.lint.checks)
+
+  // Debug-only runtime leak detection (zero bytes in Release APK)
+  debugImplementation(libs.leakcanary.android)
+
   // Local unit & Robolectric tests
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.turbine)
   testImplementation(libs.robolectric)
   testImplementation(libs.androidx.test.core)
   testImplementation(libs.androidx.test.ext.junit)
@@ -148,13 +190,14 @@ dependencies {
   testImplementation(libs.roborazzi)
   testImplementation(libs.roborazzi.compose)
 
-  // Instrumented tests
+  // Instrumented tests (real Android SQLite & UI Automator system-UI tests)
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.espresso.core)
+  androidTestImplementation(libs.androidx.test.uiautomator)
 }
 
 tasks.register<JacocoReport>("jacocoTestDebugUnitTestReport") {

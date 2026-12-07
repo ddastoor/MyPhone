@@ -322,14 +322,17 @@ class InCallActivity : ComponentActivity() {
         }
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val state = CallManager.uiState.value.primaryCall?.state
         val isRinging = state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING
         if (isRinging && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
             CallManager.silenceUrgentRinger()
-            runCatching {
+            try {
                 @Suppress("DEPRECATION")
                 getSystemService(TelecomManager::class.java)?.silenceRinger()
+            } catch (_: SecurityException) {
+                // Ignored on devices restricting silenceRinger
             }
             return true
         }

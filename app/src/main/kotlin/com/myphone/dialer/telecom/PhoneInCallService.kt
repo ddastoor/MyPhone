@@ -226,10 +226,7 @@ class PhoneInCallService : InCallService() {
             settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER &&
             (!deliveryPassActive || primaryCall.spamVerdict == SpamVerdict.USER_REPORTED_SPAM)
         ) {
-            runCatching {
-                @Suppress("DEPRECATION")
-                getSystemService(TelecomManager::class.java)?.silenceRinger()
-            }
+            silenceSystemRingerSafely()
             stopRingingHelpers()
             return
         }
@@ -249,20 +246,14 @@ class PhoneInCallService : InCallService() {
             deliveryPassActive = deliveryPassActive,
         )
         if (workSimSilenced) {
-            runCatching {
-                @Suppress("DEPRECATION")
-                getSystemService(TelecomManager::class.java)?.silenceRinger()
-            }
+            silenceSystemRingerSafely()
             stopRingingHelpers()
             return
         }
 
         if (settings.flipToSilenceEnabled) {
             flipToSilenceDetector?.start {
-                runCatching {
-                    @Suppress("DEPRECATION")
-                    getSystemService(TelecomManager::class.java)?.silenceRinger()
-                }
+                silenceSystemRingerSafely()
                 silenceUrgentRinger()
             }
         } else {
@@ -537,7 +528,11 @@ class PhoneInCallService : InCallService() {
             rawNumber = rawHandle,
             isSavedContact = isSavedContact,
             presentation = details.handlePresentation,
-            verificationStatus = details.callerNumberVerificationStatus,
+            verificationStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                details.callerNumberVerificationStatus
+            } else {
+                android.telecom.Connection.VERIFICATION_STATUS_NOT_VERIFIED
+            },
         )
 
         if (decision is BlockDecision.Blocked) {
@@ -548,6 +543,16 @@ class PhoneInCallService : InCallService() {
             return true
         }
         return false
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun silenceSystemRingerSafely() {
+        try {
+            @Suppress("DEPRECATION")
+            getSystemService(TelecomManager::class.java)?.silenceRinger()
+        } catch (_: SecurityException) {
+            // Ignored on devices where non-system dialers cannot invoke TelecomManager.silenceRinger
+        }
     }
 
     private fun launchInCallUi() {

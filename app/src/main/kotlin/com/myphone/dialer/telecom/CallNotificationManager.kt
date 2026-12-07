@@ -271,8 +271,10 @@ object CallNotificationManager {
     ) {
         val notification = buildCallbackReminderNotification(context, reminder)
         val notifId = REMINDER_NOTIFICATION_BASE_ID + (reminder.id.toInt() and 0x7FFF)
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS denied by user
         }
     }
 
@@ -329,10 +331,12 @@ object CallNotificationManager {
             .addAction(0, "Send SMS Reply", replyPendingIntent)
             .build()
 
-        return runCatching {
+        return try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
             true
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun showQueuedContextCallNotification(
@@ -393,9 +397,11 @@ object CallNotificationManager {
             .addAction(0, "Cancel", cancelPendingIntent)
             .build()
 
-        return runCatching {
+        return try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
             true
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            false
+        }
     }
 }

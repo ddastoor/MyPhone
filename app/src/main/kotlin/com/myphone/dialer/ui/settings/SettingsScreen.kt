@@ -1424,7 +1424,7 @@ fun SettingsScreen(
                         .testTag("speed_dial_manager_dialog"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    (2..9).forEach { digit ->
+                    for (digit in 2..9) {
                         val entry = speedDials[digit]
                         Row(
                             modifier = Modifier
