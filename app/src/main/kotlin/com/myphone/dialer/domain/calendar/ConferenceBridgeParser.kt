@@ -33,13 +33,14 @@ object ConferenceBridgeParser {
     )
 
     // Matches phone numbers like +1 650-555-0199, (415) 555-0123, +44 20 7946 0958, or 1-800-555-0199
+    // Uses horizontal whitespace [ \t] so numbers never concatenate across newlines.
     private val PHONE_CANDIDATE_REGEX = Regex(
-        pattern = """(?<!\d)(\+?\d{1,3}[\s.-]?(?:\(?\d{2,4}\)?[\s.-]?){2,4}\d{2,6})(?!\d)""",
+        pattern = """(?<!\d)(\+?\d{1,3}[ \t.-]?(?:\(?\d{2,4}\)?[ \t.-]?){2,4}\d{2,6})(?!\d)""",
     )
 
     // Matches PIN:, Passcode:, Access code:, Phone Conference ID:, Meeting ID:, etc.
     private val PIN_REGEX = Regex(
-        pattern = """(?i)\b(?:pin|passcode|access\s*code|phone\s+conference\s+id|conference\s+id|conf(?:erence)?\s*code|meeting\s*id)\b\s*[:#\-]?\s*([0-9][0-9\s\-]{2,20}#?)""",
+        pattern = """(?i)\b(?:pin|passcode|access[ \t]*code|phone[ \t]+conference[ \t]+id|conference[ \t]+id|conf(?:erence)?[ \t]*code|meeting[ \t]*id)\b[ \t]*[:#\-]?[ \t]*([0-9][0-9 \t\-]{2,20}#?)""",
     )
 
     // Matches tel: or one-tap mobile strings like +16505550199,,123456789#

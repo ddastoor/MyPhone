@@ -143,8 +143,11 @@ object DialpadNumberInspector {
         }
 
         // 2. India toll-free, shared-cost, TRAI 140/1600, STD landline & mobile classification
-        val isIndiaContext = defaultCountryIso.equals("IN", ignoreCase = true) ||
-            (intlDigits != null && intlDigits.startsWith("91"))
+        val isIndiaContext = if (intlDigits != null) {
+            intlDigits.startsWith("91")
+        } else {
+            defaultCountryIso.equals("IN", ignoreCase = true)
+        }
 
         if (isIndiaContext) {
             val national = when {
@@ -209,8 +212,8 @@ object DialpadNumberInspector {
         }
 
         // 3. International countries with live local time via CountryTimeZoneResolver
-        if (hasExplicitIntlPrefix) {
-            val normalized = PhoneNumberNormalizer.normalizeLookupKey(base, defaultCountryIso)
+        if (hasExplicitIntlPrefix && intlDigits != null) {
+            val normalized = "+$intlDigits"
             val countryInfo = CountryTimeZoneResolver.resolveCountryForNumber(normalized)
             if (countryInfo != null) {
                 val localTime = runCatching {

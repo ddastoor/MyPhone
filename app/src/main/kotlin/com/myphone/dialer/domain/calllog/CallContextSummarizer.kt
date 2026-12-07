@@ -31,7 +31,8 @@ data class CallContextSummary(
  */
 object CallContextSummarizer {
 
-    private val DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.getDefault())
+    private fun dateTimeFormatter(): DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.getDefault())
 
     fun summarize(
         rawNumber: String?,
@@ -79,7 +80,7 @@ object CallContextSummarizer {
             }
             val whenText = Instant.ofEpochMilli(entry.timestampMillis)
                 .atZone(zoneId)
-                .format(DATE_TIME_FORMATTER)
+                .format(dateTimeFormatter())
             val durationSuffix = if (entry.durationSeconds > 0L) {
                 " (${formatDuration(entry.durationSeconds)})"
             } else {

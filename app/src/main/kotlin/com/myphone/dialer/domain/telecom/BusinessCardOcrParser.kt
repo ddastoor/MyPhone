@@ -264,9 +264,15 @@ object BusinessCardOcrParser {
 
     private fun isAddressLine(line: String): Boolean {
         if (URL_REGEX.containsMatchIn(line)) return false
-        if (STREET_KEYWORDS_REGEX.containsMatchIn(line)) return true
-        if (CITY_STATE_ZIP_REGEX.containsMatchIn(line)) return true
-        if (POSTAL_CODE_LINE_REGEX.containsMatchIn(line) && line.any { it.isLetter() }) return true
+        val trimmed = line.trim()
+        // Do not misclassify honorific/name lines like "Dr. Rajesh Sharma" or "St. Mary Clinic" (without digits) as street addresses
+        val startsWithTitlePrefix = Regex("""(?i)^(?:dr|st)\.?\s+[a-z]""").containsMatchIn(trimmed)
+        if (startsWithTitlePrefix && trimmed.none { it.isDigit() } && !trimmed.contains(',')) {
+            return false
+        }
+        if (STREET_KEYWORDS_REGEX.containsMatchIn(trimmed)) return true
+        if (CITY_STATE_ZIP_REGEX.containsMatchIn(trimmed)) return true
+        if (POSTAL_CODE_LINE_REGEX.containsMatchIn(trimmed) && trimmed.any { it.isLetter() }) return true
         return false
     }
 

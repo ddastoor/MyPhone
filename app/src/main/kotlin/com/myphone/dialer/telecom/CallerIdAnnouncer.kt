@@ -110,16 +110,7 @@ class CallerIdAnnouncer(
         }
         val devices = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
             ?: return false
-        return devices.any { info ->
-            when (info.type) {
-                AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                AudioDeviceInfo.TYPE_USB_HEADSET -> true
-                else -> info.type >= 26 && info.type <= 30 // BLE / hearing aid headset outputs on newer APIs
-            }
-        }
+        return devices.any { info -> isHeadsetDeviceType(info.type) }
     }
 
     private class AndroidTtsBackend(
@@ -174,6 +165,20 @@ class CallerIdAnnouncer(
     }
 
     companion object {
+        private const val TYPE_HEARING_AID_CODE = 23
+        private const val TYPE_BLE_HEADSET_CODE = 26
+
+        internal fun isHeadsetDeviceType(deviceType: Int): Boolean = when (deviceType) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            TYPE_HEARING_AID_CODE,
+            TYPE_BLE_HEADSET_CODE -> true
+            else -> false
+        }
+
         fun shouldAnnounce(
             mode: CallerIdAnnouncerMode,
             ringerMode: Int,

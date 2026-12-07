@@ -705,6 +705,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastWindowClassName: String? = null
+    private var lastArmedAtElapsedMs: Long = -1L
     private var pendingRetryRunnable: Runnable? = null
 
     override fun onServiceConnected() {
@@ -720,8 +721,14 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val activePending = WhatsAppAutoCallEngine.currentPending()
         if (activePending == null) {
+            lastWindowClassName = null
+            lastArmedAtElapsedMs = -1L
             cancelScheduledRetry()
             return
+        }
+        if (activePending.armedAtElapsedMs != lastArmedAtElapsedMs) {
+            lastWindowClassName = null
+            lastArmedAtElapsedMs = activePending.armedAtElapsedMs
         }
         if (event != null) {
             val eventPkg = event.packageName?.toString().orEmpty()
@@ -739,10 +746,14 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        lastWindowClassName = null
+        lastArmedAtElapsedMs = -1L
         cancelScheduledRetry()
     }
 
     override fun onDestroy() {
+        lastWindowClassName = null
+        lastArmedAtElapsedMs = -1L
         cancelScheduledRetry()
         super.onDestroy()
     }
@@ -750,8 +761,14 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
     private fun evaluateLiveWindows() {
         val activePending = WhatsAppAutoCallEngine.currentPending()
         if (activePending == null) {
+            lastWindowClassName = null
+            lastArmedAtElapsedMs = -1L
             cancelScheduledRetry()
             return
+        }
+        if (activePending.armedAtElapsedMs != lastArmedAtElapsedMs) {
+            lastWindowClassName = null
+            lastArmedAtElapsedMs = activePending.armedAtElapsedMs
         }
 
         val liveSnapshots = mutableListOf<LiveWindowSnapshot>()
@@ -831,6 +848,8 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
             AutoCallDecision.None -> cancelScheduledRetry()
             AutoCallDecision.Disarm -> {
                 WhatsAppAutoCallEngine.disarm()
+                lastWindowClassName = null
+                lastArmedAtElapsedMs = -1L
                 cancelScheduledRetry()
             }
             is AutoCallDecision.Wait -> {
@@ -848,7 +867,10 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
                         nextStage = decision.nextStage,
                         disarmNow = decision.disarmAfterClick,
                     )
-                    if (!decision.disarmAfterClick) {
+                    if (decision.disarmAfterClick) {
+                        lastWindowClassName = null
+                        lastArmedAtElapsedMs = -1L
+                    } else {
                         scheduleRetry(WhatsAppAutoCallEngine.CLICK_DEBOUNCE_MS + 40L)
                     }
                 } else {

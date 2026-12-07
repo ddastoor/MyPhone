@@ -80,8 +80,9 @@ object CallAudioAutomationEvaluator {
         val base = rawNumber.substringBefore(';').substringBefore(',')
         val digits = base.filter { it.isDigit() }
         if (digits.length < 4) return false
+        val trimmedBase = base.trim()
         val stripped = when {
-            digits.startsWith("91") && digits.length >= 10 -> digits.drop(2)
+            (trimmedBase.startsWith("+91") || digits.length >= 12) && digits.startsWith("91") -> digits.drop(2)
             digits.startsWith("1") && digits.length == 11 -> digits.drop(1)
             else -> digits
         }

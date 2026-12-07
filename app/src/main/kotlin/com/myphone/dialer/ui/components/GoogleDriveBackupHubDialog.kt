@@ -80,10 +80,11 @@ fun GoogleDriveBackupHubDialog(
     onRestoreFromDriveOrFiles: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val initiallyAvailable = remember(inventory) {
-        VaultBackupCategory.entries.filter { inventory.isAvailable(it) }.toSet()
+    var selectedCategories by remember {
+        mutableStateOf(
+            VaultBackupCategory.entries.filter { inventory.isAvailable(it) }.toSet(),
+        )
     }
-    var selectedCategories by remember(inventory) { mutableStateOf(initiallyAvailable) }
     var encryptEnabled by remember { mutableStateOf(true) }
     var passphrase by remember { mutableStateOf("") }
     var confirmPassphrase by remember { mutableStateOf("") }

@@ -63,7 +63,12 @@ object VaultCryptoCodec {
     fun isEncryptedEnvelope(rawContent: String): Boolean {
         val cleaned = rawContent.removePrefix("\uFEFF").trim()
         if (!cleaned.startsWith("{")) return false
-        return cleaned.contains("\"${EncryptedVaultEnvelope.FORMAT_ID}\"")
+        return runCatching {
+            val root = json.parseToJsonElement(cleaned)
+            val obj = root as? kotlinx.serialization.json.JsonObject ?: return@runCatching false
+            val fmt = (obj["format"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            fmt == EncryptedVaultEnvelope.FORMAT_ID
+        }.getOrDefault(false)
     }
 
     fun encrypt(

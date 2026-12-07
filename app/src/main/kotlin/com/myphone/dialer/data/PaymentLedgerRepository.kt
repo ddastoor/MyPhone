@@ -115,6 +115,59 @@ class PaymentLedgerRepository(
         refresh()
     }
 
+    fun restorePayments(
+        entries: List<PaymentLedgerEntry>,
+        replaceExisting: Boolean = false,
+        defaultCountryIso: String = "IN",
+    ): Int {
+        val db = dbHelper.writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            if (replaceExisting) {
+                db.delete(AppDatabaseHelper.TABLE_PAYMENT_LEDGER, null, null)
+            }
+            val existingKeys = if (replaceExisting) {
+                mutableSetOf()
+            } else {
+                readAll().mapTo(mutableSetOf()) { rec ->
+                    "${rec.phoneKey}|${rec.amountText}|${rec.currencySymbol}|${rec.paidAtMillis}|${rec.note.trim()}"
+                }
+            }
+            for (entry in entries) {
+                val parsed = parseAmount(entry.amountText) ?: continue
+                val (cleanText, numericValue) = parsed
+                val rawNum = entry.rawNumber.trim().ifBlank { entry.phoneKey.trim() }
+                val phoneKey = entry.phoneKey.trim().ifBlank {
+                    PhoneNumberNormalizer.normalizeLookupKey(rawNum, defaultCountryIso).ifBlank { rawNum }
+                }
+                if (phoneKey.isBlank()) continue
+                val currency = entry.currencySymbol.ifBlank { "₹" }
+                val cleanNote = entry.note.trim()
+                val dedupKey = "$phoneKey|$cleanText|$currency|${entry.paidAtMillis}|$cleanNote"
+                if (!existingKeys.add(dedupKey)) continue
+                val cv = ContentValues().apply {
+                    put("phone_key", phoneKey)
+                    put("display_name", entry.displayName.trim())
+                    put("raw_number", rawNum)
+                    put("amount_text", cleanText)
+                    put("amount_value", numericValue)
+                    put("currency_symbol", currency)
+                    put("note", cleanNote)
+                    put("upi_app_label", entry.upiAppLabel.trim())
+                    put("paid_at_millis", entry.paidAtMillis)
+                }
+                val id = db.insert(AppDatabaseHelper.TABLE_PAYMENT_LEDGER, null, cv)
+                if (id > 0L) inserted++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        refresh()
+        return inserted
+    }
+
     fun paymentsForNumber(rawNumber: String, defaultCountryIso: String = "IN"): List<PaymentLedgerEntry> {
         if (rawNumber.isBlank()) return emptyList()
         return _payments.value.filter { entry ->

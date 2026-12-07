@@ -124,7 +124,6 @@ android {
       "NewApi",
       "ExportedReceiver",
       "ExportedService",
-      "ExportedActivity",
       "MutableImplicitPendingIntent",
       "StartActivityAndCollapseDeprecated",
       "RestrictedApi",

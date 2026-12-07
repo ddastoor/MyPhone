@@ -5,12 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.telecom.DialUriBuilder
 import com.myphone.dialer.domain.telecom.SimRoutingEvaluator
@@ -21,15 +24,15 @@ object DialerCallController {
         context: Context,
         rawNumber: String,
         onShowDeviceInfoDialog: ((String) -> Unit)? = null,
-    ) {
+    ): Boolean {
         val number = rawNumber.trim()
-        if (number.isEmpty()) return
+        if (number.isEmpty()) return false
 
         if (DialUriBuilder.isImeiCheckCode(number)) {
             onShowDeviceInfoDialog?.invoke(
                 "USSD / Device Info code ($number) entered.\nDial via carrier or check Settings > About phone for IMEI."
             )
-            return
+            return true
         }
 
         val uri = DialUriBuilder.buildTelUri(number)
@@ -41,11 +44,16 @@ object DialerCallController {
         val telecomManager = context.getSystemService(TelecomManager::class.java)
         val app = context.applicationContext as? MyPhoneApplication
         val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val preferredHandle = app?.container?.preferredSimRepository?.resolvePreferredPhoneAccountHandle(
-            context = context,
-            rawNumber = number,
-            defaultCountryIso = defaultIso,
-        ) ?: resolveRoutedPhoneAccountHandle(context, telecomManager, app, number, defaultIso)
+        val isEmergency = isEmergencyDialNumber(context, number)
+        val preferredHandle = if (isEmergency) {
+            null
+        } else {
+            app?.container?.preferredSimRepository?.resolvePreferredPhoneAccountHandle(
+                context = context,
+                rawNumber = number,
+                defaultCountryIso = defaultIso,
+            ) ?: resolveRoutedPhoneAccountHandle(context, telecomManager, app, number, defaultIso)
+        }
         val preferredSimLabel = if (preferredHandle != null && telecomManager != null) {
             runCatching {
                 telecomManager.getPhoneAccount(preferredHandle)?.label?.toString()?.takeIf { it.isNotBlank() }
@@ -75,18 +83,42 @@ object DialerCallController {
                         simLabel = preferredSimLabel,
                     )
                 }
-                return
+                return true
             }
+        }
+
+        if (isEmergency) {
+            val emergencyIntent = Intent("android.intent.action.CALL_EMERGENCY", uri).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            val emergencyLaunched = runCatching {
+                context.startActivity(emergencyIntent)
+                true
+            }.getOrDefault(false)
+            if (emergencyLaunched) return true
         }
 
         val dialIntent = Intent(Intent.ACTION_DIAL, uri).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
-        runCatching {
+        return runCatching {
             context.startActivity(dialIntent)
-        }.onFailure {
+            true
+        }.getOrElse {
             Toast.makeText(context, "Unable to place call to $number", Toast.LENGTH_SHORT).show()
+            false
         }
+    }
+
+    internal fun isEmergencyDialNumber(context: Context, number: String): Boolean {
+        if (PhoneNumberNormalizer.isEmergencyNumber(number)) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val tm = runCatching { context.getSystemService(TelephonyManager::class.java) }.getOrNull()
+            if (tm != null && runCatching { tm.isEmergencyNumber(number) }.getOrDefault(false)) {
+                return true
+            }
+        }
+        return false
     }
 
     fun openSms(context: Context, rawNumber: String) {

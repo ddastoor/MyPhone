@@ -68,7 +68,6 @@ import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.KeyboardVoice
@@ -118,7 +117,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -233,6 +234,8 @@ fun MainPhoneScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val coroutineScope = rememberCoroutineScope()
+    val mainLifecycleOwner = LocalLifecycleOwner.current
 
     val settings by viewModel.settingsFlow.collectAsState()
     val contacts by viewModel.contactsFlow.collectAsState()
@@ -280,6 +283,8 @@ fun MainPhoneScreen(
     val preferredSims by viewModel.preferredSimsFlow.collectAsState()
     val spamReputations by viewModel.spamReputationsFlow.collectAsState()
     val activeReminders by viewModel.activeReminders.collectAsState()
+    val allCallbackReminders by viewModel.callbackRemindersFlow.collectAsState()
+    val openDriveBackupHubRequested by viewModel.openDriveBackupHubRequestedFlow.collectAsState()
     val stayInTouchStatuses by viewModel.stayInTouchStatuses.collectAsState()
     val contactUpis by viewModel.contactUpisFlow.collectAsState()
     val contactTags by viewModel.contactTagsFlow.collectAsState()
@@ -323,16 +328,51 @@ fun MainPhoneScreen(
     var talkingPointsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var contactCallPrefsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
-    var pendingDeviceCredentialAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var isAuthenticatingBiometric by remember { mutableStateOf(false) }
     val deviceCredentialFallbackLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-        val action = pendingDeviceCredentialAction
-        pendingDeviceCredentialAction = null
+        isAuthenticatingBiometric = false
+        val action = viewModel.pendingDeviceCredentialTask
+        viewModel.pendingDeviceCredentialTask = null
         if (result.resultCode == Activity.RESULT_OK) {
             action?.invoke()
         } else {
             Toast.makeText(context, "Authentication cancelled", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    DisposableEffect(mainLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && !isAuthenticatingBiometric) {
+                unlockedBiometricHubs = emptySet()
+            }
+        }
+        mainLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { mainLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(settings.guestDialerModeEnabled) {
+        if (settings.guestDialerModeEnabled) {
+            unlockedBiometricHubs = emptySet()
+            selectedContactForDetail = null
+            showCreateContactDialog = false
+            editingContact = null
+            showReceiveUpiQrDialog = false
+            showHelplinesDialog = false
+            showVoiceMemosDialog = false
+            autoRedialTarget = null
+            sendMyInfoTarget = null
+            showMyCardEditorDialog = false
+            paymentLedgerDialogPrefill = null
+            showPaymentLedgerDialog = false
+            showQuickSnippetsDialog = false
+            showCallQueueBuilderDialog = false
+            showDailyDigestDialog = false
+            showSafeExitDialog = false
+            talkingPointsTarget = null
+            contactCallPrefsTarget = null
+            viewModel.setSearchQuery("")
         }
     }
     var followUpActedNoteKey by remember { mutableStateOf<String?>(null) }
@@ -352,17 +392,22 @@ fun MainPhoneScreen(
             ).show()
             return
         }
+        isAuthenticatingBiometric = true
         BiometricPrivacyHelper.authenticate(
             context = context,
             title = title,
             subtitle = subtitle,
-            onSuccess = onVerified,
+            onSuccess = {
+                isAuthenticatingBiometric = false
+                onVerified()
+            },
             onLaunchDeviceCredentialFallback = { fallbackIntent ->
-                pendingDeviceCredentialAction = onVerified
+                viewModel.pendingDeviceCredentialTask = onVerified
                 runCatching {
                     deviceCredentialFallbackLauncher.launch(fallbackIntent)
                 }.onFailure {
-                    pendingDeviceCredentialAction = null
+                    isAuthenticatingBiometric = false
+                    viewModel.pendingDeviceCredentialTask = null
                     Toast.makeText(
                         context,
                         "Unable to open device lock screen verification",
@@ -371,6 +416,7 @@ fun MainPhoneScreen(
                 }
             },
             onFailure = { msg ->
+                isAuthenticatingBiometric = false
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             },
         )
@@ -838,7 +884,7 @@ fun MainPhoneScreen(
         }
     }
 
-    BackHandler(enabled = subDestination != SubDestination.NONE || dialpadOpen || searchQuery.isNotEmpty()) {
+    BackHandler(enabled = !settings.guestDialerModeEnabled && (subDestination != SubDestination.NONE || dialpadOpen || searchQuery.isNotEmpty())) {
         when {
             subDestination != SubDestination.NONE -> viewModel.closeSubDestination()
             dialpadOpen -> viewModel.closeDialpad()
@@ -945,7 +991,15 @@ fun MainPhoneScreen(
                     onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
                     onSetVibrateOnCallConnected = viewModel::setVibrateOnCallConnected,
                     onSetAutoSpeakerWhenFlat = viewModel::setAutoSpeakerWhenFlatEnabled,
-                    onOpenCallInsights = { viewModel.openSubDestination(SubDestination.CALL_INSIGHTS) },
+                    onOpenCallInsights = {
+                        openProtectedHub(
+                            hub = BiometricHub.CALL_INSIGHTS,
+                            isLocked = settings.biometricLockCallInsights,
+                            title = "Unlock Call Insights",
+                        ) {
+                            viewModel.openSubDestination(SubDestination.CALL_INSIGHTS)
+                        }
+                    },
                     onExportVaultToUri = viewModel::exportVaultToUri,
                     onImportVaultFromUri = viewModel::importVaultFromUri,
                     hasCalendarPermission = hasCalendarPermission,
@@ -985,8 +1039,22 @@ fun MainPhoneScreen(
                     onToggleVipContact = viewModel::toggleVipContact,
                     onSetAutoSilenceDuringMeetings = viewModel::setAutoSilenceUnknownDuringMeetings,
                     onSaveVaultToDrive = {
-                        val json = viewModel.buildVaultBackupJson()
-                        DocumentShareHelper.launchSaveVaultToDrive(context, json)
+                        coroutineScope.launch {
+                            viewModel.buildVaultBackupPayloadForDrive().fold(
+                                onSuccess = { (fileName, payload) ->
+                                    if (DocumentShareHelper.launchSaveVaultToDrive(context, payload, fileName)) {
+                                        viewModel.markVaultBackedUp()
+                                    }
+                                },
+                                onFailure = { err ->
+                                    Toast.makeText(
+                                        context,
+                                        err.message ?: "Unable to prepare Vault backup",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        }
                     },
                     onSetWhisperPinnedNoteOnHeadset = viewModel::setWhisperPinnedNoteOnHeadset,
                     onSetCallDurationNudgeMode = viewModel::setCallDurationNudgeMode,
@@ -1002,7 +1070,34 @@ fun MainPhoneScreen(
                     onSetRedactSensitiveSnippetsOnVaultExport = viewModel::setRedactSensitiveSnippetsOnVaultExport,
                     contactCallPrefs = contactCallPrefs,
                     onSetTagVibrationPattern = viewModel::setTagVibrationPattern,
-                    onSetBiometricHubLocks = viewModel::setBiometricHubLocks,
+                    onSetBiometricHubLocks = { paymentLedgerLock, voiceMemosLock, callInsightsLock, vaultBackupLock ->
+                        val disablingExistingLock =
+                            (paymentLedgerLock == false && settings.biometricLockPaymentLedger) ||
+                                (voiceMemosLock == false && settings.biometricLockVoiceMemos) ||
+                                (callInsightsLock == false && settings.biometricLockCallInsights) ||
+                                (vaultBackupLock == false && settings.biometricLockVaultBackup)
+                        val applyLockChanges: () -> Unit = {
+                            if (paymentLedgerLock == true) unlockedBiometricHubs = unlockedBiometricHubs - BiometricHub.PAYMENT_LEDGER
+                            if (voiceMemosLock == true) unlockedBiometricHubs = unlockedBiometricHubs - BiometricHub.VOICE_MEMOS
+                            if (callInsightsLock == true) unlockedBiometricHubs = unlockedBiometricHubs - BiometricHub.CALL_INSIGHTS
+                            if (vaultBackupLock == true) unlockedBiometricHubs = unlockedBiometricHubs - BiometricHub.VAULT_BACKUP
+                            viewModel.setBiometricHubLocks(
+                                paymentLedger = paymentLedgerLock,
+                                voiceMemos = voiceMemosLock,
+                                callInsights = callInsightsLock,
+                                vaultBackup = vaultBackupLock,
+                            )
+                        }
+                        if (disablingExistingLock) {
+                            authenticateWithFallback(
+                                title = "Verify to disable privacy lock",
+                                subtitle = "Confirm fingerprint or device PIN",
+                                onVerified = applyLockChanges,
+                            )
+                        } else {
+                            applyLockChanges()
+                        }
+                    },
                     onEnableGuestDialerMode = {
                         viewModel.closeSubDestination()
                         viewModel.setGuestDialerModeEnabled(true)
@@ -1026,22 +1121,27 @@ fun MainPhoneScreen(
                         viewModel.importVaultFromUri(uri, passphrase)
                     },
                     onSaveEncryptedVaultToDrive = { passphrase ->
-                        viewModel.buildEncryptedVaultBackupJson(passphrase).fold(
-                            onSuccess = { encrypted ->
-                                DocumentShareHelper.launchSaveVaultToDrive(
-                                    context = context,
-                                    jsonContent = encrypted,
-                                    fileName = VaultBackupRepository.DEFAULT_ENCRYPTED_EXPORT_FILENAME,
-                                )
-                            },
-                            onFailure = { err ->
-                                Toast.makeText(
-                                    context,
-                                    err.message ?: "Unable to encrypt Vault backup",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            },
-                        )
+                        coroutineScope.launch {
+                            viewModel.buildVaultBackupPayloadForDrive(passphrase = passphrase).fold(
+                                onSuccess = { (fileName, encrypted) ->
+                                    if (DocumentShareHelper.launchSaveVaultToDrive(
+                                            context = context,
+                                            jsonContent = encrypted,
+                                            fileName = fileName,
+                                        )
+                                    ) {
+                                        viewModel.markVaultBackedUp()
+                                    }
+                                },
+                                onFailure = { err ->
+                                    Toast.makeText(
+                                        context,
+                                        err.message ?: "Unable to encrypt Vault backup",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        }
                     },
                     hasLocalVaultData = remember(
                         blockRules,
@@ -1066,39 +1166,43 @@ fun MainPhoneScreen(
                         quickSnippets,
                         talkingPoints,
                         activeReminders,
+                        allCallbackReminders,
                         speedDials,
                         contacts,
                         contactTags,
                         contactCallPrefs,
+                        spamReputations,
+                        preferredSims,
+                        stayInTouchStatuses,
+                        starredCalls,
+                        contactUpis,
+                        ivrShortcuts,
                     ) {
                         viewModel.readLocalVaultInventory()
                     },
                     onSaveVaultToDriveWithOptions = { categories, passphrase ->
-                        val fileName = com.myphone.dialer.domain.export.VaultBackupCapabilityAdapter
-                            .buildTimestampedFilename(encrypted = passphrase != null)
-                        if (passphrase != null) {
-                            viewModel.buildEncryptedVaultBackupJson(passphrase, categories).fold(
-                                onSuccess = { encrypted ->
-                                    DocumentShareHelper.launchSaveVaultToDrive(
-                                        context = context,
-                                        jsonContent = encrypted,
-                                        fileName = fileName,
-                                    )
+                        coroutineScope.launch {
+                            viewModel.buildVaultBackupPayloadForDrive(
+                                selectedCategories = categories,
+                                passphrase = passphrase,
+                            ).fold(
+                                onSuccess = { (fileName, payload) ->
+                                    if (DocumentShareHelper.launchSaveVaultToDrive(
+                                            context = context,
+                                            jsonContent = payload,
+                                            fileName = fileName,
+                                        )
+                                    ) {
+                                        viewModel.markVaultBackedUp()
+                                    }
                                 },
                                 onFailure = { err ->
                                     Toast.makeText(
                                         context,
-                                        err.message ?: "Unable to encrypt Vault backup",
+                                        err.message ?: "Unable to prepare Vault backup",
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 },
-                            )
-                        } else {
-                            val plain = viewModel.buildVaultBackupJson(categories)
-                            DocumentShareHelper.launchSaveVaultToDrive(
-                                context = context,
-                                jsonContent = plain,
-                                fileName = fileName,
                             )
                         }
                     },
@@ -1111,6 +1215,10 @@ fun MainPhoneScreen(
                     onApplyVaultPreview = { preview, categories, replaceExisting ->
                         viewModel.applyVaultPreview(preview, categories, replaceExisting)
                     },
+                    initialOpenDriveBackupHub = openDriveBackupHubRequested,
+                    onConsumeOpenDriveBackupHub = viewModel::consumeOpenDriveBackupHubRequest,
+                    onStorePendingSafExport = viewModel::storePendingVaultSafExport,
+                    onConsumePendingSafExport = viewModel::consumePendingVaultSafExport,
                 )
             }
 
@@ -1240,6 +1348,32 @@ fun MainPhoneScreen(
                         onCalendarAction = ::openCalendarForEntry,
                         onDictateNoteForEntry = ::startDictateForEntry,
                         onEmailCallRecap = ::emailCallRecapForEntry,
+                        starredCalls = starredCalls,
+                        onToggleStarCall = { entry -> viewModel.toggleStarCall(entry) },
+                        onRequestAutoRedial = { number, name ->
+                            autoRedialTarget = number to name
+                        },
+                        onSendMyInfo = { number, name ->
+                            sendMyInfoTarget = number to name
+                        },
+                        dismissedUnsavedNudgeKeys = dismissedUnsavedNudges,
+                        onDismissUnsavedNudge = viewModel::dismissUnsavedCallerNudge,
+                        onOpenTalkingPoints = { number, name ->
+                            talkingPointsTarget = number to name
+                        },
+                        onStartMissedCallQueue = { targets ->
+                            viewModel.startCallQueue("Missed Calls", targets)
+                        },
+                        calendarSuggestions = calendarSuggestions,
+                        onAddTalkingPoint = viewModel::addTalkingPoint,
+                        onLogNotePayment = { number, name, amountText, _, noteText ->
+                            viewModel.addPaymentLedgerEntry(
+                                rawNumber = number,
+                                displayName = name,
+                                amountRaw = amountText,
+                                note = noteText,
+                            )
+                        },
                     )
                 }
                 if (confirmClearAll) {
@@ -2033,6 +2167,10 @@ fun MainPhoneScreen(
                                 .padding(innerPadding),
                         ) {
                             if (searchQuery.isNotBlank()) {
+                                val isPaymentSearchLocked = settings.biometricLockPaymentLedger &&
+                                    BiometricHub.PAYMENT_LEDGER !in unlockedBiometricHubs
+                                val isVoiceMemoSearchLocked = settings.biometricLockVoiceMemos &&
+                                    BiometricHub.VOICE_MEMOS !in unlockedBiometricHubs
                                 SearchResultsOverlay(
                                     query = searchQuery,
                                     matches = universalSearch.contacts.ifEmpty { searchMatches },
@@ -2040,9 +2178,26 @@ fun MainPhoneScreen(
                                     universalResults = universalSearch,
                                     contacts = contacts,
                                     playingVoiceNoteId = playingVoiceNoteId,
+                                    isVoiceMemosLocked = isVoiceMemoSearchLocked,
+                                    isPaymentLedgerLocked = isPaymentSearchLocked,
                                     onCallNumber = ::placeCall,
                                     onOpenContact = { selectedContactForDetail = it },
-                                    onTogglePlayVoiceNote = ::playVoiceNoteWithFeedback,
+                                    onTogglePlayVoiceNote = { memo ->
+                                        openProtectedHub(
+                                            hub = BiometricHub.VOICE_MEMOS,
+                                            isLocked = settings.biometricLockVoiceMemos,
+                                            title = "Unlock Voice Memos",
+                                            onAllowed = { playVoiceNoteWithFeedback(memo) },
+                                        )
+                                    },
+                                    onUnlockVoiceMemos = {
+                                        openProtectedHub(
+                                            hub = BiometricHub.VOICE_MEMOS,
+                                            isLocked = settings.biometricLockVoiceMemos,
+                                            title = "Unlock Voice Memos",
+                                            onAllowed = {},
+                                        )
+                                    },
                                     onOpenPaymentLedger = {
                                         openProtectedHub(
                                             hub = BiometricHub.PAYMENT_LEDGER,
@@ -2110,7 +2265,10 @@ fun MainPhoneScreen(
                                                     hub = BiometricHub.VAULT_BACKUP,
                                                     isLocked = settings.biometricLockVaultBackup,
                                                     title = "Unlock Vault Backup",
-                                                    onAllowed = { viewModel.openSubDestination(SubDestination.SETTINGS) },
+                                                    onAllowed = {
+                                                        viewModel.requestOpenDriveBackupHub()
+                                                        viewModel.openSubDestination(SubDestination.SETTINGS)
+                                                    },
                                                 )
                                             AppQuickActionId.SETTINGS ->
                                                 viewModel.openSubDestination(SubDestination.SETTINGS)
@@ -2380,12 +2538,15 @@ fun MainPhoneScreen(
 
     selectedContactForDetail?.let { contact ->
         val freshContact = contacts.firstOrNull { it.id == contact.id } ?: contact
-        val contactCalls = remember(callLogs, freshContact) {
-            val digitsSet = freshContact.phones.map {
-                PhoneNumberNormalizer.sanitizeIncomingHandle(it.number).removePrefix("+")
-            }.toSet()
-            callLogs.filter {
-                PhoneNumberNormalizer.sanitizeIncomingHandle(it.number).removePrefix("+") in digitsSet
+        val isContactVoiceMemosLocked = settings.biometricLockVoiceMemos &&
+            BiometricHub.VOICE_MEMOS !in unlockedBiometricHubs
+        val isContactPaymentsLocked = settings.biometricLockPaymentLedger &&
+            BiometricHub.PAYMENT_LEDGER !in unlockedBiometricHubs
+        val contactCalls = remember(callLogs, freshContact, defaultCountryIso) {
+            callLogs.filter { call ->
+                freshContact.phones.any { phone ->
+                    PhoneNumberNormalizer.numbersMatch(call.number, phone.number, defaultCountryIso)
+                }
             }
         }
         val isBlocked = freshContact.phones.any { viewModel.isExactNumberBlocked(it.number) }
@@ -2433,10 +2594,14 @@ fun MainPhoneScreen(
         val resolvedContactTags = remember(contactTags, freshContact, defaultCountryIso) {
             viewModel.getTagsForContact(freshContact)
         }
-        val contactVoiceNotes = remember(voiceNotes, freshContact, defaultCountryIso) {
-            voiceNotes.filter { note ->
-                freshContact.phones.any { phone ->
-                    PhoneNumberNormalizer.numbersMatch(note.normalizedNumber, phone.number, defaultCountryIso)
+        val contactVoiceNotes = remember(voiceNotes, freshContact, defaultCountryIso, isContactVoiceMemosLocked) {
+            if (isContactVoiceMemosLocked) {
+                emptyList()
+            } else {
+                voiceNotes.filter { note ->
+                    freshContact.phones.any { phone ->
+                        PhoneNumberNormalizer.numbersMatch(note.normalizedNumber, phone.number, defaultCountryIso)
+                    }
                 }
             }
         }
@@ -2657,11 +2822,15 @@ fun MainPhoneScreen(
             onSendMyInfo = { c ->
                 sendMyInfoTarget = c.primaryNumber to c.displayName
             },
-            contactPayments = remember(paymentLedger, freshContact, defaultCountryIso) {
-                paymentLedger.filter { pay ->
-                    freshContact.phones.any { p ->
-                        PhoneNumberNormalizer.numbersMatch(pay.phoneKey, p.number, defaultCountryIso) ||
-                            PhoneNumberNormalizer.numbersMatch(pay.rawNumber, p.number, defaultCountryIso)
+            contactPayments = remember(paymentLedger, freshContact, defaultCountryIso, isContactPaymentsLocked) {
+                if (isContactPaymentsLocked) {
+                    emptyList()
+                } else {
+                    paymentLedger.filter { pay ->
+                        freshContact.phones.any { p ->
+                            PhoneNumberNormalizer.numbersMatch(pay.phoneKey, p.number, defaultCountryIso) ||
+                                PhoneNumberNormalizer.numbersMatch(pay.rawNumber, p.number, defaultCountryIso)
+                        }
                     }
                 }
             },
@@ -2704,14 +2873,16 @@ fun MainPhoneScreen(
                 paymentLedger,
                 activeReminders,
                 defaultCountryIso,
+                isContactVoiceMemosLocked,
+                isContactPaymentsLocked,
             ) {
                 ContactRelationshipTimelineBuilder.build(
                     contact = freshContact,
                     callLogs = callLogs,
                     callNotes = callNotes,
-                    voiceMemos = voiceNotes,
+                    voiceMemos = if (isContactVoiceMemosLocked) emptyList() else voiceNotes,
                     talkingPoints = talkingPoints,
-                    payments = paymentLedger,
+                    payments = if (isContactPaymentsLocked) emptyList() else paymentLedger,
                     reminders = activeReminders,
                     defaultCountryIso = defaultCountryIso,
                 )
@@ -2963,7 +3134,6 @@ fun MainPhoneScreen(
                     maxAttempts = maxAttempts,
                     intervalSeconds = intervalSeconds,
                     autoSpeakerOnConnect = autoSpeaker,
-                    onDial = ::placeCall,
                 )
             },
         )
@@ -3370,6 +3540,8 @@ internal fun GooglePhoneSearchBar(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val coroutineScope = rememberCoroutineScope()
+    val mainLifecycleOwner = LocalLifecycleOwner.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     val dark = isAppDarkSurface()
@@ -3629,9 +3801,12 @@ internal fun SearchResultsOverlay(
     universalResults: UniversalSearchResults = UniversalSearchResults(),
     contacts: List<PhoneContact> = emptyList(),
     playingVoiceNoteId: Long? = null,
+    isVoiceMemosLocked: Boolean = false,
+    isPaymentLedgerLocked: Boolean = false,
     onCallNumber: (String) -> Unit,
     onOpenContact: (PhoneContact) -> Unit,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
+    onUnlockVoiceMemos: (() -> Unit)? = null,
     onOpenPaymentLedger: (() -> Unit)? = null,
     onExecuteQuickAction: ((AppQuickActionId) -> Unit)? = null,
 ) {
@@ -3845,39 +4020,75 @@ internal fun SearchResultsOverlay(
                             .testTag("search_voice_memos_section"),
                     )
                 }
-                items(universalResults.voiceMemos, key = { "vm_${it.id}" }) { memo ->
-                    val isPlaying = playingVoiceNoteId == memo.id
-                    val ownerName = contacts.firstOrNull { c ->
-                        c.phones.any { it.number.filter { ch -> ch.isDigit() }.takeLast(10) == memo.normalizedNumber.filter { ch -> ch.isDigit() }.takeLast(10) }
-                    }?.displayName
-                    TonalSurfaceCard(
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onTogglePlayVoiceNote?.invoke(memo) }
-                            .testTag("search_voice_memo_${memo.id}"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                if (isVoiceMemosLocked) {
+                    item(key = "vm_locked_card") {
+                        TonalSurfaceCard(
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onUnlockVoiceMemos?.invoke() }
+                                .testTag("search_voice_memos_locked"),
                         ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Stop" else "Play",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = ownerName ?: PhoneDisplayFormatter.formatNumberForDisplay(memo.normalizedNumber),
-                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = "Locked",
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
-                                Text(
-                                    text = "Voice memo (${memo.durationSeconds}s) • ${PhoneDisplayFormatter.formatDateTime(memo.createdAtMillis)}",
-                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Voice memos locked",
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        text = "Tap to authenticate and view matching memos",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(universalResults.voiceMemos, key = { "vm_${it.id}" }) { memo ->
+                        val isPlaying = playingVoiceNoteId == memo.id
+                        val ownerName = contacts.firstOrNull { c ->
+                            c.phones.any { it.number.filter { ch -> ch.isDigit() }.takeLast(10) == memo.normalizedNumber.filter { ch -> ch.isDigit() }.takeLast(10) }
+                        }?.displayName
+                        TonalSurfaceCard(
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onTogglePlayVoiceNote?.invoke(memo) }
+                                .testTag("search_voice_memo_${memo.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Stop" else "Play",
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ownerName ?: PhoneDisplayFormatter.formatNumberForDisplay(memo.normalizedNumber),
+                                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                    )
+                                    Text(
+                                        text = "Voice memo (${memo.durationSeconds}s) • ${PhoneDisplayFormatter.formatDateTime(memo.createdAtMillis)}",
+                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -3893,38 +4104,74 @@ internal fun SearchResultsOverlay(
                             .testTag("search_payments_section"),
                     )
                 }
-                items(universalResults.payments, key = { "pay_${it.id}" }) { payment ->
-                    TonalSurfaceCard(
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenPaymentLedger?.invoke() }
-                            .testTag("search_payment_${payment.id}"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                if (isPaymentLedgerLocked) {
+                    item(key = "pay_locked_card") {
+                        TonalSurfaceCard(
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onOpenPaymentLedger?.invoke() }
+                                .testTag("search_payments_locked"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Payments,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${payment.formattedAmount()} • ${payment.displayName.ifBlank { payment.rawNumber }}",
-                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = "Locked",
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
-                                Text(
-                                    text = listOf(
-                                        PhoneDisplayFormatter.formatDateTime(payment.paidAtMillis),
-                                        payment.note,
-                                    ).filter { it.isNotBlank() }.joinToString(" • "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Vendor payments locked",
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        text = "Tap to authenticate and view Payment Ledger",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(universalResults.payments, key = { "pay_${it.id}" }) { payment ->
+                        TonalSurfaceCard(
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onOpenPaymentLedger?.invoke() }
+                                .testTag("search_payment_${payment.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Payments,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${payment.formattedAmount()} • ${payment.displayName.ifBlank { payment.rawNumber }}",
+                                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                    )
+                                    Text(
+                                        text = listOf(
+                                            PhoneDisplayFormatter.formatDateTime(payment.paidAtMillis),
+                                            payment.note,
+                                        ).filter { it.isNotBlank() }.joinToString(" • "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

@@ -207,6 +207,7 @@ class BlockedNumbersRepository(
         }
         val valid = validation as PatternValidationResult.Valid
 
+        val previous = findRuleById(ruleId)
         val duplicate = findRuleByNormalizedPattern(valid.normalizedPattern)
         if (duplicate != null && duplicate.id != ruleId) {
             return AddRuleResult.Duplicate(duplicate)
@@ -231,6 +232,16 @@ class BlockedNumbersRepository(
             "id = ?",
             arrayOf(ruleId.toString()),
         )
+
+        if (previous != null && previous.kind == RuleKind.EXACT) {
+            val patternChanged = previous.normalizedPattern != valid.normalizedPattern || valid.kind != RuleKind.EXACT
+            if (patternChanged || !enabled) {
+                syncExactNumberToSystem(previous.normalizedPattern, block = false)
+            }
+        }
+        if (valid.kind == RuleKind.EXACT) {
+            syncExactNumberToSystem(valid.normalizedPattern, block = enabled)
+        }
 
         refresh()
         val updated = findRuleById(ruleId) ?: return AddRuleResult.ValidationError("Rule not found.")

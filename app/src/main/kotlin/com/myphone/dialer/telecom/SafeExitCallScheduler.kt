@@ -182,7 +182,6 @@ object SafeExitCallScheduler {
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setFullScreenIntent(fullScreenPendingIntent, true)
                 .setContentIntent(fullScreenPendingIntent)
-                .setOngoing(true)
                 .setAutoCancel(true)
                 .build()
             runCatching { nm.notify(NOTIFICATION_ID_SAFE_EXIT, notification) }

@@ -1,5 +1,6 @@
 package com.myphone.dialer.ui.incall
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
@@ -61,6 +62,9 @@ class InCallActivity : ComponentActivity() {
             val allTalkingPoints by app.container.talkingPointsRepository.talkingPointsFlow.collectAsState()
 
             val primaryCall = callState.primaryCall
+            val keyguardManager = remember { getSystemService(KeyguardManager::class.java) }
+            val redactPrivateContext = settings.guestDialerModeEnabled ||
+                (keyguardManager?.isKeyguardLocked == true)
             val defaultIso = remember(settings.defaultCountryIsoOverride) {
                 app.container.settingsRepository.resolveDefaultCountryIso()
             }
@@ -168,9 +172,10 @@ class InCallActivity : ComponentActivity() {
                         CallManager.selectSimAccount(idx, setDefault)
                     },
                     onCancelSimSelection = { CallManager.cancelSimSelection() },
-                    ivrShortcuts = matchingShortcuts,
-                    currentNote = currentSessionNote,
+                    ivrShortcuts = if (redactPrivateContext) emptyList() else matchingShortcuts,
+                    currentNote = if (redactPrivateContext) "" else currentSessionNote,
                     onSaveNote = { text ->
+                        if (redactPrivateContext) return@InCallScreen
                         val p = primaryCall ?: return@InCallScreen
                         app.container.callNotesRepository.saveInCallNote(
                             sessionKey = p.id,
@@ -180,7 +185,7 @@ class InCallActivity : ComponentActivity() {
                         )
                         app.container.callLogRepository.refresh()
                     },
-                    callContext = resolvedCallContext,
+                    callContext = if (redactPrivateContext) null else resolvedCallContext,
                     defaultCountryIso = defaultIso,
                     contactId = matchedContactId,
                     isDeliveryPassActive = settings.isDeliveryPassActive(),
@@ -271,13 +276,16 @@ class InCallActivity : ComponentActivity() {
                             CallManager.rejectPrimaryCall(message)
                         }
                     },
-                    calendarCallbackSuggestions = calendarSuggestions,
-                    quickSnippets = allSnippets,
-                    talkingPoints = matchingTalkingPoints,
+                    calendarCallbackSuggestions = if (redactPrivateContext) emptyList() else calendarSuggestions,
+                    quickSnippets = if (redactPrivateContext) emptyList() else allSnippets,
+                    talkingPoints = if (redactPrivateContext) emptyList() else matchingTalkingPoints,
                     onToggleTalkingPoint = { id, checked ->
-                        app.container.talkingPointsRepository.setChecked(id, checked)
+                        if (!redactPrivateContext) {
+                            app.container.talkingPointsRepository.setChecked(id, checked)
+                        }
                     },
                     onAddTalkingPoint = { text ->
+                        if (redactPrivateContext) return@InCallScreen
                         val number = primaryCall?.number.orEmpty()
                         if (number.isNotBlank()) {
                             app.container.talkingPointsRepository.addItem(
@@ -288,6 +296,7 @@ class InCallActivity : ComponentActivity() {
                         }
                     },
                     onScheduleNoteReminder = { remindAtMillis, noteText ->
+                        if (redactPrivateContext) return@InCallScreen
                         val number = primaryCall?.number.orEmpty()
                         val callerName = primaryCall?.displayName.orEmpty()
                         if (number.isNotBlank()) {
@@ -304,6 +313,7 @@ class InCallActivity : ComponentActivity() {
                         }
                     },
                     onLogNotePayment = { amountText, currencySymbol, noteText ->
+                        if (redactPrivateContext) return@InCallScreen
                         val number = primaryCall?.number.orEmpty()
                         val callerName = primaryCall?.displayName.orEmpty()
                         if (number.isNotBlank()) {

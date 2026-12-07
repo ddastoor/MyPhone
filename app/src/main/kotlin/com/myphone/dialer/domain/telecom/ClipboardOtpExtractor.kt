@@ -32,13 +32,13 @@ object ClipboardOtpExtractor {
             if (MASKED_BEFORE_REGEX.containsMatchIn(beforeWindow)) return@mapNotNull null
 
             val distance = kotlin.math.abs(start - keywordPos)
-            val afterKeywordBias = if (start >= firstKeyword.range.last) 0 else 1
-            Triple(afterKeywordBias, distance, match.groupValues[1])
+            // Apply a small bounded directional bias (12 chars) for codes following the keyword,
+            // so leading Indian bank formats ("849201 is your OTP... SMS BLOCK to 56767") still pick 849201.
+            val weightedScore = if (start >= firstKeyword.range.last) distance else distance + 12
+            Pair(weightedScore, match.groupValues[1])
         }.toList()
 
-        return candidates.minWithOrNull(
-            compareBy<Triple<Int, Int, String>> { it.first }.thenBy { it.second }
-        )?.third
+        return candidates.minByOrNull { it.first }?.second
     }
 
     private fun isDateOrTimeToken(

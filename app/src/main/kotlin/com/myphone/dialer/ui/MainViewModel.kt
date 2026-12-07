@@ -258,6 +258,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _pendingSharedContact = MutableStateFlow<ParsedBusinessCard?>(null)
+    private val _openDriveBackupHubRequested = MutableStateFlow(false)
+    val openDriveBackupHubRequestedFlow: StateFlow<Boolean> = _openDriveBackupHubRequested.asStateFlow()
+
+    // Survives Activity recreation while SAF CreateDocument or Keyguard credential Activity is open
+    private var pendingSafExportOptions: Pair<Set<VaultBackupCategory>, String?>? = null
+    var pendingDeviceCredentialTask: (() -> Unit)? = null
+
+    fun storePendingVaultSafExport(categories: Set<VaultBackupCategory>, passphrase: String?) {
+        pendingSafExportOptions = categories to passphrase
+    }
+
+    fun consumePendingVaultSafExport(): Pair<Set<VaultBackupCategory>, String?>? {
+        val value = pendingSafExportOptions
+        pendingSafExportOptions = null
+        return value
+    }
+
+    fun requestOpenDriveBackupHub() {
+        _openDriveBackupHubRequested.value = true
+    }
+
+    fun consumeOpenDriveBackupHubRequest() {
+        _openDriveBackupHubRequested.value = false
+    }
     val pendingSharedContact: StateFlow<ParsedBusinessCard?> = _pendingSharedContact.asStateFlow()
 
     private val _openVoiceMemosRequested = MutableStateFlow(false)
@@ -1044,6 +1068,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return result
     }
 
+    suspend fun buildVaultBackupPayloadForDrive(
+        selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
+        passphrase: String? = null,
+    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val fileName = com.myphone.dialer.domain.export.VaultBackupCapabilityAdapter
+            .buildTimestampedFilename(encrypted = !passphrase.isNullOrEmpty())
+        if (!passphrase.isNullOrEmpty()) {
+            container.vaultBackupRepository.exportEncryptedVaultJson(
+                passphrase = passphrase,
+                selectedCategories = selectedCategories,
+            ).map { encrypted -> fileName to encrypted }
+        } else {
+            runCatching {
+                fileName to container.vaultBackupRepository.exportVaultJson(selectedCategories = selectedCategories)
+            }
+        }
+    }
+
+    fun markVaultBackedUp() {
+        viewModelScope.launch { container.settingsRepository.markVaultBackedUp() }
+    }
+
     fun dismissVaultBackupNudge() {
         viewModelScope.launch { container.settingsRepository.dismissVaultBackupNudge() }
     }
@@ -1247,6 +1293,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.talkingPointsRepository.refresh()
         container.contactCallPrefsRepository.refresh()
         container.callLogRepository.refresh()
+        refreshSystemSurfaces()
     }
 
     // IVR shortcuts
@@ -1468,15 +1515,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         maxAttempts: Int,
         intervalSeconds: Int,
         autoSpeakerOnConnect: Boolean,
-        onDial: (String) -> Unit,
+        onDial: ((String) -> Unit)? = null,
     ): Boolean {
+        val dialer: (String) -> Unit = onDial ?: { num ->
+            com.myphone.dialer.telecom.DialerCallController.placeCall(app, num)
+        }
         return AutoRedialController.start(
             rawNumber = rawNumber,
             displayName = displayName,
             maxAttempts = maxAttempts,
             intervalSeconds = intervalSeconds,
             autoSpeakerOnConnect = autoSpeakerOnConnect,
-            onDial = onDial,
+            onDial = dialer,
         )
     }
 

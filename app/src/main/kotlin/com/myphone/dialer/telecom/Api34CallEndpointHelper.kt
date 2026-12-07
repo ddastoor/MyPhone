@@ -72,7 +72,7 @@ object Api34CallEndpointHelper {
         // Fallback when endpoint list hasn't populated yet
         @Suppress("DEPRECATION")
         val legacyRoute = when (route) {
-            AudioRouteOption.EARPIECE -> CallAudioState.ROUTE_EARPIECE
+            AudioRouteOption.EARPIECE -> CallAudioState.ROUTE_WIRED_OR_EARPIECE
             AudioRouteOption.SPEAKER -> CallAudioState.ROUTE_SPEAKER
             AudioRouteOption.BLUETOOTH -> CallAudioState.ROUTE_BLUETOOTH
             AudioRouteOption.WIRED_HEADSET -> CallAudioState.ROUTE_WIRED_HEADSET

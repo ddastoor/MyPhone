@@ -888,23 +888,45 @@ class ContactsRepository(
                     ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
                 ),
             )
-            context.contentResolver.update(
+            val primaryPhoneDataId = context.contentResolver.query(
                 ContactsContract.Data.CONTENT_URI,
-                ContentValues().apply {
-                    put(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
-                    put(ContactsContract.CommonDataKinds.Phone.TYPE, phoneTypeInt)
-                    if (phoneCustomLabel != null) {
-                        put(ContactsContract.CommonDataKinds.Phone.LABEL, phoneCustomLabel)
-                    } else {
-                        putNull(ContactsContract.CommonDataKinds.Phone.LABEL)
-                    }
-                },
+                arrayOf(ContactsContract.Data._ID),
                 "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
                 arrayOf(
                     contactId.toString(),
                     ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
                 ),
-            )
+                "${ContactsContract.Data.IS_PRIMARY} DESC, ${ContactsContract.Data._ID} ASC",
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) else null
+            }
+            val phoneValues = ContentValues().apply {
+                put(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                put(ContactsContract.CommonDataKinds.Phone.TYPE, phoneTypeInt)
+                if (phoneCustomLabel != null) {
+                    put(ContactsContract.CommonDataKinds.Phone.LABEL, phoneCustomLabel)
+                } else {
+                    putNull(ContactsContract.CommonDataKinds.Phone.LABEL)
+                }
+            }
+            if (primaryPhoneDataId != null) {
+                context.contentResolver.update(
+                    ContactsContract.Data.CONTENT_URI,
+                    phoneValues,
+                    "${ContactsContract.Data._ID} = ?",
+                    arrayOf(primaryPhoneDataId.toString()),
+                )
+            } else {
+                context.contentResolver.update(
+                    ContactsContract.Data.CONTENT_URI,
+                    phoneValues,
+                    "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
+                    arrayOf(
+                        contactId.toString(),
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
+                    ),
+                )
+            }
             upsertSystemSingleDataRow(
                 contactId = contactId,
                 mimeType = ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE,

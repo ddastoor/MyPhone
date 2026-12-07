@@ -187,7 +187,7 @@ class CallLogRepository(
 
         val combined = (reclassifiedBase + dedupedBlockedEntries)
             .sortedByDescending { it.timestampMillis }
-        val notesByEntry = callNotesRepository?.resolveNotesByCallEntry(combined).orEmpty()
+        val notesByEntry = callNotesRepository?.resolveNotesByCallEntry(combined, defaultCountryIso).orEmpty()
         val withNotes = if (notesByEntry.isEmpty()) {
             combined
         } else {

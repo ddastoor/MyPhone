@@ -895,6 +895,11 @@ class VaultBackupRepository(
         var spamReputationsRestored = 0
         if (VaultBackupCategory.BLOCKING_AND_SPAM in selectedCategories) {
             if (replaceExisting) {
+                runCatching {
+                    blockedNumbersRepository.getRulesSnapshot().forEach { rule ->
+                        blockedNumbersRepository.deleteRule(rule.id)
+                    }
+                }
                 clearTablesSafely(
                     AppDatabaseHelper.TABLE_BLOCK_RULES,
                     AppDatabaseHelper.TABLE_SPAM_REPUTATION,
@@ -924,6 +929,8 @@ class VaultBackupRepository(
             }.onFailure {
                 skipped.add("Spam reputation")
             }
+            runCatching { blockedNumbersRepository.refresh() }
+            runCatching { spamReputationRepository.refresh() }
         }
 
         var speedDialsRestored = 0
@@ -1032,6 +1039,12 @@ class VaultBackupRepository(
                     },
                 ) ?: 0
             }.onFailure { skipped.add("Contact call prefs") }
+            runCatching { speedDialRepository.refresh() }
+            runCatching { preferredSimRepository.refresh() }
+            runCatching { stayInTouchRepository.refresh() }
+            runCatching { contactsRepository.refresh() }
+            runCatching { contactTagsRepository?.refresh() }
+            runCatching { contactCallPrefsRepository?.refresh() }
         }
 
         var callNotesRestored = 0
@@ -1043,7 +1056,6 @@ class VaultBackupRepository(
                 clearTablesSafely(
                     AppDatabaseHelper.TABLE_CALL_NOTES,
                     AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
-                    AppDatabaseHelper.TABLE_STARRED_CALLS,
                     AppDatabaseHelper.TABLE_TALKING_POINTS,
                 )
             }
@@ -1052,7 +1064,8 @@ class VaultBackupRepository(
                     payload.callNotes.map {
                         CallNote(
                             id = 0L,
-                            callLogId = it.callLogId,
+                            // Clear device-specific callLogId so cross-device restores bind by number + timestamp
+                            callLogId = null,
                             phoneNumber = it.phoneNumber,
                             noteText = it.noteText,
                             callTimestampMillis = it.callTimestampMillis,
@@ -1078,23 +1091,28 @@ class VaultBackupRepository(
                         updatedAtMillis = dto.updatedAtMillis,
                     )
                 }
+                val beforeCount = callbackRemindersRepository.getAllRemindersSnapshot().size
                 callbackRemindersRepository.restoreReminders(remModels)
-                callbackRemindersRestored = remModels.count { it.phoneNumber.isNotBlank() }
+                val afterCount = callbackRemindersRepository.getAllRemindersSnapshot().size
+                callbackRemindersRestored = (afterCount - beforeCount).coerceAtLeast(0)
             }.onFailure { skipped.add("Callback reminders") }
             runCatching {
-                starredCallsRepository?.let { repo ->
-                    payload.starredCalls.forEach { dto ->
-                        if (dto.normalizedNumber.isNotBlank()) {
-                            repo.upsertRecord(
-                                callLogId = dto.callLogId,
+                starredCallsRestored = starredCallsRepository?.restoreRecords(
+                    records = payload.starredCalls.mapNotNull { dto ->
+                        if (dto.normalizedNumber.isBlank()) {
+                            null
+                        } else {
+                            StarredCallRecord(
+                                id = 0L,
+                                callLogId = null,
                                 normalizedNumber = dto.normalizedNumber,
                                 callTimestampMillis = dto.callTimestampMillis,
                                 createdAtMillis = dto.createdAtMillis.takeIf { it > 0L } ?: nowMillis,
                             )
-                            starredCallsRestored++
                         }
-                    }
-                }
+                    },
+                    replaceExisting = replaceExisting,
+                ) ?: 0
             }.onFailure { skipped.add("Starred calls") }
             runCatching {
                 talkingPointsRestored = talkingPointsRepository?.importItems(
@@ -1111,6 +1129,10 @@ class VaultBackupRepository(
                     replaceExisting = replaceExisting,
                 ) ?: 0
             }.onFailure { skipped.add("Talking points") }
+            runCatching { callNotesRepository.refresh() }
+            runCatching { callbackRemindersRepository.refresh() }
+            runCatching { starredCallsRepository?.refresh() }
+            runCatching { talkingPointsRepository?.refresh() }
         }
 
         var ivrShortcutsRestored = 0
@@ -1122,7 +1144,6 @@ class VaultBackupRepository(
                 clearTablesSafely(
                     AppDatabaseHelper.TABLE_IVR_SHORTCUTS,
                     AppDatabaseHelper.TABLE_CONTACT_UPI_IDS,
-                    AppDatabaseHelper.TABLE_PAYMENT_LEDGER,
                     AppDatabaseHelper.TABLE_QUICK_SNIPPETS,
                 )
             }
@@ -1154,19 +1175,24 @@ class VaultBackupRepository(
             runCatching {
                 paymentLedgerRepository?.let { repo ->
                     val defaultIso = settingsRepository.resolveDefaultCountryIso()
-                    payload.paymentLedger.forEach { dto ->
-                        val added = repo.addPayment(
-                            rawNumber = dto.rawNumber.ifBlank { dto.phoneKey },
-                            displayName = dto.displayName,
-                            amountRaw = dto.amountText,
-                            note = dto.note,
-                            upiAppLabel = dto.upiAppLabel,
-                            currencySymbol = dto.currencySymbol,
-                            defaultCountryIso = defaultIso,
-                            paidAtMillis = dto.paidAtMillis.takeIf { it > 0L } ?: nowMillis,
-                        )
-                        if (added != null) paymentLedgerRestored++
-                    }
+                    paymentLedgerRestored = repo.restorePayments(
+                        entries = payload.paymentLedger.map { dto ->
+                            PaymentLedgerEntry(
+                                id = 0L,
+                                phoneKey = dto.phoneKey,
+                                displayName = dto.displayName,
+                                rawNumber = dto.rawNumber.ifBlank { dto.phoneKey },
+                                amountText = dto.amountText,
+                                amountValue = 0.0,
+                                currencySymbol = dto.currencySymbol,
+                                note = dto.note,
+                                upiAppLabel = dto.upiAppLabel,
+                                paidAtMillis = dto.paidAtMillis.takeIf { it > 0L } ?: nowMillis,
+                            )
+                        },
+                        replaceExisting = replaceExisting,
+                        defaultCountryIso = defaultIso,
+                    )
                 }
             }.onFailure { skipped.add("Payment ledger") }
             runCatching {
@@ -1184,6 +1210,10 @@ class VaultBackupRepository(
                     replaceExisting = replaceExisting,
                 ) ?: 0
             }.onFailure { skipped.add("Quick snippets") }
+            runCatching { ivrShortcutsRepository.refresh() }
+            runCatching { contactUpiRepository?.refresh() }
+            runCatching { paymentLedgerRepository?.refresh() }
+            runCatching { quickSnippetsRepository?.refresh() }
         }
 
         VaultImportSummary(

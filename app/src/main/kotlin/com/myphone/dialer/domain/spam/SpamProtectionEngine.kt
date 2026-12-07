@@ -65,8 +65,10 @@ data class SpamAssessment(
 
 object SpamProtectionEngine {
 
-    private val TRAI_140_REGEX = Regex("""^(\+?91|0)?140\d{7,}$""")
-    private val TRAI_1600_REGEX = Regex("""^(\+?91|0)?1600\d{6,}$""")
+    // Exact 10-digit Indian TRAI 140/1600 series (with optional +91 / 91 / 0 prefix)
+    // Bounding national digits prevents false positives on 11-digit NANP 1-40x numbers (e.g. 1-408-555-0199).
+    private val TRAI_140_REGEX = Regex("""^(\+?91|0)?140\d{7}$""")
+    private val TRAI_1600_REGEX = Regex("""^(\+?91|0)?1600\d{6}$""")
 
     private val HIGH_RISK_WANGIRI_PREFIXES = setOf(
         "222", "224", "232", "236", "245", "252", "257", "269",

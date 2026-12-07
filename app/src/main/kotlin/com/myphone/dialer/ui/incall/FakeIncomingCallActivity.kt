@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -87,6 +88,9 @@ enum class FakeCallPhase {
 class FakeIncomingCallActivity : ComponentActivity() {
 
     private var ringtone: Ringtone? = null
+    private var callerNameState by mutableStateOf("Office")
+    private var callerSubtitleState by mutableStateOf("Mobile")
+    private var callSessionNonce by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -100,18 +104,21 @@ class FakeIncomingCallActivity : ComponentActivity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
 
-        val callerName = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_NAME)
+        callerNameState = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_NAME)
             .orEmpty().ifBlank { "Office" }
-        val callerSubtitle = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_SUBTITLE)
+        callerSubtitleState = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_SUBTITLE)
             .orEmpty().ifBlank { "Mobile" }
 
-        startRingingAlerts()
+        if (savedInstanceState == null) {
+            startRingingAlerts()
+        }
 
         setContent {
             MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
                 FakeIncomingCallScreen(
-                    callerName = callerName,
-                    callerSubtitle = callerSubtitle,
+                    callerName = callerNameState,
+                    callerSubtitle = callerSubtitleState,
+                    sessionKey = callSessionNonce,
                     onAnswered = { stopRingingAlerts() },
                     onDismissed = {
                         stopRingingAlerts()
@@ -121,6 +128,23 @@ class FakeIncomingCallActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        callerNameState = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_NAME)
+            .orEmpty().ifBlank { "Office" }
+        callerSubtitleState = intent.getStringExtra(SafeExitCallScheduler.EXTRA_CALLER_SUBTITLE)
+            .orEmpty().ifBlank { "Mobile" }
+        callSessionNonce += 1
+        stopRingingAlerts()
+        startRingingAlerts()
+    }
+
+    override fun onStop() {
+        stopRingingAlerts()
+        super.onStop()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -193,15 +217,16 @@ class FakeIncomingCallActivity : ComponentActivity() {
 internal fun FakeIncomingCallScreen(
     callerName: String,
     callerSubtitle: String,
+    sessionKey: Int = 0,
     onAnswered: () -> Unit,
     onDismissed: () -> Unit,
 ) {
-    var phase by remember { mutableStateOf(FakeCallPhase.RINGING) }
-    var ended by remember { mutableStateOf(false) }
-    var elapsedSeconds by remember { mutableIntStateOf(0) }
-    var isMuted by remember { mutableStateOf(false) }
-    var isSpeaker by remember { mutableStateOf(false) }
-    var isHold by remember { mutableStateOf(false) }
+    var phase by rememberSaveable(sessionKey) { mutableStateOf(FakeCallPhase.RINGING) }
+    var ended by rememberSaveable(sessionKey) { mutableStateOf(false) }
+    var elapsedSeconds by rememberSaveable(sessionKey) { mutableIntStateOf(0) }
+    var isMuted by rememberSaveable(sessionKey) { mutableStateOf(false) }
+    var isSpeaker by rememberSaveable(sessionKey) { mutableStateOf(false) }
+    var isHold by rememberSaveable(sessionKey) { mutableStateOf(false) }
 
     LaunchedEffect(phase, ended) {
         if (phase == FakeCallPhase.ACTIVE && !ended) {

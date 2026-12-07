@@ -838,7 +838,7 @@ class WhatsAppGeminiClockLensDomainTest {
                 shadowOf(Looper.getMainLooper()).idleFor(100L, TimeUnit.MILLISECONDS)
             }
 
-            // 2. ACTION_SEND text/x-vcard EXTRA_STREAM + ACTION_VIEW text/vcard data URI
+            // 2. ACTION_SEND text/x-vcard EXTRA_STREAM + ACTION_VIEW text/vcard content:// URI
             val vcfContent = VCardCodec.exportVCard(
                 PhoneContact(
                     id = 2L,
@@ -849,12 +849,16 @@ class WhatsAppGeminiClockLensDomainTest {
                 )
             )
             tempVcf.writeText(vcfContent, Charsets.UTF_8)
-            val fileUri = Uri.fromFile(tempVcf)
+            val contentUri = Uri.parse("content://com.external.contacts.provider/vcard/elena.vcf")
+            shadowOf(app.contentResolver).registerInputStream(
+                contentUri,
+                vcfContent.byteInputStream(Charsets.UTF_8),
+            )
 
             val sendVcfIntent = Intent(app, ShareImportActivity::class.java).apply {
                 action = Intent.ACTION_SEND
                 type = "text/x-vcard"
-                putExtra(Intent.EXTRA_STREAM, fileUri)
+                putExtra(Intent.EXTRA_STREAM, contentUri)
             }
             val vcfSendCtrl = Robolectric.buildActivity(ShareImportActivity::class.java, sendVcfIntent).create()
             val vcfSendFwd = shadowOf(vcfSendCtrl.get()).nextStartedActivity
@@ -863,9 +867,13 @@ class WhatsAppGeminiClockLensDomainTest {
             assertEquals("+14155550177", vcfSendFwd.getStringExtra(MainActivity.EXTRA_SHARED_PHONE))
             vcfSendCtrl.destroy()
 
+            shadowOf(app.contentResolver).registerInputStream(
+                contentUri,
+                vcfContent.byteInputStream(Charsets.UTF_8),
+            )
             val viewVcfIntent = Intent(app, ShareImportActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
-                setDataAndType(fileUri, "text/vcard")
+                setDataAndType(contentUri, "text/vcard")
             }
             val vcfViewCtrl = Robolectric.buildActivity(ShareImportActivity::class.java, viewVcfIntent).create()
             val vcfViewFwd = shadowOf(vcfViewCtrl.get()).nextStartedActivity

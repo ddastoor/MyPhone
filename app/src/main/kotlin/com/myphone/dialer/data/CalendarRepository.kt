@@ -141,7 +141,8 @@ class CalendarRepository(
     }
 
     companion object {
-        private val TIME_FORMATTER = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+        private fun timeFormatter(): DateTimeFormatter =
+            DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
 
         fun findMatchingCallerEvent(
             events: List<CalendarEventSnapshot>,
@@ -184,7 +185,7 @@ class CalendarRepository(
         ): String {
             val timeText = Instant.ofEpochMilli(event.beginMillis)
                 .atZone(zoneId)
-                .format(TIME_FORMATTER)
+                .format(timeFormatter())
             return "Today $timeText • ${event.title}"
         }
 
@@ -228,7 +229,7 @@ class CalendarRepository(
         ): String {
             val endTimeText = Instant.ofEpochMilli(event.endMillis)
                 .atZone(zoneId)
-                .format(TIME_FORMATTER)
+                .format(timeFormatter())
             return "In a meeting until $endTimeText — I'll call you right back."
         }
 

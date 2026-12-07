@@ -47,8 +47,9 @@ class VipUrgentRingerController(
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: return false
 
+        var createdMp: MediaPlayer? = null
         val started = runCatching {
-            val mp = MediaPlayer().apply {
+            val mp = MediaPlayer().also { createdMp = it }.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -64,6 +65,7 @@ class VipUrgentRingerController(
             activeCallId = callId
             true
         }.getOrElse {
+            runCatching { createdMp?.release() }
             stop()
             false
         }

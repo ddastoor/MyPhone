@@ -41,6 +41,7 @@ class PhoneInCallService : InCallService() {
     private val focusShieldNotifiedCallIds = mutableSetOf<String>()
     private val durationNudgedMilestones = mutableSetOf<String>()
     private val audioAutomatedCallIds = mutableSetOf<String>()
+    private val silencedCallIds = mutableSetOf<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -51,8 +52,13 @@ class PhoneInCallService : InCallService() {
         incomingAlertController = IncomingAlertController(this)
         headsetAutoAnswerController = HeadsetAutoAnswerController(
             onAutoAnswer = { callId ->
-                val current = CallManager.uiState.value.primaryCall
-                if (current != null && current.id == callId &&
+                val state = CallManager.uiState.value
+                val current = state.primaryCall
+                val hasHeadsetRoute = state.audioRoute == AudioRouteOption.BLUETOOTH ||
+                    state.audioRoute == AudioRouteOption.WIRED_HEADSET
+                if (hasHeadsetRoute &&
+                    current != null &&
+                    current.id == callId &&
                     (current.state == Call.STATE_RINGING || current.state == Call.STATE_SIMULATED_RINGING)
                 ) {
                     CallManager.answerPrimaryCall(applicationContext)
@@ -68,6 +74,7 @@ class PhoneInCallService : InCallService() {
         trackedCallStates.clear()
         focusShieldNotifiedCallIds.clear()
         audioAutomatedCallIds.clear()
+        silencedCallIds.clear()
         stopRingingHelpers()
         deskAutoSpeakerDetector?.stop()
         raiseToEarDetector?.stop()
@@ -107,7 +114,8 @@ class PhoneInCallService : InCallService() {
         }
         val wasUnansweredRinging = prevState == Call.STATE_RINGING || prevState == Call.STATE_SIMULATED_RINGING
         if (wasUnansweredRinging && app != null && settings != null &&
-            settings.isStrictFocusShieldActive() && settings.focusShieldAutoReplyEnabled &&
+            settings.isStrictFocusShieldActive() && !settings.isDeliveryPassActive() &&
+            settings.focusShieldAutoReplyEnabled &&
             focusShieldNotifiedCallIds.add(id)
         ) {
             val rawHandle = call.details?.handle?.schemeSpecificPart
@@ -115,9 +123,12 @@ class PhoneInCallService : InCallService() {
             val matchedContact = app.container.contactsRepository.lookupContactByNumber(rawHandle)
             val isSaved = matchedContact != null || app.container.contactsRepository.isSavedPhoneNumber(rawHandle)
             val isVip = app.container.contactTagsRepository.isVipNumber(rawHandle, defaultIso)
-            val isSpam = CallManager.uiState.value.primaryCall?.let {
-                it.id == id && it.isSpam
-            } ?: false
+            val isSpam = CallManager.isCallSpam(id) || runCatching {
+                app.container.blockedNumbersRepository.evaluateIncomingWithSpam(
+                    rawNumber = rawHandle,
+                    isSavedContact = isSaved,
+                ).second.isSpam
+            }.getOrDefault(false)
             FocusShieldReplyHelper.handleShieldedSavedContactCall(
                 context = this,
                 rawNumber = rawHandle,
@@ -135,6 +146,7 @@ class PhoneInCallService : InCallService() {
             headsetAutoAnswerController?.cancel("call_removed")
         }
         audioAutomatedCallIds.remove(id)
+        silencedCallIds.remove(id)
         if (app != null) {
             val rawHandle = call.details?.handle?.schemeSpecificPart
             if (!rawHandle.isNullOrBlank()) {
@@ -192,6 +204,7 @@ class PhoneInCallService : InCallService() {
 
     override fun onSilenceRinger() {
         super.onSilenceRinger()
+        CallManager.uiState.value.primaryCall?.id?.let { silencedCallIds.add(it) }
         stopRingingHelpers()
     }
 
@@ -204,15 +217,31 @@ class PhoneInCallService : InCallService() {
     }
 
     internal fun silenceUrgentRinger() {
+        CallManager.uiState.value.primaryCall?.id?.let { silencedCallIds.add(it) }
+        headsetAutoAnswerController?.cancel("silenced")
         vipUrgentRingerController?.stop()
         callerIdAnnouncer?.stopAndShutdown()
         incomingAlertController?.stopAll()
     }
 
+    fun onAudioRouteChanged(route: AudioRouteOption) {
+        updateProximityWakeLock()
+        val primary = CallManager.uiState.value.primaryCall ?: return
+        val isRinging = primary.state == Call.STATE_RINGING ||
+            primary.state == Call.STATE_SIMULATED_RINGING
+        if (!isRinging) return
+        val hasHeadset = route == AudioRouteOption.BLUETOOTH || route == AudioRouteOption.WIRED_HEADSET
+        if (!hasHeadset) {
+            headsetAutoAnswerController?.cancel("headset_disconnected")
+        } else {
+            handleRingingHelpers(primary)
+        }
+    }
+
     private fun handleRingingHelpers(primaryCall: ManagedCallUi) {
         val isRinging = primaryCall.state == Call.STATE_RINGING ||
             primaryCall.state == Call.STATE_SIMULATED_RINGING
-        if (!isRinging) {
+        if (!isRinging || primaryCall.id in silencedCallIds) {
             stopRingingHelpers()
             return
         }
@@ -237,15 +266,46 @@ class PhoneInCallService : InCallService() {
             (app?.container?.contactsRepository?.isSavedPhoneNumber(primaryCall.number) == true)
         val isVip = app?.container?.contactTagsRepository?.isVipNumber(primaryCall.number, defaultIso) == true
 
+        val isEmergency = PhoneNumberNormalizer.isEmergencyNumber(primaryCall.number)
         val workSimSilenced = WorkSimQuietEvaluator.shouldSilenceIncomingCall(
             settings = settings,
-            incomingAccountId = null,
+            incomingAccountId = primaryCall.accountId,
             incomingSimLabel = primaryCall.simLabel,
-            isEmergencyNumber = PhoneNumberNormalizer.isEmergencyNumber(primaryCall.number),
+            isEmergencyNumber = isEmergency,
             isVipContact = isVip,
             deliveryPassActive = deliveryPassActive,
         )
-        if (workSimSilenced) {
+        val focusShieldSilenced = FocusShieldReplyHelper.isEligibleForReply(
+            strictFocusShieldActive = settings.isStrictFocusShieldActive() && !deliveryPassActive,
+            autoReplyEnabled = settings.focusShieldAutoReplyEnabled,
+            isSavedContact = isSavedContact,
+            isSpam = primaryCall.isSpam,
+            isVipContact = isVip,
+        )
+        val busyMeetingSilenced = if (app != null &&
+            settings.autoSilenceUnknownDuringMeetings &&
+            !isSavedContact &&
+            !isVip &&
+            !deliveryPassActive &&
+            !isEmergency &&
+            app.container.calendarRepository.hasReadCalendarPermission()
+        ) {
+            val events = runCatching {
+                app.container.calendarRepository.queryTodayAndUpcomingEvents()
+            }.getOrDefault(emptyList())
+            com.myphone.dialer.data.CalendarRepository.shouldSilenceCallerForBusyMeeting(
+                autoSilenceEnabled = true,
+                isSavedContact = false,
+                isVipContact = false,
+                isEmergencyNumber = false,
+                deliveryPassActive = false,
+                events = events,
+            )
+        } else {
+            false
+        }
+        if (workSimSilenced || focusShieldSilenced || busyMeetingSilenced) {
+            silencedCallIds.add(primaryCall.id)
             silenceSystemRingerSafely()
             stopRingingHelpers()
             return
@@ -296,12 +356,16 @@ class PhoneInCallService : InCallService() {
                 rawNumber = primaryCall.number,
                 defaultCountryIso = defaultIso,
             )
+            if (!customRingtoneUri.isNullOrBlank()) {
+                silenceSystemRingerSafely()
+            }
             incomingAlertController?.startForIncomingCall(
+                callId = primaryCall.id,
                 flashMode = settings.flashOnRingMode,
                 isVip = isVip,
                 vibrationPattern = vibPattern,
                 customRingtoneUri = customRingtoneUri,
-                isSilenced = workSimSilenced,
+                isSilenced = false,
             )
         }
         val isFavoriteOrVip = (matchedContact?.isFavorite == true) || isVip
@@ -507,6 +571,8 @@ class PhoneInCallService : InCallService() {
         lastAutoLaunchedKey = null
         trackedCallStates.clear()
         durationNudgedMilestones.clear()
+        audioAutomatedCallIds.clear()
+        silencedCallIds.clear()
         stopRingingHelpers()
         deskAutoSpeakerDetector?.stop()
         raiseToEarDetector?.stop()

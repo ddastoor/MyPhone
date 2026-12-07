@@ -23,6 +23,7 @@ object DocumentShareHelper {
     const val GOOGLE_DOCS_PACKAGE = "com.google.android.apps.docs.editors.docs"
     const val GOOGLE_SHEETS_PACKAGE = "com.google.android.apps.docs.editors.sheets"
     const val GOOGLE_DRIVE_PACKAGE = "com.google.android.apps.docs"
+    private const val EXPORT_CACHE_TTL_MS = 60L * 60L * 1000L
 
     fun writeExportFileAndGetUri(
         context: Context,
@@ -41,6 +42,12 @@ object DocumentShareHelper {
     ): Uri? {
         return runCatching {
             val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val pruneCutoff = System.currentTimeMillis() - EXPORT_CACHE_TTL_MS
+            exportsDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.lastModified() < pruneCutoff) {
+                    runCatching { file.delete() }
+                }
+            }
             val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 .ifBlank { "export.txt" }
             val outFile = File(exportsDir, safeName)
@@ -121,6 +128,7 @@ object DocumentShareHelper {
             type = effectiveMime
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(title, uri)
             setPackage(GOOGLE_DOCS_PACKAGE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -136,11 +144,12 @@ object DocumentShareHelper {
             type = effectiveMime
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val startedChooser = runCatching {
             val chooser = Intent.createChooser(genericSend, "Open brief in Google Docs").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
             true
@@ -162,6 +171,7 @@ object DocumentShareHelper {
             type = mimeType
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(title, uri)
             if (!packageName.isNullOrBlank()) {
                 setPackage(packageName)
             }
@@ -213,7 +223,7 @@ object DocumentShareHelper {
         val fallback = buildSaveToDriveIntent(uri, "audio/mp4", subject, packageName = null)
         val chooserOk = runCatching {
             val chooser = Intent.createChooser(fallback, "Save voice memo to Drive").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
             true
@@ -256,7 +266,7 @@ object DocumentShareHelper {
         val fallback = buildSaveToDriveIntent(uri, mimeType, title, packageName = null)
         val chooserOk = runCatching {
             val chooser = Intent.createChooser(fallback, "Save Vault backup to Drive").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
             true
@@ -310,6 +320,7 @@ object DocumentShareHelper {
             type = "text/csv"
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(title, uri)
             setPackage(GOOGLE_SHEETS_PACKAGE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -325,11 +336,12 @@ object DocumentShareHelper {
             type = "text/csv"
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val startedChooser = runCatching {
             val chooser = Intent.createChooser(genericSend, "Open CSV in Google Sheets").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
             true
@@ -361,6 +373,7 @@ object DocumentShareHelper {
                 type = "text/x-vcard"
                 putExtra(Intent.EXTRA_SUBJECT, contact.displayName)
                 putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(contact.displayName, uri)
                 setPackage(targetPackage)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -377,11 +390,12 @@ object DocumentShareHelper {
             type = "text/x-vcard"
             putExtra(Intent.EXTRA_SUBJECT, contact.displayName)
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(contact.displayName, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val startedChooser = runCatching {
             val chooser = Intent.createChooser(genericSend, "Share contact (.vcf)").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
             true
@@ -438,7 +452,7 @@ object DocumentShareHelper {
         }
         val startedChooser = runCatching {
             val chooser = Intent.createChooser(sendIntent, "Share or save voice memo (.m4a)").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
             true

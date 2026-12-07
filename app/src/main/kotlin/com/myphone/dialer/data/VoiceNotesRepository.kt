@@ -156,8 +156,9 @@ class VoiceNotesRepository(
          * Sentinel `callLogId` for memos explicitly recorded from Contact Detail
          * (outside any specific call history row) so they stay on the Contact sheet
          * and Voice Memos hub without attaching to unrelated Recents history rows.
+         * Uses Long.MIN_VALUE so it never collides with negated local call log IDs (-1L, -2L, ...).
          */
-        const val CONTACT_SCOPED_CALL_LOG_ID = -1L
+        const val CONTACT_SCOPED_CALL_LOG_ID = Long.MIN_VALUE
 
         private const val FOLLOW_UP_MATCH_WINDOW_MILLIS = 15 * 60 * 1000L
 

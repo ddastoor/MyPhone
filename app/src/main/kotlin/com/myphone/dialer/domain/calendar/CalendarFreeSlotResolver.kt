@@ -31,7 +31,12 @@ object CalendarFreeSlotResolver {
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): List<CalendarCallbackSuggestion> {
         val timedBusy = events
-            .filter { !it.isAllDay && it.endMillis > nowMillis && it.endMillis > it.beginMillis }
+            .filter {
+                !it.isAllDay &&
+                    it.availability == android.provider.CalendarContract.Events.AVAILABILITY_BUSY &&
+                    it.endMillis > nowMillis &&
+                    it.endMillis > it.beginMillis
+            }
             .sortedBy { it.beginMillis }
         if (timedBusy.isEmpty()) return emptyList()
 

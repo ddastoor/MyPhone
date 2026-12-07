@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -197,6 +198,9 @@ class VoiceNoteRecorderController(
             stopRecording()
         }
         stopPlayback()
+        recordingTickerJob?.cancel()
+        recordingTickerJob = null
+        scope.cancel()
     }
 
     private class AndroidMediaRecorderBackend(
@@ -221,7 +225,9 @@ class VoiceNoteRecorderController(
                     created.setAudioSamplingRate(44_100)
                     created.setAudioEncodingBitRate(96_000)
                 }
-                created.setMaxDuration(MAX_DURATION_SECONDS * 1000)
+                // Give MediaRecorder a 2s buffer beyond the coroutine auto-stop ticker so
+                // recorder.stop() finishes cleanly at 60s instead of throwing after internal auto-stop.
+                created.setMaxDuration(MAX_DURATION_SECONDS * 1000 + 2_000)
                 created.setOutputFile(outputFile.absolutePath)
                 created.prepare()
                 created.start()
@@ -252,8 +258,9 @@ class VoiceNoteRecorderController(
         override fun start(filePath: String, onCompletion: () -> Unit): Boolean {
             val file = File(filePath)
             if (!file.exists() || file.length() <= 0L) return false
+            var createdMp: MediaPlayer? = null
             return runCatching {
-                val mp = MediaPlayer()
+                val mp = MediaPlayer().also { createdMp = it }
                 mp.setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -266,6 +273,8 @@ class VoiceNoteRecorderController(
                 mp.start()
                 player = mp
                 true
+            }.onFailure {
+                runCatching { createdMp?.release() }
             }.getOrDefault(false)
         }
 

@@ -77,6 +77,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -250,6 +251,10 @@ fun SettingsScreen(
     onExportVaultWithOptionsToUri: (suspend (Uri, Set<VaultBackupCategory>, String?) -> Result<VaultExportSummary>)? = null,
     onInspectVaultFromUri: (suspend (Uri, String?) -> Result<VaultBackupPreview>)? = null,
     onApplyVaultPreview: (suspend (VaultBackupPreview, Set<VaultBackupCategory>, Boolean) -> Result<VaultImportSummary>)? = null,
+    initialOpenDriveBackupHub: Boolean = false,
+    onConsumeOpenDriveBackupHub: (() -> Unit)? = null,
+    onStorePendingSafExport: ((Set<VaultBackupCategory>, String?) -> Unit)? = null,
+    onConsumePendingSafExport: (() -> Pair<Set<VaultBackupCategory>, String?>?)? = null,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -279,6 +284,12 @@ fun SettingsScreen(
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
+    LaunchedEffect(initialOpenDriveBackupHub) {
+        if (initialOpenDriveBackupHub) {
+            showGoogleDriveBackupHub = true
+            onConsumeOpenDriveBackupHub?.invoke()
+        }
+    }
     var settingsSearchQuery by remember { mutableStateOf("") }
     var vaultExportForDrive by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
@@ -325,7 +336,8 @@ fun SettingsScreen(
     val exportVaultLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        val categories = pendingExportCategories
+        val stored = onConsumePendingSafExport?.invoke()
+        val categories = stored?.first ?: pendingExportCategories
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val result = when {
@@ -347,8 +359,9 @@ fun SettingsScreen(
     val exportEncryptedVaultLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
-        val pass = pendingExportPassphrase
-        val categories = pendingExportCategories
+        val stored = onConsumePendingSafExport?.invoke()
+        val pass = stored?.second ?: pendingExportPassphrase
+        val categories = stored?.first ?: pendingExportCategories
         pendingExportPassphrase = null
         if (uri == null || pass.isNullOrEmpty()) {
             return@rememberLauncherForActivityResult
@@ -1494,10 +1507,13 @@ fun SettingsScreen(
                     onSaveEncryptedVaultToDrive?.invoke(pass)
                 } else {
                     pendingExportPassphrase = pass
+                    pendingExportCategories = VaultBackupCategory.entries.toSet()
+                    onStorePendingSafExport?.invoke(VaultBackupCategory.entries.toSet(), pass)
                     runCatching {
                         exportEncryptedVaultLauncher.launch(VaultBackupRepository.DEFAULT_ENCRYPTED_EXPORT_FILENAME)
                     }.onFailure {
                         pendingExportPassphrase = null
+                        onConsumePendingSafExport?.invoke()
                         scope.launch {
                             snackbarHostState.showSnackbar("No file manager app available on this device")
                         }
@@ -1509,9 +1525,12 @@ fun SettingsScreen(
                 if (vaultExportForDrive) {
                     onSaveVaultToDrive?.invoke()
                 } else {
+                    pendingExportCategories = VaultBackupCategory.entries.toSet()
+                    onStorePendingSafExport?.invoke(VaultBackupCategory.entries.toSet(), null)
                     runCatching {
                         exportVaultLauncher.launch(VaultBackupRepository.DEFAULT_EXPORT_FILENAME)
                     }.onFailure {
+                        onConsumePendingSafExport?.invoke()
                         scope.launch {
                             snackbarHostState.showSnackbar("No file manager app available on this device")
                         }
@@ -1542,6 +1561,7 @@ fun SettingsScreen(
             onSaveViaSaf = { categories, pass ->
                 showGoogleDriveBackupHub = false
                 pendingExportCategories = categories
+                onStorePendingSafExport?.invoke(categories, pass)
                 if (pass != null) {
                     pendingExportPassphrase = pass
                     runCatching {
@@ -1550,6 +1570,7 @@ fun SettingsScreen(
                         )
                     }.onFailure {
                         pendingExportPassphrase = null
+                        onConsumePendingSafExport?.invoke()
                         scope.launch {
                             snackbarHostState.showSnackbar("No file manager app available on this device")
                         }
@@ -1560,6 +1581,7 @@ fun SettingsScreen(
                             VaultBackupCapabilityAdapter.buildTimestampedFilename(encrypted = false),
                         )
                     }.onFailure {
+                        onConsumePendingSafExport?.invoke()
                         scope.launch {
                             snackbarHostState.showSnackbar("No file manager app available on this device")
                         }
@@ -1765,12 +1787,24 @@ fun SettingsScreen(
     }
 
     if (showScheduleDialog) {
+        var selectedMode by remember(settings.blockingScheduleMode) {
+            mutableStateOf(settings.blockingScheduleMode)
+        }
+        var customStartHour by remember(settings.customScheduleStartMinute) {
+            mutableStateOf((settings.customScheduleStartMinute / 60).coerceIn(0, 23))
+        }
+        var customEndHour by remember(settings.customScheduleEndMinute) {
+            mutableStateOf((settings.customScheduleEndMinute / 60).coerceIn(0, 23))
+        }
         AlertDialog(
             onDismissRequest = { showScheduleDialog = false },
             shape = MaterialTheme.shapes.large,
             title = { Text("Blocking schedule") },
             text = {
-                Column(modifier = Modifier.testTag("settings_blocking_schedule_dialog")) {
+                Column(
+                    modifier = Modifier.testTag("settings_blocking_schedule_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     BlockingScheduleMode.entries.forEach { mode ->
                         val optionTag = when (mode) {
                             BlockingScheduleMode.STRICTLY_ALL -> "settings_schedule_option_strictly_all"
@@ -1783,17 +1817,23 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .testTag(optionTag)
                                 .clickable {
+                                    selectedMode = mode
                                     onSetBlockingScheduleMode(mode)
-                                    showScheduleDialog = false
+                                    if (mode != BlockingScheduleMode.CUSTOM) {
+                                        showScheduleDialog = false
+                                    }
                                 }
                                 .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
-                                selected = settings.blockingScheduleMode == mode,
+                                selected = selectedMode == mode,
                                 onClick = {
+                                    selectedMode = mode
                                     onSetBlockingScheduleMode(mode)
-                                    showScheduleDialog = false
+                                    if (mode != BlockingScheduleMode.CUSTOM) {
+                                        showScheduleDialog = false
+                                    }
                                 },
                             )
                             Column {
@@ -1806,10 +1846,68 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    if (selectedMode == BlockingScheduleMode.CUSTOM) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        Text(
+                            text = "Custom active window (${String.format(java.util.Locale.US, "%02d:00", customStartHour)} – ${String.format(java.util.Locale.US, "%02d:00", customEndHour)})",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.testTag("settings_custom_schedule_summary"),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Start hour", style = MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = { customStartHour = (customStartHour + 23) % 24 },
+                                    modifier = Modifier.testTag("settings_custom_start_minus"),
+                                ) { Text("-") }
+                                Text(
+                                    String.format(java.util.Locale.US, "%02d:00", customStartHour),
+                                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                )
+                                TextButton(
+                                    onClick = { customStartHour = (customStartHour + 1) % 24 },
+                                    modifier = Modifier.testTag("settings_custom_start_plus"),
+                                ) { Text("+") }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("End hour", style = MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = { customEndHour = (customEndHour + 23) % 24 },
+                                    modifier = Modifier.testTag("settings_custom_end_minus"),
+                                ) { Text("-") }
+                                Text(
+                                    String.format(java.util.Locale.US, "%02d:00", customEndHour),
+                                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                )
+                                TextButton(
+                                    onClick = { customEndHour = (customEndHour + 1) % 24 },
+                                    modifier = Modifier.testTag("settings_custom_end_plus"),
+                                ) { Text("+") }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showScheduleDialog = false }) { Text("Close") }
+                TextButton(
+                    onClick = {
+                        if (selectedMode == BlockingScheduleMode.CUSTOM) {
+                            onSetCustomScheduleWindow(customStartHour * 60, customEndHour * 60)
+                        }
+                        showScheduleDialog = false
+                    },
+                    modifier = Modifier.testTag("settings_schedule_confirm_button"),
+                ) { Text(if (selectedMode == BlockingScheduleMode.CUSTOM) "Save" else "Close") }
             },
         )
     }

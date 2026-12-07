@@ -57,6 +57,7 @@ data class ManagedCallUi(
     val isConference: Boolean,
     val verificationStatus: Int,
     val simLabel: String? = null,
+    val accountId: String? = null,
     val addedAtMillis: Long = System.currentTimeMillis(),
     val spamVerdict: SpamVerdict = SpamVerdict.NONE,
     val spamCategory: SpamCategory = SpamCategory.NONE,
@@ -161,6 +162,14 @@ object CallManager {
     private val callSessions = mutableMapOf<String, CallSessionRecord>()
     private var pendingAccountHandles: List<PhoneAccountHandle> = emptyList()
     private var timerJob: Job? = null
+    private var timerCallId: String? = null
+    private var timerBaseMillis: Long = 0L
+
+    private fun drainDtmfQueue() {
+        while (dtmfChannel.tryReceive().isSuccess) {
+            // discard stale queued tones from previous/ended call
+        }
+    }
 
     private val _uiState = MutableStateFlow(InCallUiState())
     val uiState: StateFlow<InCallUiState> = _uiState.asStateFlow()
@@ -220,6 +229,7 @@ object CallManager {
             Api34CallEndpointHelper.clear()
         }
         stopTimer()
+        drainDtmfQueue()
         _uiState.value = InCallUiState()
     }
 
@@ -287,11 +297,18 @@ object CallManager {
                     }
                 }
                 if (state == Call.STATE_DISCONNECTED) {
-                    finalizeAndRecordCall(call, context)
                     onCallRemoved(call, context)
                 } else {
                     refreshState(context)
                 }
+            }
+
+            override fun onParentChanged(call: Call, parent: Call?) {
+                refreshState(context)
+            }
+
+            override fun onChildrenChanged(call: Call, children: MutableList<Call>) {
+                refreshState(context)
             }
 
             override fun onDetailsChanged(call: Call, details: Call.Details) {
@@ -331,6 +348,9 @@ object CallManager {
 
     fun onCallRemoved(call: Call, context: Context) {
         val id = callIdFor(call)
+        if (_uiState.value.primaryCall?.id == id) {
+            drainDtmfQueue()
+        }
         val removedSession = callSessions[id]
         finalizeAndRecordCall(call, context)
         if (removedSession != null) {
@@ -347,6 +367,10 @@ object CallManager {
         callAddedTimes.remove(id)
         refreshState(context)
     }
+
+    internal fun isCallSpam(callId: String): Boolean =
+        callSessions[callId]?.spamAssessment?.isSpam == true ||
+            (_uiState.value.primaryCall?.id == callId && _uiState.value.primaryCall?.isSpam == true)
 
     @Suppress("DEPRECATION")
     fun onAudioStateChanged(audioState: CallAudioState) {
@@ -368,19 +392,30 @@ object CallManager {
             isMuted = audioState.isMuted,
             audioRoute = currentRoute,
             availableRoutes = supported,
+            autoSpeakerBannerText = if (currentRoute == AudioRouteOption.SPEAKER) {
+                _uiState.value.autoSpeakerBannerText
+            } else {
+                null
+            },
         )
-        (inCallService as? PhoneInCallService)?.updateProximityWakeLock()
+        (inCallService as? PhoneInCallService)?.onAudioRouteChanged(currentRoute)
     }
 
     fun onEndpointsUpdated(
         currentRoute: AudioRouteOption?,
         supportedRoutes: List<AudioRouteOption>,
     ) {
+        val effectiveRoute = currentRoute ?: _uiState.value.audioRoute
         _uiState.value = _uiState.value.copy(
-            audioRoute = currentRoute ?: _uiState.value.audioRoute,
+            audioRoute = effectiveRoute,
             availableRoutes = supportedRoutes.ifEmpty { _uiState.value.availableRoutes },
+            autoSpeakerBannerText = if (effectiveRoute == AudioRouteOption.SPEAKER) {
+                _uiState.value.autoSpeakerBannerText
+            } else {
+                null
+            },
         )
-        (inCallService as? PhoneInCallService)?.updateProximityWakeLock()
+        (inCallService as? PhoneInCallService)?.onAudioRouteChanged(effectiveRoute)
     }
 
     fun selectSimAccount(optionIndex: Int, setDefault: Boolean = false) {
@@ -445,7 +480,9 @@ object CallManager {
     }
 
     fun swapCalls() {
-        val calls = trackedCalls.values.toList()
+        val calls = trackedCalls.values.filter {
+            it.parent == null && it.state != Call.STATE_DISCONNECTED
+        }
         val holding = calls.firstOrNull { it.state == Call.STATE_HOLDING }
         val active = calls.firstOrNull { it.state == Call.STATE_ACTIVE }
         if (holding != null) {
@@ -491,8 +528,10 @@ object CallManager {
     }
 
     fun toggleSpeaker() {
-        val next = if (_uiState.value.audioRoute == AudioRouteOption.SPEAKER) {
-            AudioRouteOption.EARPIECE
+        val current = _uiState.value
+        val next = if (current.audioRoute == AudioRouteOption.SPEAKER) {
+            current.availableRoutes.firstOrNull { it != AudioRouteOption.SPEAKER }
+                ?: AudioRouteOption.EARPIECE
         } else {
             AudioRouteOption.SPEAKER
         }
@@ -501,12 +540,15 @@ object CallManager {
 
     fun setAudioRoute(route: AudioRouteOption) {
         val service = inCallService ?: return
+        if (route != AudioRouteOption.SPEAKER && _uiState.value.autoSpeakerBannerText != null) {
+            _uiState.value = _uiState.value.copy(autoSpeakerBannerText = null)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             Api34CallEndpointHelper.requestAudioRoute(service, route)
         } else {
             @Suppress("DEPRECATION")
             val mask = when (route) {
-                AudioRouteOption.EARPIECE -> CallAudioState.ROUTE_EARPIECE
+                AudioRouteOption.EARPIECE -> CallAudioState.ROUTE_WIRED_OR_EARPIECE
                 AudioRouteOption.SPEAKER -> CallAudioState.ROUTE_SPEAKER
                 AudioRouteOption.BLUETOOTH -> CallAudioState.ROUTE_BLUETOOTH
                 AudioRouteOption.WIRED_HEADSET -> CallAudioState.ROUTE_WIRED_HEADSET
@@ -543,11 +585,12 @@ object CallManager {
 
     private fun refreshState(context: Context) {
         val activeList = trackedCalls.values.filter {
-            it.state != Call.STATE_DISCONNECTED
+            it.parent == null && it.state != Call.STATE_DISCONNECTED
         }
         if (activeList.isEmpty()) {
             pendingAccountHandles = emptyList()
             stopTimer()
+            drainDtmfQueue()
             _uiState.value = _uiState.value.copy(
                 primaryCall = null,
                 secondaryCall = null,
@@ -559,6 +602,8 @@ object CallManager {
                 callContext = null,
                 busyDeclineMessage = null,
                 nextMeetingWarning = null,
+                autoMuteBannerText = null,
+                autoSpeakerBannerText = null,
             )
             (inCallService as? PhoneInCallService)?.onAllCallsEnded()
             return
@@ -646,6 +691,12 @@ object CallManager {
             null
         }
 
+        val previousPrimaryId = _uiState.value.primaryCall?.id
+        val primaryChanged = previousPrimaryId != null && previousPrimaryId != primaryUi.id
+        if (primaryChanged) {
+            drainDtmfQueue()
+        }
+
         _uiState.value = _uiState.value.copy(
             primaryCall = primaryUi,
             secondaryCall = secondaryUi,
@@ -656,10 +707,12 @@ object CallManager {
             callContext = callContext,
             busyDeclineMessage = busyDeclineMessage,
             nextMeetingWarning = nextMeetingWarning,
+            autoMuteBannerText = if (primaryChanged) null else _uiState.value.autoMuteBannerText,
+            autoSpeakerBannerText = if (primaryChanged) null else _uiState.value.autoSpeakerBannerText,
         )
 
         if (primary.state == Call.STATE_ACTIVE) {
-            startTimer(primaryUi.connectTimeMillis)
+            startTimer(primaryUi.id, primaryUi.connectTimeMillis)
         } else {
             stopTimer()
         }
@@ -768,9 +821,17 @@ object CallManager {
         return simOptionsList
     }
 
-    private fun startTimer(connectTimeMillis: Long) {
-        if (timerJob?.isActive == true) return
+    private fun startTimer(callId: String, connectTimeMillis: Long) {
+        if (timerJob?.isActive == true &&
+            timerCallId == callId &&
+            (connectTimeMillis <= 0L || timerBaseMillis == connectTimeMillis)
+        ) {
+            return
+        }
+        timerJob?.cancel()
         val base = if (connectTimeMillis > 0L) connectTimeMillis else System.currentTimeMillis()
+        timerCallId = callId
+        timerBaseMillis = base
         timerJob = scope.launch {
             while (isActive) {
                 val secs = ((System.currentTimeMillis() - base) / 1000L).coerceAtLeast(0L)
@@ -787,6 +848,8 @@ object CallManager {
     private fun stopTimer() {
         timerJob?.cancel()
         timerJob = null
+        timerCallId = null
+        timerBaseMillis = 0L
     }
 
     private fun toManagedCallUi(call: Call, context: Context): ManagedCallUi {
@@ -832,6 +895,7 @@ object CallManager {
                 android.telecom.Connection.VERIFICATION_STATUS_NOT_VERIFIED
             },
             simLabel = simLabel,
+            accountId = details.accountHandle?.id,
             addedAtMillis = callAddedTimes[id] ?: System.currentTimeMillis(),
             spamVerdict = spamAssessment?.verdict ?: SpamVerdict.NONE,
             spamCategory = spamAssessment?.category ?: SpamCategory.NONE,
@@ -975,12 +1039,12 @@ object CallManager {
 
     private fun findRingingCall(): Call? =
         trackedCalls.values.firstOrNull {
-            it.state == Call.STATE_RINGING || it.state == Call.STATE_SIMULATED_RINGING
+            it.parent == null && (it.state == Call.STATE_RINGING || it.state == Call.STATE_SIMULATED_RINGING)
         }
 
     private fun findPrimaryCall(): Call? =
         trackedCalls.values
-            .filter { it.state != Call.STATE_DISCONNECTED }
+            .filter { it.parent == null && it.state != Call.STATE_DISCONNECTED }
             .minByOrNull { callPriority(it.state) }
 
     private fun callPriority(state: Int): Int = when (state) {

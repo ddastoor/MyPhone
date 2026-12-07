@@ -36,7 +36,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
 
         setContent {
             val settings by mainViewModel.settingsFlow.collectAsState()
@@ -143,9 +145,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        intent.getStringExtra(EXTRA_OPEN_TAB)?.let { tabName ->
-            PhoneTab.entries.firstOrNull { it.name == tabName }?.let { tab ->
-                mainViewModel.selectTab(tab)
+        val isGuestMode = mainViewModel.settingsFlow.value.guestDialerModeEnabled
+        if (!isGuestMode) {
+            intent.getStringExtra(EXTRA_OPEN_TAB)?.let { tabName ->
+                PhoneTab.entries.firstOrNull { it.name == tabName }?.let { tab ->
+                    mainViewModel.selectTab(tab)
+                }
             }
         }
         when (intent.action) {
@@ -159,6 +164,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             ACTION_IMPORT_SHARED_CONTACT -> {
+                if (isGuestMode) return
                 val card = ParsedBusinessCard(
                     displayName = intent.getStringExtra(EXTRA_SHARED_NAME).orEmpty(),
                     primaryPhone = intent.getStringExtra(EXTRA_SHARED_PHONE).orEmpty(),
@@ -172,12 +178,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             ACTION_TOGGLE_SPAM_SHIELD -> {
+                if (isGuestMode) return
                 mainViewModel.toggleStrictFocusShield()
             }
             ACTION_OPEN_VOICE_MEMOS -> {
+                if (isGuestMode) return
                 mainViewModel.requestOpenVoiceMemosHub()
             }
             ACTION_START_DIGEST_QUEUE -> {
+                if (isGuestMode) return
                 mainViewModel.selectTab(PhoneTab.RECENTS)
                 mainViewModel.startDailyDigestCallQueue()
             }
@@ -185,7 +194,9 @@ class MainActivity : ComponentActivity() {
                 val data: Uri? = intent.data
                 val type = intent.type
                 if (type == "vnd.android.cursor.dir/calls") {
-                    mainViewModel.selectTab(PhoneTab.RECENTS)
+                    if (!isGuestMode) {
+                        mainViewModel.selectTab(PhoneTab.RECENTS)
+                    }
                     return
                 }
                 if (data != null && data.scheme.equals("tel", ignoreCase = true)) {

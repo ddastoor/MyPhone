@@ -1,5 +1,6 @@
 package com.myphone.dialer
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -92,7 +93,19 @@ class ShareImportActivity : ComponentActivity() {
             }
         }
 
+        internal fun isAllowedImportUri(context: Context, uri: Uri): Boolean {
+            if (!uri.scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true)) {
+                return false
+            }
+            val ownAuthority = "${context.packageName}.fileprovider"
+            if (uri.authority.equals(ownAuthority, ignoreCase = true)) {
+                return false
+            }
+            return true
+        }
+
         private fun readBoundedText(context: Context, uri: Uri): String? {
+            if (!isAllowedImportUri(context, uri)) return null
             return runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     val buffer = ByteArray(8192)

@@ -29,11 +29,15 @@ class CallbackReminderReceiver : BroadcastReceiver() {
 
             ACTION_CALL_NOW -> {
                 val reminder = repo.getReminderById(reminderId)
-                CallbackReminderScheduler.clearAlerted(context, reminderId)
-                CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
-                repo.markCompleted(reminderId)
-                if (reminder != null && reminder.phoneNumber.isNotBlank()) {
+                val placed = if (reminder != null && reminder.phoneNumber.isNotBlank()) {
                     DialerCallController.placeCall(context, reminder.phoneNumber)
+                } else {
+                    false
+                }
+                if (placed) {
+                    CallbackReminderScheduler.clearAlerted(context, reminderId)
+                    CallNotificationManager.cancelCallbackReminderNotification(context, reminderId)
+                    repo.markCompleted(reminderId)
                 }
             }
 

@@ -96,6 +96,7 @@ object PhoneNumberNormalizer {
                 sanitized.length == 10 &&
                 sanitized[0] in '6'..'9'
             return when {
+                sanitized.startsWith("00") && sanitized.length >= 9 -> "+${sanitized.drop(2)}"
                 isTenDigitIndianMobile -> "+91$sanitized"
                 sanitized.startsWith("0") && sanitized.length >= 7 -> "+$countryCode${sanitized.drop(1)}"
                 sanitized.startsWith(countryCode) && sanitized.length >= countryCode.length + 7 -> "+$sanitized"

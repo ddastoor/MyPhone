@@ -85,14 +85,15 @@ class StarredCallsRepository(
         normalizedNumber: String,
         callTimestampMillis: Long,
         createdAtMillis: Long = System.currentTimeMillis(),
-    ) {
+    ): Boolean {
         val cleanNum = normalizedNumber.trim()
-        if (cleanNum.isEmpty()) return
-        val existing = _starredCalls.value.firstOrNull { rec ->
-            (callLogId != null && rec.callLogId == callLogId) ||
+        if (cleanNum.isEmpty()) return false
+        val current = readAll()
+        val existing = current.firstOrNull { rec ->
+            (callLogId != null && callLogId > 0L && rec.callLogId == callLogId) ||
                 (rec.normalizedNumber == cleanNum && abs(rec.callTimestampMillis - callTimestampMillis) <= 2_000L)
         }
-        if (existing != null) return
+        if (existing != null) return false
         val db = dbHelper.writableDatabase
         val cv = ContentValues().apply {
             if (callLogId != null && callLogId > 0L) put("call_log_id", callLogId) else putNull("call_log_id")
@@ -100,8 +101,50 @@ class StarredCallsRepository(
             put("call_timestamp_millis", callTimestampMillis)
             put("created_at_millis", createdAtMillis)
         }
-        db.insert(AppDatabaseHelper.TABLE_STARRED_CALLS, null, cv)
+        val rowId = db.insert(AppDatabaseHelper.TABLE_STARRED_CALLS, null, cv)
         refresh()
+        return rowId > 0L
+    }
+
+    fun restoreRecords(
+        records: List<StarredCallRecord>,
+        replaceExisting: Boolean = false,
+    ): Int {
+        val db = dbHelper.writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            if (replaceExisting) {
+                db.delete(AppDatabaseHelper.TABLE_STARRED_CALLS, null, null)
+            }
+            val existing = if (replaceExisting) mutableListOf() else readAll().toMutableList()
+            for (rec in records) {
+                val cleanNum = rec.normalizedNumber.trim()
+                if (cleanNum.isEmpty()) continue
+                val dup = existing.any {
+                    it.normalizedNumber == cleanNum &&
+                        abs(it.callTimestampMillis - rec.callTimestampMillis) <= 2_000L
+                }
+                if (dup) continue
+                val cv = ContentValues().apply {
+                    // Omit device-specific callLogId on restore so cross-device calls bind by number + timestamp
+                    putNull("call_log_id")
+                    put("normalized_number", cleanNum)
+                    put("call_timestamp_millis", rec.callTimestampMillis)
+                    put("created_at_millis", rec.createdAtMillis)
+                }
+                val id = db.insert(AppDatabaseHelper.TABLE_STARRED_CALLS, null, cv)
+                if (id > 0L) {
+                    existing.add(rec.copy(id = id, callLogId = null, normalizedNumber = cleanNum))
+                    inserted++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        refresh()
+        return inserted
     }
 
     fun clearAll() {

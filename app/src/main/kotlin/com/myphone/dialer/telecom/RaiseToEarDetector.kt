@@ -20,6 +20,7 @@ class RaiseToEarDetector(private val context: Context) {
 
     private var lastAccelY: Float = 0f
     private var wasProximityNear: Boolean = false
+    private var triggeredDuringNear: Boolean = false
 
     val isListening: Boolean
         get() = listening
@@ -27,10 +28,25 @@ class RaiseToEarDetector(private val context: Context) {
     fun reset() {
         lastAccelY = 0f
         wasProximityNear = false
+        triggeredDuringNear = false
     }
 
     fun processAccelerometerSample(x: Float, y: Float, z: Float) {
         lastAccelY = y
+    }
+
+    fun processAccelerometerSample(
+        x: Float,
+        y: Float,
+        z: Float,
+        currentRoute: AudioRouteOption,
+    ): AudioRouteOption? {
+        lastAccelY = y
+        if (wasProximityNear && !triggeredDuringNear && currentRoute == AudioRouteOption.SPEAKER && y > UPRIGHT_Y_MIN) {
+            triggeredDuringNear = true
+            return AudioRouteOption.EARPIECE
+        }
+        return null
     }
 
     fun processProximitySample(
@@ -47,6 +63,11 @@ class RaiseToEarDetector(private val context: Context) {
             currentRoute = currentRoute,
         )
         wasProximityNear = isNear
+        if (!isNear) {
+            triggeredDuringNear = false
+        } else if (shouldSwitch) {
+            triggeredDuringNear = true
+        }
         return if (shouldSwitch) AudioRouteOption.EARPIECE else null
     }
 
@@ -59,14 +80,22 @@ class RaiseToEarDetector(private val context: Context) {
 
         val manager = context.getSystemService(SensorManager::class.java) ?: return false
         val proximity = manager.getDefaultSensor(Sensor.TYPE_PROXIMITY) ?: return false
-        val accel = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val accel = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return false
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 when (event.sensor.type) {
                     Sensor.TYPE_ACCELEROMETER -> {
                         if (event.values.size >= 3) {
-                            processAccelerometerSample(event.values[0], event.values[1], event.values[2])
+                            val suggestion = processAccelerometerSample(
+                                x = event.values[0],
+                                y = event.values[1],
+                                z = event.values[2],
+                                currentRoute = currentRouteProvider(),
+                            )
+                            if (suggestion == AudioRouteOption.EARPIECE) {
+                                onSwitchToEarpiece()
+                            }
                         }
                     }
 
@@ -88,14 +117,16 @@ class RaiseToEarDetector(private val context: Context) {
         }
 
         val registeredProx = runCatching {
-            manager.registerListener(listener, proximity, SensorManager.SENSOR_DELAY_NORMAL)
+            manager.registerListener(listener, proximity, SensorManager.SENSOR_DELAY_UI)
         }.getOrDefault(false)
         if (!registeredProx) return false
 
-        if (accel != null) {
-            runCatching {
-                manager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_NORMAL)
-            }
+        val registeredAccel = runCatching {
+            manager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+        }.getOrDefault(false)
+        if (!registeredAccel) {
+            runCatching { manager.unregisterListener(listener) }
+            return false
         }
 
         sensorManager = manager

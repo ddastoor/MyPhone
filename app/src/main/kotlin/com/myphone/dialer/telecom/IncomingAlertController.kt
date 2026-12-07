@@ -34,6 +34,7 @@ class IncomingAlertController(
     private var torchOn = false
     private var customVibrating = false
     private var activeRingtone: Ringtone? = null
+    private var activeCallId: String? = null
 
     private val flashRunnable = object : Runnable {
         override fun run() {
@@ -51,9 +52,19 @@ class IncomingAlertController(
         vibrationPattern: VibrationPatternType,
         customRingtoneUri: String?,
         isSilenced: Boolean,
+        callId: String = "",
     ) {
+        if (isSilenced) {
+            stopAll()
+            return
+        }
+        if (callId.isNotEmpty() && activeCallId == callId) {
+            return
+        }
         stopAll()
-        if (isSilenced) return
+        if (callId.isNotEmpty()) {
+            activeCallId = callId
+        }
 
         val audioManager = context.getSystemService(AudioManager::class.java)
         val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
@@ -76,6 +87,7 @@ class IncomingAlertController(
     }
 
     fun stopAll() {
+        activeCallId = null
         stopFlashBlink()
         stopCustomVibration()
         stopCustomRingtone()

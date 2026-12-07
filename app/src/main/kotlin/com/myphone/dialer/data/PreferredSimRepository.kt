@@ -156,15 +156,23 @@ class PreferredSimRepository(
     ): PhoneAccountHandle? {
         val record = getPreferredSimForNumber(rawNumber, defaultCountryIso) ?: return null
         val telecomManager = context.getSystemService(TelecomManager::class.java) ?: return null
+        var querySucceeded = true
         val handles = try {
             telecomManager.callCapablePhoneAccounts.orEmpty()
         } catch (_: SecurityException) {
+            querySucceeded = false
             emptyList()
         }
         handles.firstOrNull { handle ->
             handle.id == record.accountId &&
                 handle.componentName.flattenToString() == record.componentName
         }?.let { return it }
+
+        // If we queried active SIM accounts and the saved SIM no longer exists (cross-device restore or SIM swap),
+        // return null so calls fall back safely to SIM routing rules / active default SIM.
+        if (querySucceeded && handles.isNotEmpty()) {
+            return null
+        }
 
         val component = ComponentName.unflattenFromString(record.componentName) ?: return null
         return PhoneAccountHandle(component, record.accountId)

@@ -87,7 +87,10 @@ class PhoneCallScreeningService : CallScreeningService() {
                     isSpam = spamAssessment.isSpam,
                     isVipContact = isVip,
                 )
-                if (shieldSilenced) {
+                // When we are NOT the default dialer, PhoneInCallService won't run, so handle the
+                // Focus Shield reply here; when we ARE default dialer, PhoneInCallService sends it
+                // once on unanswered disconnect so answered calls never trigger a premature SMS.
+                if (shieldSilenced && !DefaultDialerHelper.isDefaultDialer(this)) {
                     val displayName = container.contactsRepository.lookupDisplayName(rawHandle)
                     FocusShieldReplyHelper.handleShieldedSavedContactCall(
                         context = this,

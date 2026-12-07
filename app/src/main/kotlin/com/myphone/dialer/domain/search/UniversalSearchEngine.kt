@@ -252,7 +252,10 @@ object UniversalSearchEngine {
             val linkedCallNote = callLogs.firstOrNull { log ->
                 memo.callLogId != null && log.id == memo.callLogId
             }?.note.orEmpty()
-            "voice memo".contains(qLower) ||
+            val matchesMemoKeyword = qLower.length >= 3 && (
+                "voice memo".contains(qLower) || "memo".startsWith(qLower)
+                )
+            matchesMemoKeyword ||
                 resolvedName.lowercase(Locale.ROOT).contains(qLower) ||
                 matchesNumber(memo.normalizedNumber) ||
                 linkedCallNote.lowercase(Locale.ROOT).contains(qLower)

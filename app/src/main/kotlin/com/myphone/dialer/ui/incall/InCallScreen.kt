@@ -345,7 +345,8 @@ fun InCallScreen(
                         showAudioRoutes = true
                     } else {
                         val next = if (state.audioRoute == AudioRouteOption.SPEAKER) {
-                            AudioRouteOption.EARPIECE
+                            state.availableRoutes.firstOrNull { it != AudioRouteOption.SPEAKER }
+                                ?: AudioRouteOption.EARPIECE
                         } else {
                             AudioRouteOption.SPEAKER
                         }

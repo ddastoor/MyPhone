@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
+import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import java.util.concurrent.ConcurrentHashMap
 
 data class FocusShieldReplyResult(
     val triggered: Boolean,
@@ -17,6 +19,13 @@ data class FocusShieldReplyResult(
  * Coordinates safe Focus Shield missed/silenced-call replies strictly for saved non-VIP, non-spam contacts.
  */
 object FocusShieldReplyHelper {
+
+    internal const val DEDUP_WINDOW_MS: Long = 120_000L
+    private val recentReplyAtByKey = ConcurrentHashMap<String, Long>()
+
+    internal fun clearRecentReplies() {
+        recentReplyAtByKey.clear()
+    }
 
     fun isEligibleForReply(
         strictFocusShieldActive: Boolean,
@@ -44,6 +53,7 @@ object FocusShieldReplyHelper {
         isVipContact: Boolean = false,
         defaultCountryIso: String = "US",
         directSendHook: ((number: String, message: String) -> Boolean)? = null,
+        nowMillis: Long = System.currentTimeMillis(),
     ): FocusShieldReplyResult? {
         val number = rawNumber?.trim().orEmpty()
         if (number.isEmpty()) return null
@@ -56,6 +66,15 @@ object FocusShieldReplyHelper {
             )
         ) {
             return null
+        }
+
+        val dedupKey = PhoneNumberNormalizer.normalizeLookupKey(number, defaultCountryIso)
+            .ifBlank { number }
+        if (directSendHook == null) {
+            val previousSentAt = recentReplyAtByKey[dedupKey]
+            if (previousSentAt != null && (nowMillis - previousSentAt) in 0L until DEDUP_WINDOW_MS) {
+                return null
+            }
         }
 
         val cleanMessage = replyMessage.trim()
@@ -90,6 +109,10 @@ object FocusShieldReplyHelper {
             )
         } else {
             false
+        }
+
+        if (directSendHook == null && (sentDirectly || postedNotification)) {
+            recentReplyAtByKey[dedupKey] = nowMillis
         }
 
         return FocusShieldReplyResult(

@@ -77,9 +77,11 @@ object SmartNoteActionExtractor {
         val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
 
         RELATIVE_DURATION_REGEX.find(text)?.let { match ->
-            val qty = match.groupValues[1].toIntOrNull()?.coerceIn(1, 48) ?: return@let
             val unit = match.groupValues[2].lowercase(Locale.ROOT)
-            val addMillis = if (unit.startsWith("h")) qty * 3_600_000L else qty * 60_000L
+            val isHours = unit.startsWith("h")
+            val rawQty = match.groupValues[1].toIntOrNull() ?: return@let
+            val qty = if (isHours) rawQty.coerceIn(1, 48) else rawQty.coerceIn(1, 720)
+            val addMillis = if (isHours) qty * 3_600_000L else qty * 60_000L
             val target = nowMillis + addMillis
             val targetZoned = Instant.ofEpochMilli(target).atZone(zoneId)
             return ExtractedTimeAction(
@@ -102,11 +104,21 @@ object SmartNoteActionExtractor {
                 else -> nextDayOfWeek(today, parseDayOfWeek(dayToken) ?: return@let)
             }
             val targetTime: LocalTime = if (hourRaw != null) {
-                resolveClockTime(hourRaw, minRaw, amPm) ?: return@let
-            } else if (dayToken == "tonight") {
-                LocalTime.of(20, 0)
+                val effectiveAmPm = if (dayToken == "tonight" && amPm.isEmpty() && hourRaw in 1..11) "pm" else amPm
+                resolveClockTime(hourRaw, minRaw, effectiveAmPm) ?: return@let
             } else {
-                LocalTime.of(10, 0)
+                // If an explicit "at <time>" exists elsewhere in the note (e.g. "Sent quote today, call back at 4pm"), honor it
+                val explicitTime = EXPLICIT_AT_TIME_REGEX.find(text)?.let { m ->
+                    val h = m.groupValues[1].toIntOrNull() ?: return@let null
+                    val min = m.groupValues[2].toIntOrNull() ?: 0
+                    val ap = m.groupValues[3].lowercase(Locale.ROOT)
+                    resolveClockTime(h, min, ap)
+                }
+                explicitTime ?: if (dayToken == "tonight") {
+                    LocalTime.of(20, 0)
+                } else {
+                    LocalTime.of(10, 0)
+                }
             }
             var targetDateTime = LocalDateTime.of(targetDate, targetTime)
             if (targetDate == today && !targetDateTime.isAfter(nowZoned.toLocalDateTime())) {

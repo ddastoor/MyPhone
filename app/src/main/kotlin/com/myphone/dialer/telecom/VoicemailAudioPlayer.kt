@@ -38,9 +38,10 @@ class VoicemailAudioPlayer(private val context: Context) {
             return
         }
 
+        var createdPlayer: MediaPlayer? = null
         val started = runCatching {
             setSpeakerEnabled(useSpeaker)
-            val player = MediaPlayer().apply {
+            val player = MediaPlayer().also { createdPlayer = it }.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(
@@ -77,6 +78,8 @@ class VoicemailAudioPlayer(private val context: Context) {
             progressRunnable = ticker
             handler.post(ticker)
             true
+        }.onFailure {
+            runCatching { createdPlayer?.release() }
         }.getOrDefault(false)
 
         if (!started) {
@@ -94,9 +97,11 @@ class VoicemailAudioPlayer(private val context: Context) {
         }
     }
 
+    @Suppress("DEPRECATION")
     fun stop() {
         progressRunnable?.let { handler.removeCallbacks(it) }
         progressRunnable = null
+        val hadActivePlayer = mediaPlayer != null
         mediaPlayer?.let { player ->
             runCatching {
                 if (player.isPlaying) player.stop()
@@ -104,6 +109,13 @@ class VoicemailAudioPlayer(private val context: Context) {
             runCatching { player.release() }
         }
         mediaPlayer = null
+        if (hadActivePlayer) {
+            runCatching {
+                val am = context.getSystemService(AudioManager::class.java)
+                am?.mode = AudioManager.MODE_NORMAL
+                am?.isSpeakerphoneOn = false
+            }
+        }
     }
 
     fun release() {
