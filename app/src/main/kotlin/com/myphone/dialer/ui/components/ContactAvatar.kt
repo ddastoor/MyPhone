@@ -94,12 +94,23 @@ fun ContactAvatar(
     if (showHaloRing) {
         Box(
             modifier = modifier
-                .size(size + 10.dp)
-                .border(3.dp, InCallStatusAccent.copy(alpha = 0.12f), CircleShape)
+                .size(size + 18.dp)
+                .clip(CircleShape)
+                .background(InCallStatusAccent.copy(alpha = 0.05f))
+                .border(1.dp, InCallStatusAccent.copy(alpha = 0.14f), CircleShape)
                 .padding(5.dp),
             contentAlignment = Alignment.Center,
         ) {
-            avatarContent(Modifier)
+            Box(
+                modifier = Modifier
+                    .size(size + 8.dp)
+                    .clip(CircleShape)
+                    .background(InCallStatusAccent.copy(alpha = 0.06f))
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                avatarContent(Modifier)
+            }
         }
     } else {
         avatarContent(modifier)

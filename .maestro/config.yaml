@@ -7,6 +7,7 @@ flows:
   - 06_v121_ten_new_features.yaml
   - 07_v122_digest_timeline_safe_exit.yaml
   - 08_v123_encrypted_vault_and_nudge.yaml
+  - 09_v124_ui_polish_and_settings_search.yaml
 executionOrder:
   continueOnFailure: true
   flowsOrder:
@@ -18,3 +19,4 @@ executionOrder:
     - 06_v121_ten_new_features
     - 07_v122_digest_timeline_safe_exit
     - 08_v123_encrypted_vault_and_nudge
+    - 09_v124_ui_polish_and_settings_search

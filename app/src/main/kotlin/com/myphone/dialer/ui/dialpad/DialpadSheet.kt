@@ -599,6 +599,9 @@ fun DialpadSheet(
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerLowest
                             },
+                            border = myPhoneSubtleBorder(
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkSurface) 0.36f else 0.55f),
+                            ),
                             shape = keyShape,
                         ) {
                             Column(

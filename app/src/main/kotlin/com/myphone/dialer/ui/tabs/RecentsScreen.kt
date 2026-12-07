@@ -6,10 +6,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -130,6 +133,7 @@ import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.ui.blocking.SmartSeriesBlockerDialog
 import com.myphone.dialer.ui.components.ActionPopupCardDialog
 import com.myphone.dialer.ui.components.ActionPopupItem
+import com.myphone.dialer.ui.components.ActionPopupQuickAction
 import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
@@ -344,8 +348,8 @@ fun RecentsScreen(
 
         if (isDeliveryPassActive) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.62f),
                 border = myPhoneSubtleBorder(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -356,13 +360,21 @@ fun RecentsScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalShipping,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalShipping,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Delivery / Ride Pass active ($deliveryPassRemainingMinutes min left)",
@@ -371,8 +383,8 @@ fun RecentsScreen(
                         )
                         Text(
                             text = "Unknown & bridge numbers ring through automatically",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                         )
                     }
                     if (onCancelDeliveryPass != null) {
@@ -877,6 +889,45 @@ fun RecentsScreen(
                     )
                 }
 
+                val quickStripActions = buildList {
+                    add(
+                        ActionPopupQuickAction(
+                            label = "Call",
+                            icon = Icons.Rounded.Call,
+                            onClick = { onCallNumber(entry.number) },
+                            testTag = "recents_quick_call_${entry.id}",
+                        ),
+                    )
+                    add(
+                        ActionPopupQuickAction(
+                            label = "Chat",
+                            icon = Icons.AutoMirrored.Rounded.Chat,
+                            onClick = { directChatNumber = entry.number },
+                            testTag = "recents_quick_chat_${entry.id}",
+                        ),
+                    )
+                    if (onSaveCallNote != null) {
+                        add(
+                            ActionPopupQuickAction(
+                                label = "Add Note",
+                                icon = Icons.Rounded.Edit,
+                                onClick = { editingNoteEntry = entry },
+                                testTag = "recents_quick_note_${entry.id}",
+                            ),
+                        )
+                    }
+                    if (onScheduleReminder != null) {
+                        add(
+                            ActionPopupQuickAction(
+                                label = "Callback",
+                                icon = Icons.Rounded.NotificationsActive,
+                                onClick = { reminderEntry = entry },
+                                testTag = "recents_quick_remind_${entry.id}",
+                            ),
+                        )
+                    }
+                }
+
                 ActionPopupCardDialog(
                     title = "$modalTitle$countSuffix",
                     subtitle = modalSubtitle,
@@ -886,6 +937,8 @@ fun RecentsScreen(
                     closeTestTag = "recents_actions_modal_close",
                     listTestTag = "recents_actions_modal_list",
                     scrollbarTestTag = "recents_actions_modal_scrollbar",
+                    quickActions = quickStripActions,
+                    separateDestructiveFooter = true,
                     headerExtraContent = if (modalVoiceNotes.isNotEmpty()) {
                         {
                             modalVoiceNotes.forEach { note ->
@@ -1976,11 +2029,18 @@ private fun RecentCallRow(
                         }
                     }
                 }
-                IconButton(onClick = onCall) {
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = onCall,
+                    colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.size(40.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Call,
                         contentDescription = "Call $title",
-                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }

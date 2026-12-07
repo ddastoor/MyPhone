@@ -1046,24 +1046,32 @@ fun InCallScreen(
                         if (extractedOtp != null && extractedOtp != dismissedOtpCode) {
                             Spacer(Modifier.height(8.dp))
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = GoogleSurfaceContainerLowLight,
-                                border = myPhoneCardBorder(InCallStatusAccent.copy(alpha = 0.25f)),
+                                shape = RoundedCornerShape(22.dp),
+                                color = InCallBannerContainer,
+                                border = myPhoneCardBorder(InCallStatusAccent.copy(alpha = 0.20f), width = 0.75.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("incall_clipboard_otp_pill"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentPaste,
-                                        contentDescription = null,
-                                        tint = InCallStatusAccent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(InCallStatusAccent.copy(alpha = 0.12f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentPaste,
+                                            contentDescription = null,
+                                            tint = InCallStatusAccent,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                     TextButton(
                                         onClick = {
                                             val sent = onSendDtmfSequence(extractedOtp)
@@ -1078,29 +1086,36 @@ fun InCallScreen(
                                             text = "Send $extractedOtp",
                                             color = InCallStatusAccent,
                                             style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                            fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    TextButton(
-                                        onClick = {
-                                            val seq = "$extractedOtp#"
-                                            val sent = onSendDtmfSequence(seq)
-                                            if (sent.isNotEmpty()) dtmfSequence += sent
-                                            dismissedOtpCode = extractedOtp
-                                        },
-                                        modifier = Modifier.testTag("incall_otp_send_with_hash"),
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = InCallStatusAccent.copy(alpha = 0.10f),
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                val seq = "$extractedOtp#"
+                                                val sent = onSendDtmfSequence(seq)
+                                                if (sent.isNotEmpty()) dtmfSequence += sent
+                                                dismissedOtpCode = extractedOtp
+                                            }
+                                            .testTag("incall_otp_send_with_hash"),
                                     ) {
                                         Text(
                                             text = "+ #",
                                             color = InCallStatusAccent,
                                             style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                         )
                                     }
                                     IconButton(
                                         onClick = { dismissedOtpCode = extractedOtp },
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(30.dp)
                                             .testTag("incall_otp_dismiss"),
                                     ) {
                                         Icon(
@@ -1285,9 +1300,14 @@ fun InCallScreen(
                                     )
                                 }
 
+                                val hasThirdSecondaryAction = state.canMergeConference || state.secondaryCall != null
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    horizontalArrangement = if (hasThirdSecondaryAction) {
+                                        Arrangement.SpaceEvenly
+                                    } else {
+                                        Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally)
+                                    },
                                 ) {
                                     InCallActionButton(
                                         icon = Icons.Rounded.AddIcCall,
@@ -1321,8 +1341,6 @@ fun InCallScreen(
                                             testTag = "incall_action_swap",
                                             onClick = onSwapCalls,
                                         )
-                                    } else {
-                                        Spacer(Modifier.size(72.dp))
                                     }
                                 }
                             }
@@ -1341,7 +1359,8 @@ fun InCallScreen(
                                     contentColor = Color.White,
                                     shape = CircleShape,
                                     modifier = Modifier
-                                        .size(68.dp)
+                                        .width(84.dp)
+                                        .height(64.dp)
                                         .testTag("incall_end_call_button"),
                                 ) {
                                     Icon(Icons.Rounded.CallEnd, contentDescription = "End call", modifier = Modifier.size(30.dp))

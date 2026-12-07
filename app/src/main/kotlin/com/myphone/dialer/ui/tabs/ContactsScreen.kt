@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -220,22 +221,31 @@ fun ContactsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .clickable(onClick = onCreateContact),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f),
                 border = myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PersonAdd,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PersonAdd,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
                     Text(
                         text = "Create new contact",
                         style = MaterialTheme.typography.titleMedium,
@@ -310,12 +320,12 @@ fun ContactsScreen(
                 items(groupContacts, key = { it.id }) { contact ->
                     val rowInteraction = remember { MutableInteractionSource() }
                     TonalSurfaceCard(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 3.dp)
                             .tactilePress(rowInteraction, pressedScale = 0.985f)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .clickable(
                                 interactionSource = rowInteraction,
                                 indication = LocalIndication.current,
@@ -363,11 +373,18 @@ fun ContactsScreen(
                                 )
                                 Spacer(Modifier.width(4.dp))
                             }
-                            IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
+                            androidx.compose.material3.FilledTonalIconButton(
+                                onClick = { onCallNumber(contact.primaryNumber) },
+                                colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                ),
+                                modifier = Modifier.size(40.dp),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Call,
                                     contentDescription = "Call ${contact.displayName}",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }

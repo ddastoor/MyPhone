@@ -146,8 +146,8 @@ fun VoicemailScreen(
                                 useSpeaker = !useSpeaker
                                 player.setSpeakerEnabled(useSpeaker)
                             },
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             modifier = Modifier.testTag("voicemail_audio_route_toggle"),
                         ) {
                             Icon(
@@ -160,8 +160,8 @@ fun VoicemailScreen(
                         }
                         Button(
                             onClick = onCallVoicemail,
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                         ) {
                             Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))

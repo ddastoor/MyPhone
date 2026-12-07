@@ -40,13 +40,13 @@ class ReactiveStreamsAndNavigationTest {
             assertFalse(initial.dailyDigestEnabled)
 
             repo.setDailyDigestConfig(enabled = true, hour = 20, minute = 15)
-            val updatedDigest = expectMostRecentItem()
+            val updatedDigest = awaitItem()
             assertTrue(updatedDigest.dailyDigestEnabled)
             assertEquals(20, updatedDigest.dailyDigestHour)
             assertEquals(15, updatedDigest.dailyDigestMinute)
 
             repo.setThemeMode(ThemeMode.DARK)
-            val updatedTheme = expectMostRecentItem()
+            val updatedTheme = awaitItem()
             assertEquals(ThemeMode.DARK, updatedTheme.themeMode)
 
             cancelAndIgnoreRemainingEvents()

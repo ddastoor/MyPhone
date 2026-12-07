@@ -78,7 +78,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.PhoneCallback
+import androidx.compose.material.icons.automirrored.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
@@ -1290,7 +1290,7 @@ fun MainPhoneScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.PhoneCallback,
+                                                imageVector = Icons.AutoMirrored.Rounded.PhoneCallback,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                                 modifier = Modifier.size(18.dp),
@@ -1965,9 +1965,9 @@ fun MainPhoneScreen(
                             if (!dialpadOpen && searchQuery.isEmpty()) {
                                 FloatingActionButton(
                                     onClick = { viewModel.openDialpad() },
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    shape = RoundedCornerShape(18.dp),
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier.testTag("main_dialpad_fab"),
                                 ) {
                                     Icon(Icons.Rounded.Dialpad, contentDescription = "Open dialpad")
@@ -3320,18 +3320,22 @@ internal fun GooglePhoneSearchBar(
     val keyboardController = LocalSoftwareKeyboardController.current
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val dark = isAppDarkSurface()
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .height(54.dp),
-        shape = RoundedCornerShape(28.dp),
-        color = if (isAppDarkSurface()) {
+        shape = CircleShape,
+        color = if (dark) {
             MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
             MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        tonalElevation = 1.dp,
+        border = myPhoneSubtleBorder(
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.42f else 0.65f),
+        ),
+        shadowElevation = if (dark) 0.dp else 2.dp,
     ) {
         Row(
             modifier = Modifier
@@ -3395,17 +3399,18 @@ internal fun GooglePhoneSearchBar(
                 }
             } else {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    border = myPhoneSubtleBorder(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(CircleShape)
                         .clickable(onClick = onOpenSettings),
                 ) {
                     Text(
                         text = "v${BuildConfig.VERSION_NAME}",
                         style = TabularLabelStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     )
                 }
                 Spacer(Modifier.width(2.dp))

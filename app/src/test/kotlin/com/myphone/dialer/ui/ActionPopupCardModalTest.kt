@@ -170,7 +170,13 @@ class ActionPopupCardModalTest {
             composeRule.onNodeWithText(forbidden).assertDoesNotExist()
         }
 
-        // Verify strict A-Z vertical ordering across all 19 Recents actions
+        // Quick-Actions top bar & separated destructive Delete footer are displayed
+        composeRule.onNodeWithTag("action_popup_quick_actions_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("recents_quick_call_901").assertIsDisplayed()
+        composeRule.onNodeWithTag("recents_quick_chat_901").assertIsDisplayed()
+        composeRule.onNodeWithTag("action_popup_destructive_footer").assertIsDisplayed()
+
+        // Verify strict A-Z vertical ordering across all 18 non-destructive Recents actions
         val expectedOrderedLabels = listOf(
             "Add contact",
             "Block / Pattern",
@@ -178,7 +184,6 @@ class ActionPopupCardModalTest {
             "Call with Context",
             "Check Scam in Gemini",
             "Copy",
-            "Delete",
             "Details",
             "Dictate",
             "Direct Chat",
@@ -200,6 +205,12 @@ class ActionPopupCardModalTest {
             node.config.getOrNull(SemanticsProperties.Text)?.joinToString("").orEmpty()
         }
         assertEquals(expectedOrderedLabels, renderedLabels)
+        // Delete sits cleanly separated in the footer below the scrollable list
+        assertTrue(
+            "Delete footer must appear below the scrollable actions list",
+            composeRule.onNodeWithTag("recents_actions_modal_list").getBoundsInRoot().bottom <=
+                composeRule.onNodeWithTag("action_popup_destructive_footer").getBoundsInRoot().top + 16.dp,
+        )
         val unclippedY = renderedNodes.map { it.positionInRoot.y }
         for (i in 0 until unclippedY.lastIndex) {
             assertTrue(

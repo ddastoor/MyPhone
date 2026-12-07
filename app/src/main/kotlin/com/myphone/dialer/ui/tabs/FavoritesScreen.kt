@@ -9,9 +9,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -197,16 +199,19 @@ fun FavoritesScreen(
                 val rows = favorites.chunked(3)
                 items(rows) { rowContacts ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         for (contact in rowContacts) {
                             val tileInteraction = remember { MutableInteractionSource() }
                             TonalSurfaceCard(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .fillMaxHeight()
                                     .tactilePress(tileInteraction)
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(22.dp))
                                     .combinedClickable(
                                         interactionSource = tileInteraction,
                                         indication = LocalIndication.current,
@@ -217,55 +222,62 @@ fun FavoritesScreen(
                                         },
                                         onLongClick = { onOpenContactDetail(contact) },
                                     ),
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(22.dp),
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                                        .fillMaxHeight()
+                                        .padding(horizontal = 8.dp, vertical = 14.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    ContactAvatar(
-                                        displayName = contact.displayName,
-                                        number = contact.primaryNumber,
-                                        size = 56.dp,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = contact.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                    Text(
-                                        text = contact.phones.firstOrNull()?.label ?: "Mobile",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val occasion = ContactOccasionEvaluator.evaluateContact(contact, occasionToday)
-                                    if (occasion != null) {
-                                        Spacer(Modifier.height(4.dp))
-                                        StatusPillBadge(
-                                            text = occasion.label,
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.testTag("favorite_occasion_badge_${contact.id}"),
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        ContactAvatar(
+                                            displayName = contact.displayName,
+                                            number = contact.primaryNumber,
+                                            size = 54.dp,
                                         )
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            text = contact.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        Text(
+                                            text = contact.phones.firstOrNull()?.label ?: "Mobile",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val occasion = ContactOccasionEvaluator.evaluateContact(contact, occasionToday)
+                                        if (occasion != null) {
+                                            Spacer(Modifier.height(5.dp))
+                                            StatusPillBadge(
+                                                text = occasion.label,
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                textStyle = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                                modifier = Modifier.testTag("favorite_occasion_badge_${contact.id}"),
+                                            )
+                                        }
+                                        val sitStatus = stayInTouchStatuses[contact.id]
+                                        if (sitStatus?.isOverdue == true) {
+                                            Spacer(Modifier.height(4.dp))
+                                            val label = sitStatus.daysSinceLastCall?.let { "${it}d ago" } ?: "Overdue"
+                                            StatusPillBadge(
+                                                text = label,
+                                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                textStyle = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                                modifier = Modifier.testTag("favorite_overdue_badge_${contact.id}"),
+                                            )
+                                        }
                                     }
                                     val sitStatus = stayInTouchStatuses[contact.id]
-                                    if (sitStatus?.isOverdue == true) {
-                                        Spacer(Modifier.height(4.dp))
-                                        val label = sitStatus.daysSinceLastCall?.let { "${it}d ago" } ?: "Overdue"
-                                        StatusPillBadge(
-                                            text = label,
-                                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.testTag("favorite_overdue_badge_${contact.id}"),
-                                        )
-                                    }
                                     if (onSelectStayInTouchCadence != null) {
                                         val hasCadence = sitStatus != null && sitStatus.cadence != StayInTouchCadence.OFF
                                         Box(

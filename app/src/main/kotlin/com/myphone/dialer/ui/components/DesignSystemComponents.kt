@@ -1,8 +1,8 @@
 package com.myphone.dialer.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -179,13 +179,14 @@ fun RefinedFilterChip(
         } else {
             null
         },
-        shape = RoundedCornerShape(12.dp),
+        shape = CircleShape,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = if (dark) {
                 MaterialTheme.colorScheme.surfaceContainerLow
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLowest
             },
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
             selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -193,7 +194,7 @@ fun RefinedFilterChip(
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.48f else 0.65f),
             borderWidth = 0.75.dp,
             selectedBorderWidth = 0.dp,
         ),
@@ -210,7 +211,7 @@ fun StatusPillBadge(
     textStyle: TextStyle = TabularLabelStyle,
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(100.dp),
         color = containerColor,
         modifier = modifier.testTag("ds_status_pill"),
     ) {
@@ -220,7 +221,7 @@ fun StatusPillBadge(
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
         )
     }
 }
@@ -228,7 +229,7 @@ fun StatusPillBadge(
 @Composable
 fun TonalSurfaceCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(22.dp),
     containerColor: Color? = null,
     border: BorderStroke? = null,
     tonalElevation: Dp = 0.dp,
@@ -240,11 +241,15 @@ fun TonalSurfaceCard(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
+    val resolvedBorder = border ?: BorderStroke(
+        width = 0.6.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.32f else 0.55f),
+    )
     Surface(
         modifier = modifier,
         shape = shape,
         color = resolvedColor,
-        border = border,
+        border = resolvedBorder,
         tonalElevation = tonalElevation,
     ) {
         Column(content = content)
@@ -300,7 +305,10 @@ fun Modifier.tactilePress(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMedium,
+        ),
         label = "tactile_press",
     )
     graphicsLayer {

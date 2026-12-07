@@ -144,6 +144,9 @@ class V123EncryptedVaultAndNudgeTest {
 
         val sourceDb = AppDatabaseHelper(context, "v123_vault_src_${System.nanoTime()}.db")
         val settingsRepo = SettingsRepository(context)
+        kotlinx.coroutines.runBlocking {
+            settingsRepo.setRedactSensitiveSnippetsOnVaultExport(false)
+        }
         val (sourceVault, sourceSnippets) = createVault(sourceDb, settingsRepo)
         sourceSnippets.addOrUpdateSnippet(label = "GSTIN", value = "27AABCU9603R1ZM", sensitive = true)
 

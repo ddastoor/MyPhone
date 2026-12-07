@@ -9,9 +9,11 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,13 +24,35 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.myphone.dialer.ui.theme.isAppDarkSurface
+import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -243,6 +267,7 @@ fun SettingsScreen(
     var showFlashOnRingDialog by remember { mutableStateOf(false) }
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
+    var settingsSearchQuery by remember { mutableStateOf("") }
     var vaultExportForDrive by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
     var pendingEncryptedImportUri by remember { mutableStateOf<Uri?>(null) }
@@ -332,6 +357,67 @@ fun SettingsScreen(
         }
     }
 
+    val showScreeningSection = matchesSettingsSection(
+        title = "Call screening & blocking",
+        keywords = "block wildcard rules spam caller id stir shaken 140 1600 telemarketer hide blocked repeat caller schedule focus shield default phone role",
+        query = settingsSearchQuery,
+    )
+    val showDisplaySection = matchesSettingsSection(
+        title = "Display options",
+        keywords = "theme dark light system dynamic color material you wallpaper sort contacts first last name",
+        query = settingsSearchQuery,
+    )
+    val showSoundsSection = matchesSettingsSection(
+        title = "Sounds & calling",
+        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800",
+        query = settingsSearchQuery,
+    )
+    val showDeviceSection = matchesSettingsSection(
+        title = "Device & background reliability",
+        keywords = "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo",
+        query = settingsSearchQuery,
+    )
+    val showInsightsVaultSection = matchesSettingsSection(
+        title = "Insights & Vault backup",
+        keywords = "call insights dual sim stats export csv sheets vault backup encrypt encrypted myphone json restore google drive redact snippets monthly reminder nudge",
+        query = settingsSearchQuery,
+    )
+    val showPrivacySection = matchesSettingsSection(
+        title = "Privacy & Guest Lock",
+        keywords = "guest dialer mode biometric lock fingerprint pin payment ledger voice memos call insights vault backup",
+        query = settingsSearchQuery,
+    )
+    val showDigestSafeExitSection = matchesSettingsSection(
+        title = "Daily Digest & Safe Exit",
+        keywords = "end of day follow-up digest missed calls pending callbacks talking points preview safe exit fake incoming call ring tile",
+        query = settingsSearchQuery,
+    )
+    val showPaymentsHygieneSection = matchesSettingsSection(
+        title = "Payments & contact hygiene",
+        keywords = "personal upi id receive qr code contact hygiene cleanup duplicates unformatted e164",
+        query = settingsSearchQuery,
+    )
+    val showVideoVoipSection = matchesSettingsSection(
+        title = "Video & VoIP calling",
+        keywords = "whatsapp auto-call helper accessibility video voice meet",
+        query = settingsSearchQuery,
+    )
+    val showVipSection = matchesSettingsSection(
+        title = "VIP & call priority",
+        keywords = "vip urgent ring escalation manage vip contacts silent vibrate bypass priority",
+        query = settingsSearchQuery,
+    )
+    val showAboutSection = matchesSettingsSection(
+        title = "About",
+        keywords = "version build android compatibility wildcard phone clone",
+        query = settingsSearchQuery,
+    )
+    val anySettingsMatch = showScreeningSection || showDisplaySection || showSoundsSection ||
+        showDeviceSection || showInsightsVaultSection || showPrivacySection ||
+        showDigestSafeExitSection || showPaymentsHygieneSection || showVideoVoipSection ||
+        showVipSection || showAboutSection
+    val isDark = isAppDarkSurface()
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -345,15 +431,125 @@ fun SettingsScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                SettingsGroupCard(title = "Call screening & blocking") {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .height(46.dp),
+                shape = CircleShape,
+                color = if (isDark) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                },
+                border = myPhoneSubtleBorder(
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.65f),
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        BasicTextField(
+                            value = settingsSearchQuery,
+                            onValueChange = { settingsSearchQuery = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_search_input"),
+                            decorationBox = { innerTextField ->
+                                if (settingsSearchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search settings (e.g. vault, spam, VIP, SIM)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                innerTextField()
+                            },
+                        )
+                    }
+                    if (settingsSearchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { settingsSearchQuery = "" },
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("settings_search_clear"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear settings search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (!anySettingsMatch) {
+                    item {
+                        TonalSurfaceCard(
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_search_empty_state"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "No matching settings",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Text(
+                                    text = "Try searching for spam, vault, SIM, VIP, theme, biometric, or digest.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(onClick = { settingsSearchQuery = "" }) {
+                                    Text("Clear search")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (showScreeningSection) {
+                item {
+                    SettingsGroupCard(title = "Call screening & blocking", icon = Icons.Rounded.Shield) {
                     SettingsNavRow(
                         title = "Blocked numbers & wildcard rules",
                         subtitle = "Manage exact numbers and * / ? patterns",
@@ -506,10 +702,12 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
+                }
+                }
 
-            item {
-                SettingsGroupCard(title = "Display options") {
+                if (showDisplaySection) {
+                item {
+                    SettingsGroupCard(title = "Display options", icon = Icons.Rounded.Palette) {
                     SettingsNavRow(
                         title = "Choose theme",
                         subtitle = when (settings.themeMode) {
@@ -552,10 +750,12 @@ fun SettingsScreen(
                         },
                     )
                 }
-            }
+                }
+                }
 
-            item {
-                SettingsGroupCard(title = "Sounds & calling") {
+                if (showSoundsSection) {
+                item {
+                    SettingsGroupCard(title = "Sounds & calling", icon = Icons.AutoMirrored.Rounded.VolumeUp) {
                     SettingsSwitchRow(
                         title = "Dial pad tones",
                         subtitle = "Play DTMF tones while dialing",
@@ -879,12 +1079,14 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_auto_silence_meetings_switch"),
                     )
                 }
-            }
+                }
+                }
 
-            item {
-                val batteryUnrestricted = DefaultDialerHelper.isIgnoringBatteryOptimizations(context)
-                val fullScreenAllowed = DefaultDialerHelper.canUseFullScreenIntent(context)
-                SettingsGroupCard(title = "Device & background reliability") {
+                if (showDeviceSection) {
+                item {
+                    val batteryUnrestricted = DefaultDialerHelper.isIgnoringBatteryOptimizations(context)
+                    val fullScreenAllowed = DefaultDialerHelper.canUseFullScreenIntent(context)
+                    SettingsGroupCard(title = "Device & background reliability", icon = Icons.Rounded.BatterySaver) {
                     SettingsNavRow(
                         title = "Background call screening",
                         subtitle = if (batteryUnrestricted) {
@@ -911,10 +1113,12 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
+                }
+                }
 
-            item {
-                SettingsGroupCard(title = "Insights & Vault backup") {
+                if (showInsightsVaultSection) {
+                item {
+                    SettingsGroupCard(title = "Insights & Vault backup", icon = Icons.Rounded.Backup) {
                     SettingsNavRow(
                         title = "Call Insights & Dual-SIM stats",
                         subtitle = "Talk time per SIM, top contacts, and offline spam analytics",
@@ -1054,10 +1258,12 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_import_vault_button"),
                     )
                 }
-            }
+                }
+                }
 
-            item {
-                SettingsGroupCard(title = "Privacy & Guest Lock") {
+                if (showPrivacySection) {
+                item {
+                    SettingsGroupCard(title = "Privacy & Guest Lock", icon = Icons.Rounded.Lock) {
                     if (onEnableGuestDialerMode != null) {
                         SettingsNavRow(
                             title = "Guest Dialer Mode",
@@ -1115,10 +1321,12 @@ fun SettingsScreen(
                         switchModifier = Modifier.testTag("settings_biometric_lock_vault_switch"),
                     )
                 }
-            }
+                }
+                }
 
-            item {
-                SettingsGroupCard(title = "Daily Digest & Safe Exit") {
+                if (showDigestSafeExitSection) {
+                item {
+                    SettingsGroupCard(title = "Daily Digest & Safe Exit", icon = Icons.Rounded.NotificationsActive) {
                     SettingsSwitchRow(
                         title = "End-of-Day Follow-Up Digest",
                         subtitle = "Local daily notification at ${com.myphone.dialer.ui.components.formatDigestTimeLabel(settings.dailyDigestHour, settings.dailyDigestMinute)} (only fires when items are pending)",
@@ -1176,10 +1384,12 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
+                }
+                }
 
-            item {
-                SettingsGroupCard(title = "Payments & contact hygiene") {
+                if (showPaymentsHygieneSection) {
+                item {
+                    SettingsGroupCard(title = "Payments & contact hygiene", icon = Icons.Rounded.Payments) {
                     SettingsNavRow(
                         title = "Personal UPI ID",
                         subtitle = settings.personalUpiId.ifBlank { "Set your UPI ID to show offline Receive QR" },
@@ -1219,10 +1429,12 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_contact_cleanup_button"),
                     )
                 }
-            }
+                }
+                }
 
-            item {
-                SettingsGroupCard(title = "Video & VoIP calling") {
+                if (showVideoVoipSection) {
+                item {
+                    SettingsGroupCard(title = "Video & VoIP calling", icon = Icons.Rounded.Videocam) {
                     SettingsNavRow(
                         title = "WhatsApp auto-call helper",
                         subtitle = if (isWhatsAppAutoCallEnabled) {
@@ -1234,23 +1446,25 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_whatsapp_auto_call_row"),
                     )
                 }
-            }
+                }
+                }
 
-            item {
-                val vipCount = remember(contacts, contactTagsByPhoneKey, defaultCountryIso) {
-                    contacts.count { c ->
-                        c.phones.any { p ->
-                            val key = com.myphone.dialer.domain.blocking.PhoneNumberNormalizer.normalizeLookupKey(
-                                p.number,
-                                defaultCountryIso,
-                            )
-                            contactTagsByPhoneKey[key]?.any {
-                                it.equals(ContactTagsRepository.VIP_TAG, ignoreCase = true)
-                            } == true
+                if (showVipSection) {
+                item {
+                    val vipCount = remember(contacts, contactTagsByPhoneKey, defaultCountryIso) {
+                        contacts.count { c ->
+                            c.phones.any { p ->
+                                val key = com.myphone.dialer.domain.blocking.PhoneNumberNormalizer.normalizeLookupKey(
+                                    p.number,
+                                    defaultCountryIso,
+                                )
+                                contactTagsByPhoneKey[key]?.any {
+                                    it.equals(ContactTagsRepository.VIP_TAG, ignoreCase = true)
+                                } == true
+                            }
                         }
                     }
-                }
-                SettingsGroupCard(title = "VIP & call priority") {
+                    SettingsGroupCard(title = "VIP & call priority", icon = Icons.Rounded.Star) {
                     SettingsNavRow(
                         title = "VIP urgent ring escalation",
                         subtitle = "${settings.vipUrgentRingMode.displayName} — ${settings.vipUrgentRingMode.description}",
@@ -1273,19 +1487,23 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_vip_contacts_row"),
                     )
                 }
-            }
+                }
+                }
 
-            item {
-                SettingsGroupCard(title = "About") {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Phone (Private Clone)", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Version v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • Compatible with all Android 10+ phones (Pixel, Samsung, OnePlus, Xiaomi, Oppo, Vivo, Motorola, Sony, Nothing, and future Android versions) • Includes * and ? wildcard call blocking.",
-                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                if (showAboutSection) {
+                item {
+                    SettingsGroupCard(title = "About", icon = Icons.Rounded.Info) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("Phone (Private Clone)", style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Version v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • Compatible with all Android 10+ phones (Pixel, Samsung, OnePlus, Xiaomi, Oppo, Vivo, Motorola, Sony, Nothing, and future Android versions) • Includes * and ? wildcard call blocking.",
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
+                }
                 }
             }
         }
@@ -2343,19 +2561,57 @@ fun SettingsScreen(
     }
 }
 
+internal fun matchesSettingsSection(
+    title: String,
+    keywords: String,
+    query: String,
+): Boolean {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return true
+    val haystack = "$title $keywords".lowercase()
+    return trimmed
+        .lowercase()
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .all { token -> haystack.contains(token) }
+}
+
 @Composable
 private fun SettingsGroupCard(
     title: String,
+    icon: ImageVector? = null,
     content: @Composable () -> Unit,
 ) {
     Column {
-        SectionOverlineHeader(
-            title = title,
-            accentColor = MaterialTheme.colorScheme.primary,
+        Row(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            SectionOverlineHeader(
+                title = title,
+                accentColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+        }
         TonalSurfaceCard(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             content()

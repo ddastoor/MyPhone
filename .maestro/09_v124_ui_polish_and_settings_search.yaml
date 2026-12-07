@@ -1,0 +1,27 @@
+appId: com.myphone.dialer
+tags:
+  - v124
+  - regression
+---
+- launchApp
+- assertVisible:
+    id: "search_bar_lens_button"
+
+# Navigate to Settings and verify live Settings search bar + clear button
+- tapOn: "More options"
+- tapOn: "Settings"
+- assertVisible: "Settings"
+- assertVisible:
+    id: "settings_search_input"
+- tapOn:
+    id: "settings_search_input"
+- inputText: "vault"
+- assertVisible: "Insights & Vault backup"
+- assertNotVisible: "Call screening & blocking"
+- tapOn:
+    id: "settings_search_clear"
+- assertVisible: "Call screening & blocking"
+- hideKeyboard
+- tapOn: "Back"
+- assertVisible:
+    id: "search_bar_lens_button"
