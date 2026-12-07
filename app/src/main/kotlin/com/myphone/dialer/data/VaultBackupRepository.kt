@@ -92,6 +92,7 @@ data class VaultAppSettingsDto(
     val dailyDigestMinute: Int = 30,
     val safeExitCallerName: String = "Office",
     val safeExitDelaySeconds: Int = 30,
+    val defaultReminderDestination: String = ReminderDestination.IN_APP.name,
 )
 
 @Serializable
@@ -1419,6 +1420,7 @@ class VaultBackupRepository(
         dailyDigestMinute = dailyDigestMinute,
         safeExitCallerName = safeExitCallerName,
         safeExitDelaySeconds = safeExitDelaySeconds,
+        defaultReminderDestination = defaultReminderDestination.name,
     )
 
     companion object {

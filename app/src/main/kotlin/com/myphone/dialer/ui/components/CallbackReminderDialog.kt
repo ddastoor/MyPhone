@@ -1,7 +1,9 @@
 package com.myphone.dialer.ui.components
 
+import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.ui.theme.withTabularNumerals
@@ -94,6 +97,25 @@ object CallbackPresetCalculator {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
     }
+
+    fun launchCalendarReminder(
+        context: Context,
+        phoneNumber: String,
+        displayName: String,
+        noteText: String,
+        remindAtMillis: Long,
+    ): Boolean {
+        val intent = buildCalendarInsertIntent(
+            phoneNumber = phoneNumber,
+            displayName = displayName,
+            noteText = noteText,
+            remindAtMillis = remindAtMillis,
+        )
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
@@ -108,6 +130,8 @@ fun CallbackReminderDialog(
     onLaunchClockAlarm: ((hour: Int, minute: Int, message: String) -> Unit)? = null,
     calendarSuggestions: List<CalendarCallbackSuggestion> = emptyList(),
     onAddTalkingPoint: ((String) -> Unit)? = null,
+    defaultDestination: ReminderDestination = ReminderDestination.IN_APP,
+    onLaunchCalendarReminder: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     var noteText by remember(phoneNumber, initialNote) { mutableStateOf(initialNote) }
@@ -116,6 +140,7 @@ fun CallbackReminderDialog(
     var selectedCalendarSuggestion by remember { mutableStateOf<CalendarCallbackSuggestion?>(null) }
     var customMinutesText by remember { mutableStateOf("30") }
     var alsoSetClockAlarm by remember { mutableStateOf(false) }
+    var selectedDestination by remember(phoneNumber, defaultDestination) { mutableStateOf(defaultDestination) }
 
     fun computeTargetMillis(): Long {
         selectedCalendarSuggestion?.let { return it.remindAtMillis }
@@ -249,42 +274,57 @@ fun CallbackReminderDialog(
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { alsoSetClockAlarm = !alsoSetClockAlarm },
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Also set audible Clock alarm",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
+                        text = "Save reminder in",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Switch(
-                        checked = alsoSetClockAlarm,
-                        onCheckedChange = { alsoSetClockAlarm = it },
-                        modifier = Modifier.testTag("callback_reminder_clock_alarm_switch"),
-                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        RefinedFilterChip(
+                            selected = selectedDestination == ReminderDestination.IN_APP,
+                            onClick = { selectedDestination = ReminderDestination.IN_APP },
+                            label = "In-app reminder",
+                            modifier = Modifier.testTag("callback_destination_in_app"),
+                        )
+                        RefinedFilterChip(
+                            selected = selectedDestination == ReminderDestination.DEFAULT_CALENDAR,
+                            onClick = { selectedDestination = ReminderDestination.DEFAULT_CALENDAR },
+                            label = "Default Calendar",
+                            modifier = Modifier.testTag("callback_add_calendar_button"),
+                        )
+                    }
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        val intent = CallbackPresetCalculator.buildCalendarInsertIntent(
-                            phoneNumber = phoneNumber,
-                            displayName = displayName,
-                            noteText = noteText,
-                            remindAtMillis = computeTargetMillis(),
+                if (selectedDestination == ReminderDestination.IN_APP) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { alsoSetClockAlarm = !alsoSetClockAlarm },
+                    ) {
+                        Text(
+                            text = "Also set audible Clock alarm",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
                         )
-                        runCatching { context.startActivity(intent) }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("callback_add_calendar_button"),
-                ) {
-                    Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add to Calendar")
+                        Switch(
+                            checked = alsoSetClockAlarm,
+                            onCheckedChange = { alsoSetClockAlarm = it },
+                            modifier = Modifier.testTag("callback_reminder_clock_alarm_switch"),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Opens your default Calendar app with time, phone number, and notes pre-filled instead of saving an in-app reminder.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("callback_calendar_destination_hint"),
+                    )
                 }
             }
         },
@@ -296,31 +336,62 @@ fun CallbackReminderDialog(
                     if (talkingPointText.isNotBlank()) {
                         onAddTalkingPoint?.invoke(talkingPointText.trim())
                     }
-                    onConfirm(cleanNote, targetMillis)
-                    if (alsoSetClockAlarm) {
-                        val zoned = Instant.ofEpochMilli(targetMillis).atZone(ZoneId.systemDefault())
-                        val who = displayName.trim().ifEmpty { phoneNumber.trim() }
-                        val alarmMessage = if (cleanNote.isNotEmpty()) {
-                            "Call back $who: $cleanNote"
+                    if (selectedDestination == ReminderDestination.DEFAULT_CALENDAR) {
+                        val launched = onLaunchCalendarReminder?.invoke(
+                            phoneNumber,
+                            displayName,
+                            cleanNote,
+                            targetMillis,
+                        ) ?: CallbackPresetCalculator.launchCalendarReminder(
+                            context = context,
+                            phoneNumber = phoneNumber,
+                            displayName = displayName,
+                            noteText = cleanNote,
+                            remindAtMillis = targetMillis,
+                        )
+                        if (launched) {
+                            onDismiss()
                         } else {
-                            "Call back $who"
+                            onConfirm(cleanNote, targetMillis)
+                            Toast.makeText(
+                                context,
+                                "No Calendar app found — saved as in-app reminder",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
-                        if (onLaunchClockAlarm != null) {
-                            onLaunchClockAlarm(zoned.hour, zoned.minute, alarmMessage)
-                        } else {
-                            WorkspaceActionsHelper.launchClockAlarm(
-                                context = context,
-                                hour = zoned.hour,
-                                minute = zoned.minute,
-                                message = alarmMessage,
-                            )
+                    } else {
+                        onConfirm(cleanNote, targetMillis)
+                        if (alsoSetClockAlarm) {
+                            val zoned = Instant.ofEpochMilli(targetMillis).atZone(ZoneId.systemDefault())
+                            val who = displayName.trim().ifEmpty { phoneNumber.trim() }
+                            val alarmMessage = if (cleanNote.isNotEmpty()) {
+                                "Call back $who: $cleanNote"
+                            } else {
+                                "Call back $who"
+                            }
+                            if (onLaunchClockAlarm != null) {
+                                onLaunchClockAlarm(zoned.hour, zoned.minute, alarmMessage)
+                            } else {
+                                WorkspaceActionsHelper.launchClockAlarm(
+                                    context = context,
+                                    hour = zoned.hour,
+                                    minute = zoned.minute,
+                                    message = alarmMessage,
+                                )
+                            }
                         }
                     }
                 },
                 enabled = phoneNumber.isNotBlank() && isCustomValid,
                 modifier = Modifier.testTag("callback_reminder_save_button"),
             ) {
-                Text("Set reminder")
+                Text(
+                    if (selectedDestination == ReminderDestination.DEFAULT_CALENDAR) {
+                        "Add to Calendar"
+                    } else {
+                        "Set reminder"
+                    },
+                )
             }
         },
         dismissButton = {

@@ -128,6 +128,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.QuickSnippet
+import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.TalkingPointItem
 import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
 import com.myphone.dialer.domain.calllog.CallContextSummary
@@ -219,13 +220,17 @@ fun InCallScreen(
     onDeclineViaWhatsApp: ((String) -> Unit)? = null,
     onDeclineAndRemind: ((delayMinutes: Int, message: String, viaWhatsApp: Boolean) -> Unit)? = null,
     onDeclineAndRemindAt: ((remindAtMillis: Long, message: String, viaWhatsApp: Boolean) -> Unit)? = null,
+    onDeclineAndAddCalendar: ((delayMinutes: Int, message: String, viaWhatsApp: Boolean) -> Unit)? = null,
+    onDeclineAndAddCalendarAt: ((remindAtMillis: Long, message: String, viaWhatsApp: Boolean) -> Unit)? = null,
     calendarCallbackSuggestions: List<CalendarCallbackSuggestion> = emptyList(),
     quickSnippets: List<QuickSnippet> = emptyList(),
     talkingPoints: List<TalkingPointItem> = emptyList(),
     onToggleTalkingPoint: ((id: Long, checked: Boolean) -> Unit)? = null,
     onAddTalkingPoint: ((text: String) -> Unit)? = null,
     onScheduleNoteReminder: ((remindAtMillis: Long, noteText: String) -> Unit)? = null,
+    onAddNoteReminderToCalendar: ((remindAtMillis: Long, noteText: String) -> Unit)? = null,
     onLogNotePayment: ((amountText: String, currencySymbol: String, noteText: String) -> Unit)? = null,
+    defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
     defaultCountryIso: String = "US",
     contactId: Long? = null,
     isDeliveryPassActive: Boolean = false,
@@ -1434,18 +1439,60 @@ fun InCallScreen(
                         )
                     }
                     if (onDeclineAndRemind != null) {
+                        var declineUseCalendar by remember(showQuickReplies, defaultReminderDestination) {
+                            mutableStateOf(defaultReminderDestination == ReminderDestination.DEFAULT_CALENDAR)
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("incall_decline_and_remind_section"),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = "Decline & set callback reminder",
-                                color = InCallOnBackgroundSecondary,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (declineUseCalendar) {
+                                        "Decline & add to Calendar"
+                                    } else {
+                                        "Decline & set callback reminder"
+                                    },
+                                    color = InCallOnBackgroundSecondary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (onDeclineAndAddCalendar != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .clickable { declineUseCalendar = !declineUseCalendar }
+                                            .testTag("incall_decline_use_calendar_toggle"),
+                                    ) {
+                                        Text(
+                                            text = "Calendar",
+                                            color = if (declineUseCalendar) GoogleBlueOnPrimaryContainerLight else InCallOnBackgroundSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Switch(
+                                            checked = declineUseCalendar,
+                                            onCheckedChange = { declineUseCalendar = it },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = Color.White,
+                                                checkedTrackColor = Color(0xFF0B57D0),
+                                                uncheckedThumbColor = InCallOnBackgroundSecondary,
+                                                uncheckedTrackColor = GoogleSurfaceContainerLowLight,
+                                                uncheckedBorderColor = InCallOnBackgroundSecondary,
+                                            ),
+                                            modifier = Modifier.testTag("incall_decline_use_calendar_switch"),
+                                        )
+                                    }
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1462,7 +1509,11 @@ fun InCallScreen(
                                             .weight(1f)
                                             .clickable {
                                                 showQuickReplies = false
-                                                onDeclineAndRemind(mins, msg, sendViaWhatsApp)
+                                                if (declineUseCalendar && onDeclineAndAddCalendar != null) {
+                                                    onDeclineAndAddCalendar(mins, msg, sendViaWhatsApp)
+                                                } else {
+                                                    onDeclineAndRemind(mins, msg, sendViaWhatsApp)
+                                                }
                                             }
                                             .testTag("incall_decline_remind_${mins}m"),
                                     ) {
@@ -1489,7 +1540,13 @@ fun InCallScreen(
                                             .clickable {
                                                 showQuickReplies = false
                                                 val msg = "In a meeting right now, I'll call you back (${suggestion.label})."
-                                                if (onDeclineAndRemindAt != null) {
+                                                if (declineUseCalendar && onDeclineAndAddCalendarAt != null) {
+                                                    onDeclineAndAddCalendarAt(suggestion.remindAtMillis, msg, sendViaWhatsApp)
+                                                } else if (declineUseCalendar && onDeclineAndAddCalendar != null) {
+                                                    val mins = ((suggestion.remindAtMillis - System.currentTimeMillis()) / 60_000L)
+                                                        .coerceAtLeast(1L).toInt()
+                                                    onDeclineAndAddCalendar(mins, msg, sendViaWhatsApp)
+                                                } else if (onDeclineAndRemindAt != null) {
                                                     onDeclineAndRemindAt(suggestion.remindAtMillis, msg, sendViaWhatsApp)
                                                 } else {
                                                     val mins = ((suggestion.remindAtMillis - System.currentTimeMillis()) / 60_000L)
@@ -1783,29 +1840,75 @@ fun InCallScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             extractedNoteActions.reminderAction?.let { rem ->
-                                if (onScheduleNoteReminder != null) {
+                                val renderInCallRemindChip = @Composable {
+                                    if (onScheduleNoteReminder != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = GoogleBluePrimaryContainerLight,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    onScheduleNoteReminder(rem.triggerAtMillis, noteDraft)
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Callback reminder set for ${rem.displayLabel}",
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                }
+                                                .testTag("incall_note_action_remind"),
+                                        ) {
+                                            Text(
+                                                text = "Remind ${rem.displayLabel}",
+                                                color = GoogleBlueOnPrimaryContainerLight,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                val renderInCallCalendarChip = @Composable {
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = GoogleBluePrimaryContainerLight,
+                                        color = Color(0xFFE8F0FE),
                                         modifier = Modifier
                                             .clickable {
-                                                onScheduleNoteReminder(rem.triggerAtMillis, noteDraft)
-                                                Toast.makeText(
-                                                    context,
-                                                    "Callback reminder set for ${rem.displayLabel}",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
+                                                if (onAddNoteReminderToCalendar != null) {
+                                                    onAddNoteReminderToCalendar(rem.triggerAtMillis, noteDraft)
+                                                } else {
+                                                    val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                                        context = context,
+                                                        phoneNumber = primary?.number.orEmpty(),
+                                                        displayName = primary?.displayName.orEmpty(),
+                                                        noteText = noteDraft,
+                                                        remindAtMillis = rem.triggerAtMillis,
+                                                    )
+                                                    if (!launched && onScheduleNoteReminder != null) {
+                                                        onScheduleNoteReminder(rem.triggerAtMillis, noteDraft)
+                                                        Toast.makeText(
+                                                            context,
+                                                            "No Calendar app found — saved as in-app reminder",
+                                                            Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    }
+                                                }
                                             }
-                                            .testTag("incall_note_action_remind"),
+                                            .testTag("incall_note_action_calendar"),
                                     ) {
                                         Text(
-                                            text = "Remind ${rem.displayLabel}",
+                                            text = "Calendar ${rem.displayLabel}",
                                             color = GoogleBlueOnPrimaryContainerLight,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                         )
                                     }
+                                }
+                                if (defaultReminderDestination == ReminderDestination.DEFAULT_CALENDAR) {
+                                    renderInCallCalendarChip()
+                                    renderInCallRemindChip()
+                                } else {
+                                    renderInCallRemindChip()
+                                    renderInCallCalendarChip()
                                 }
                             }
                             extractedNoteActions.paymentAction?.let { pay ->

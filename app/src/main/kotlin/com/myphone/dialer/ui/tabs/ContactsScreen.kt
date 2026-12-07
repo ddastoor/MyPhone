@@ -113,6 +113,7 @@ import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
@@ -466,6 +467,7 @@ fun ContactDetailSheet(
     calendarSuggestions: List<com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion> = emptyList(),
     onAddTalkingPoint: ((String) -> Unit)? = null,
     relationshipTimeline: ContactRelationshipTimeline? = null,
+    defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1888,6 +1890,7 @@ fun ContactDetailSheet(
             },
             calendarSuggestions = calendarSuggestions,
             onAddTalkingPoint = onAddTalkingPoint,
+            defaultDestination = defaultReminderDestination,
         )
     }
 

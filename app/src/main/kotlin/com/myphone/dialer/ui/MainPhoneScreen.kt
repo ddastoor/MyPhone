@@ -1219,6 +1219,7 @@ fun MainPhoneScreen(
                     onConsumeOpenDriveBackupHub = viewModel::consumeOpenDriveBackupHubRequest,
                     onStorePendingSafExport = viewModel::storePendingVaultSafExport,
                     onConsumePendingSafExport = viewModel::consumePendingVaultSafExport,
+                    onSetDefaultReminderDestination = viewModel::setDefaultReminderDestination,
                 )
             }
 
@@ -1374,6 +1375,7 @@ fun MainPhoneScreen(
                                 note = noteText,
                             )
                         },
+                        defaultReminderDestination = settings.defaultReminderDestination,
                     )
                 }
                 if (confirmClearAll) {
@@ -1456,6 +1458,34 @@ fun MainPhoneScreen(
                                             Toast.makeText(context, "Scheduled 1h reminder & moved to next", Toast.LENGTH_SHORT).show()
                                         },
                                         onEndQueue = viewModel::endCallQueue,
+                                        defaultReminderDestination = settings.defaultReminderDestination,
+                                        onRemindOneHourCalendar = {
+                                            val target = viewModel.markCurrentInQueueRemindedAndAdvance()
+                                            if (target != null) {
+                                                val (phone, displayName, note) = target
+                                                val remindAt = System.currentTimeMillis() + 60L * 60_000L
+                                                val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                                    context = context,
+                                                    phoneNumber = phone,
+                                                    displayName = displayName,
+                                                    noteText = note,
+                                                    remindAtMillis = remindAt,
+                                                )
+                                                if (!launched) {
+                                                    viewModel.scheduleCallbackReminder(
+                                                        phoneNumber = phone,
+                                                        displayName = displayName,
+                                                        noteText = note,
+                                                        remindAtMillis = remindAt,
+                                                    )
+                                                    Toast.makeText(
+                                                        context,
+                                                        "No Calendar app found — saved 1h reminder in Phone",
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                }
+                                            }
+                                        },
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                     )
                                 }
@@ -1800,15 +1830,24 @@ fun MainPhoneScreen(
                                                             Toast.makeText(context, "Callback reminder set for $label", Toast.LENGTH_SHORT).show()
                                                         },
                                                         onOpenCalendar = { startMillis, _ ->
-                                                            val intent = com.myphone.dialer.ui.components.CallbackPresetCalculator.buildCalendarInsertIntent(
+                                                            val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                                                context = context,
                                                                 phoneNumber = followUp.number,
                                                                 displayName = who,
                                                                 noteText = followUpNoteText,
                                                                 remindAtMillis = startMillis,
                                                             )
-                                                            followUpActedNoteKey = followUpKey
-                                                            runCatching { context.startActivity(intent) }
+                                                            if (launched) {
+                                                                followUpActedNoteKey = followUpKey
+                                                            } else {
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    "No Calendar app available on this device",
+                                                                    Toast.LENGTH_SHORT,
+                                                                ).show()
+                                                            }
                                                         },
+                                                        defaultReminderDestination = settings.defaultReminderDestination,
                                                         onLogPayment = { amountText, currencySymbol, cleanedNote ->
                                                             viewModel.addPaymentLedgerEntry(
                                                                 rawNumber = followUp.number,
@@ -2421,6 +2460,7 @@ fun MainPhoneScreen(
                                                     note = noteText,
                                                 )
                                             },
+                                            defaultReminderDestination = settings.defaultReminderDestination,
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -2887,6 +2927,7 @@ fun MainPhoneScreen(
                     defaultCountryIso = defaultCountryIso,
                 )
             },
+            defaultReminderDestination = settings.defaultReminderDestination,
         )
     }
 
@@ -3478,6 +3519,31 @@ fun MainPhoneScreen(
                             text = reminder.noteText,
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                    }
+                    TextButton(
+                        onClick = {
+                            val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                context = context,
+                                phoneNumber = reminder.phoneNumber,
+                                displayName = reminder.displayName,
+                                noteText = reminder.noteText,
+                                remindAtMillis = reminder.remindAtMillis.coerceAtLeast(System.currentTimeMillis() + 60_000L),
+                            )
+                            if (launched) {
+                                dueReminderAlert = null
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "No Calendar app available on this device",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.testTag("callback_due_calendar_button"),
+                    ) {
+                        Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add to Calendar instead")
                     }
                 }
             },

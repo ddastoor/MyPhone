@@ -276,6 +276,114 @@ class InCallActivity : ComponentActivity() {
                             CallManager.rejectPrimaryCall(message)
                         }
                     },
+                    onDeclineAndAddCalendar = { delayMinutes, message, viaWhatsApp ->
+                        val number = primaryCall?.number.orEmpty()
+                        val callerName = primaryCall?.displayName.orEmpty()
+                        val remindAt = System.currentTimeMillis() + delayMinutes * 60_000L
+                        val noteText = "Promised callback (${delayMinutes}m)"
+                        if (viaWhatsApp) {
+                            CallManager.rejectPrimaryCall(null)
+                            if (number.isNotBlank()) {
+                                DirectChatHelper.launchWhatsAppWithMessage(
+                                    context = this@InCallActivity,
+                                    rawNumber = number,
+                                    message = message,
+                                    defaultCountryIso = defaultIso,
+                                )
+                            }
+                        } else {
+                            CallManager.rejectPrimaryCall(message)
+                        }
+                        if (number.isNotBlank() && !settings.guestDialerModeEnabled) {
+                            val isLocked = keyguardManager?.isKeyguardLocked == true
+                            val launchedCalendar = if (!isLocked) {
+                                com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                    context = this@InCallActivity,
+                                    phoneNumber = number,
+                                    displayName = callerName,
+                                    noteText = noteText,
+                                    remindAtMillis = remindAt,
+                                )
+                            } else {
+                                false
+                            }
+                            if (!launchedCalendar) {
+                                val saved = app.container.callbackRemindersRepository.scheduleReminder(
+                                    phoneNumber = number,
+                                    displayName = callerName,
+                                    noteText = noteText,
+                                    remindAtMillis = remindAt,
+                                    defaultCountryIso = defaultIso,
+                                )
+                                if (saved != null) {
+                                    CallbackReminderScheduler.schedule(this@InCallActivity, saved)
+                                }
+                                android.widget.Toast.makeText(
+                                    this@InCallActivity,
+                                    if (isLocked) {
+                                        "Screen locked — saved callback reminder in Phone"
+                                    } else {
+                                        "No Calendar app found — saved callback reminder in Phone"
+                                    },
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    },
+                    onDeclineAndAddCalendarAt = { remindAtMillis, message, viaWhatsApp ->
+                        val number = primaryCall?.number.orEmpty()
+                        val callerName = primaryCall?.displayName.orEmpty()
+                        val noteText = "Callback when free"
+                        if (viaWhatsApp) {
+                            CallManager.rejectPrimaryCall(null)
+                            if (number.isNotBlank()) {
+                                DirectChatHelper.launchWhatsAppWithMessage(
+                                    context = this@InCallActivity,
+                                    rawNumber = number,
+                                    message = message,
+                                    defaultCountryIso = defaultIso,
+                                )
+                            }
+                        } else {
+                            CallManager.rejectPrimaryCall(message)
+                        }
+                        if (number.isNotBlank() && !settings.guestDialerModeEnabled) {
+                            val isLocked = keyguardManager?.isKeyguardLocked == true
+                            val launchedCalendar = if (!isLocked) {
+                                com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                    context = this@InCallActivity,
+                                    phoneNumber = number,
+                                    displayName = callerName,
+                                    noteText = noteText,
+                                    remindAtMillis = remindAtMillis,
+                                )
+                            } else {
+                                false
+                            }
+                            if (!launchedCalendar) {
+                                val saved = app.container.callbackRemindersRepository.scheduleReminder(
+                                    phoneNumber = number,
+                                    displayName = callerName,
+                                    noteText = noteText,
+                                    remindAtMillis = remindAtMillis,
+                                    defaultCountryIso = defaultIso,
+                                )
+                                if (saved != null) {
+                                    CallbackReminderScheduler.schedule(this@InCallActivity, saved)
+                                }
+                                android.widget.Toast.makeText(
+                                    this@InCallActivity,
+                                    if (isLocked) {
+                                        "Screen locked — saved callback reminder in Phone"
+                                    } else {
+                                        "No Calendar app found — saved callback reminder in Phone"
+                                    },
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    },
+                    defaultReminderDestination = settings.defaultReminderDestination,
                     calendarCallbackSuggestions = if (redactPrivateContext) emptyList() else calendarSuggestions,
                     quickSnippets = if (redactPrivateContext) emptyList() else allSnippets,
                     talkingPoints = if (redactPrivateContext) emptyList() else matchingTalkingPoints,
@@ -309,6 +417,37 @@ class InCallActivity : ComponentActivity() {
                             )
                             if (saved != null) {
                                 CallbackReminderScheduler.schedule(this@InCallActivity, saved)
+                            }
+                        }
+                    },
+                    onAddNoteReminderToCalendar = { remindAtMillis, noteText ->
+                        if (redactPrivateContext) return@InCallScreen
+                        val number = primaryCall?.number.orEmpty()
+                        val callerName = primaryCall?.displayName.orEmpty()
+                        if (number.isNotBlank()) {
+                            val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                context = this@InCallActivity,
+                                phoneNumber = number,
+                                displayName = callerName,
+                                noteText = noteText.take(80),
+                                remindAtMillis = remindAtMillis,
+                            )
+                            if (!launched) {
+                                val saved = app.container.callbackRemindersRepository.scheduleReminder(
+                                    phoneNumber = number,
+                                    displayName = callerName,
+                                    noteText = noteText.take(80),
+                                    remindAtMillis = remindAtMillis,
+                                    defaultCountryIso = defaultIso,
+                                )
+                                if (saved != null) {
+                                    CallbackReminderScheduler.schedule(this@InCallActivity, saved)
+                                }
+                                android.widget.Toast.makeText(
+                                    this@InCallActivity,
+                                    "No Calendar app found — saved as in-app reminder",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
                             }
                         }
                     },

@@ -103,6 +103,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.StarredCallRecord
 import com.myphone.dialer.data.StarredCallsRepository
 import com.myphone.dialer.data.VoiceCallNote
@@ -227,6 +228,7 @@ fun RecentsScreen(
     calendarSuggestions: List<CalendarCallbackSuggestion> = emptyList(),
     onAddTalkingPoint: ((rawNumber: String, text: String) -> Unit)? = null,
     onLogNotePayment: ((rawNumber: String, displayName: String, amountText: String, currencySymbol: String, noteText: String) -> Unit)? = null,
+    defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
 ) {
     val context = LocalContext.current
     var actionModalKey by remember { mutableStateOf<String?>(null) }
@@ -427,6 +429,22 @@ fun RecentsScreen(
                 },
                 onSnoozeReminder = { id -> onSnoozeReminder?.invoke(id) },
                 onCompleteReminder = { id -> onCompleteReminder?.invoke(id) },
+                onAddReminderToCalendar = { reminder ->
+                    val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                        context = context,
+                        phoneNumber = reminder.phoneNumber,
+                        displayName = reminder.displayName,
+                        noteText = reminder.noteText,
+                        remindAtMillis = reminder.remindAtMillis.coerceAtLeast(System.currentTimeMillis() + 60_000L),
+                    )
+                    if (!launched) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "No Calendar app available on this device",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
             )
         }
 
@@ -546,15 +564,24 @@ fun RecentsScreen(
                                 },
                                 onOpenExtractedCalendar = { startMillis, _ ->
                                     val entry = item.primaryEntry
-                                    val intent = com.myphone.dialer.ui.components.CallbackPresetCalculator.buildCalendarInsertIntent(
+                                    val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                                        context = context,
                                         phoneNumber = entry.number,
                                         displayName = entry.cachedName.orEmpty(),
                                         noteText = entry.note.orEmpty(),
                                         remindAtMillis = startMillis,
                                     )
-                                    actedNoteKeys = actedNoteKeys + "${entry.id}:${entry.note.orEmpty()}"
-                                    runCatching { context.startActivity(intent) }
+                                    if (launched) {
+                                        actedNoteKeys = actedNoteKeys + "${entry.id}:${entry.note.orEmpty()}"
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "No Calendar app available on this device",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
                                 },
+                                defaultReminderDestination = defaultReminderDestination,
                                 onLogExtractedPayment = onLogNotePayment?.let { cb ->
                                     { amountText, currencySymbol, cleanedNote ->
                                         val entry = item.primaryEntry
@@ -1186,6 +1213,7 @@ fun RecentsScreen(
                 onAddTalkingPoint = onAddTalkingPoint?.let { cb ->
                     { text -> cb(entry.number, text) }
                 },
+                defaultDestination = defaultReminderDestination,
             )
         }
     }
@@ -1218,14 +1246,22 @@ fun RecentsScreen(
                     }
                 },
                 onOpenExtractedCalendar = { startMillis, draftText ->
-                    val intent = com.myphone.dialer.ui.components.CallbackPresetCalculator.buildCalendarInsertIntent(
+                    val launched = com.myphone.dialer.ui.components.CallbackPresetCalculator.launchCalendarReminder(
+                        context = context,
                         phoneNumber = entry.number,
                         displayName = entry.cachedName.orEmpty(),
                         noteText = draftText,
                         remindAtMillis = startMillis,
                     )
-                    runCatching { context.startActivity(intent) }
+                    if (!launched) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "No Calendar app available on this device",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 },
+                defaultReminderDestination = defaultReminderDestination,
                 onLogExtractedPayment = onLogNotePayment?.let { cb ->
                     { amountText, currencySymbol, cleanedNote ->
                         cb(entry.number, entry.cachedName.orEmpty(), amountText, currencySymbol, cleanedNote)
@@ -1519,6 +1555,7 @@ internal fun CallNoteEditDialog(
     onScheduleExtractedReminder: ((remindAtMillis: Long, label: String, draftText: String) -> Unit)? = null,
     onOpenExtractedCalendar: ((startMillis: Long, draftText: String) -> Unit)? = null,
     onLogExtractedPayment: ((amountText: String, currencySymbol: String, cleanedNote: String) -> Unit)? = null,
+    defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
 ) {
     var noteDraft by remember(initialNote) { mutableStateOf(initialNote) }
     val extractedActions = remember(noteDraft) { SmartNoteActionExtractor.extract(noteDraft) }
@@ -1555,6 +1592,7 @@ internal fun CallNoteEditDialog(
                             { ms, _ -> cb(ms, noteDraft) }
                         },
                         onLogPayment = onLogExtractedPayment,
+                        defaultReminderDestination = defaultReminderDestination,
                     )
                 }
             }
@@ -1591,6 +1629,7 @@ private fun ActiveRemindersSection(
     onCallReminder: (CallbackReminder) -> Unit,
     onSnoozeReminder: (Long) -> Unit,
     onCompleteReminder: (Long) -> Unit,
+    onAddReminderToCalendar: ((CallbackReminder) -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -1678,6 +1717,16 @@ private fun ActiveRemindersSection(
                     ) {
                         Icon(Icons.Rounded.Snooze, contentDescription = "Snooze 15m", modifier = Modifier.size(18.dp))
                     }
+                    if (onAddReminderToCalendar != null) {
+                        IconButton(
+                            onClick = { onAddReminderToCalendar(reminder) },
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("recents_reminder_calendar_${reminder.id}"),
+                        ) {
+                            Icon(Icons.Rounded.Event, contentDescription = "Add to Calendar", modifier = Modifier.size(18.dp))
+                        }
+                    }
                     IconButton(
                         onClick = { onCompleteReminder(reminder.id) },
                         modifier = Modifier
@@ -1720,6 +1769,7 @@ private fun RecentCallRow(
     onScheduleExtractedReminder: ((remindAtMillis: Long, label: String) -> Unit)? = null,
     onOpenExtractedCalendar: ((startMillis: Long, label: String) -> Unit)? = null,
     onLogExtractedPayment: ((amountText: String, currencySymbol: String, cleanedNote: String) -> Unit)? = null,
+    defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
     onToggleRecordVoiceNote: (() -> Unit)? = null,
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
 ) {
@@ -1906,6 +1956,7 @@ private fun RecentCallRow(
                                     onScheduleReminder = onScheduleExtractedReminder,
                                     onOpenCalendar = onOpenExtractedCalendar,
                                     onLogPayment = onLogExtractedPayment,
+                                    defaultReminderDestination = defaultReminderDestination,
                                 )
                             }
                         }

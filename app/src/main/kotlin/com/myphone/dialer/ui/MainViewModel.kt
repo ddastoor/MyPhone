@@ -1659,6 +1659,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.REMINDED)
     }
 
+    fun markCurrentInQueueRemindedAndAdvance(): Triple<String, String, String>? {
+        val state = _callQueueState.value ?: return null
+        val current = state.currentItem ?: return null
+        _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.REMINDED)
+        return Triple(current.phoneNumber, current.displayName, "From ${state.title}")
+    }
+
+    fun setDefaultReminderDestination(destination: com.myphone.dialer.data.ReminderDestination) {
+        viewModelScope.launch { container.settingsRepository.setDefaultReminderDestination(destination) }
+    }
+
     fun endCallQueue() {
         _callQueueState.value = null
     }

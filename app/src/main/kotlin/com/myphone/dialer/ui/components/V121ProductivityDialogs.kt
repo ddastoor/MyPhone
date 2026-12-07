@@ -87,6 +87,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.ContactCallPref
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.QuickSnippet
+import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.TalkingPointItem
 import com.myphone.dialer.data.VibrationPatternType
 import com.myphone.dialer.domain.notes.ExtractedNoteActions
@@ -524,6 +525,8 @@ fun CallQueueBanner(
     onRemindOneHour: () -> Unit,
     onEndQueue: () -> Unit,
     modifier: Modifier = Modifier,
+    defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
+    onRemindOneHourCalendar: (() -> Unit)? = null,
 ) {
     val current = state.currentItem ?: return
     TonalSurfaceCard(
@@ -600,13 +603,42 @@ fun CallQueueBanner(
                     Spacer(Modifier.width(4.dp))
                     Text("Skip")
                 }
-                OutlinedButton(
-                    onClick = onRemindOneHour,
-                    modifier = Modifier.testTag("call_queue_remind_button"),
-                ) {
-                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Remind 1h")
+                if (defaultReminderDestination == ReminderDestination.DEFAULT_CALENDAR && onRemindOneHourCalendar != null) {
+                    OutlinedButton(
+                        onClick = onRemindOneHourCalendar,
+                        modifier = Modifier.testTag("call_queue_remind_button"),
+                    ) {
+                        Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Calendar 1h")
+                    }
+                    OutlinedButton(
+                        onClick = onRemindOneHour,
+                        modifier = Modifier.testTag("call_queue_remind_in_app_button"),
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("In-app 1h")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onRemindOneHour,
+                        modifier = Modifier.testTag("call_queue_remind_button"),
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Remind 1h")
+                    }
+                    if (onRemindOneHourCalendar != null) {
+                        OutlinedButton(
+                            onClick = onRemindOneHourCalendar,
+                            modifier = Modifier.testTag("call_queue_remind_calendar_button"),
+                        ) {
+                            Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Calendar 1h")
+                        }
+                    }
                 }
             }
         }
@@ -777,6 +809,7 @@ fun SmartNoteActionChipsRow(
     onOpenCalendar: ((startMillis: Long, label: String) -> Unit)? = null,
     onLogPayment: ((amountText: String, currencySymbol: String, cleanedNote: String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
 ) {
     if (!actions.hasAny) return
     Row(
@@ -787,35 +820,46 @@ fun SmartNoteActionChipsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         actions.reminderAction?.let { rem ->
-            if (onScheduleReminder != null) {
-                FilterChip(
-                    selected = false,
-                    onClick = { onScheduleReminder(rem.triggerAtMillis, rem.displayLabel) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Alarm,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    label = { Text("Remind ${rem.displayLabel}") },
-                    modifier = Modifier.testTag("smart_note_action_remind"),
-                )
+            val renderRemindChip = @Composable {
+                if (onScheduleReminder != null) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { onScheduleReminder(rem.triggerAtMillis, rem.displayLabel) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Alarm,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text("Remind ${rem.displayLabel}") },
+                        modifier = Modifier.testTag("smart_note_action_remind"),
+                    )
+                }
             }
-            if (onOpenCalendar != null) {
-                FilterChip(
-                    selected = false,
-                    onClick = { onOpenCalendar(rem.triggerAtMillis, rem.displayLabel) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Event,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    label = { Text("Calendar ${rem.displayLabel}") },
-                    modifier = Modifier.testTag("smart_note_action_calendar"),
-                )
+            val renderCalendarChip = @Composable {
+                if (onOpenCalendar != null) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { onOpenCalendar(rem.triggerAtMillis, rem.displayLabel) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Event,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text("Calendar ${rem.displayLabel}") },
+                        modifier = Modifier.testTag("smart_note_action_calendar"),
+                    )
+                }
+            }
+            if (defaultReminderDestination == ReminderDestination.DEFAULT_CALENDAR) {
+                renderCalendarChip()
+                renderRemindChip()
+            } else {
+                renderRemindChip()
+                renderCalendarChip()
             }
         }
         actions.paymentAction?.let { pay ->

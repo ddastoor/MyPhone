@@ -109,6 +109,14 @@ enum class FlashOnRingMode(
     ALL_CALLS("All incoming calls", "Blink camera torch on every allowed incoming call"),
 }
 
+enum class ReminderDestination(
+    val displayName: String,
+    val description: String,
+) {
+    IN_APP("In-app reminder", "Save inside Phone with local notification alerts"),
+    DEFAULT_CALENDAR("Default Calendar app", "Open pre-filled event in your default Calendar app"),
+}
+
 data class AppSettings(
     val blockUnknownPrivate: Boolean = false,
     val allowContactsBypassPatterns: Boolean = true,
@@ -176,6 +184,7 @@ data class AppSettings(
     val dailyDigestMinute: Int = 30,
     val safeExitCallerName: String = "Office",
     val safeExitDelaySeconds: Int = 30,
+    val defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
     val lastVaultBackupAtMillis: Long = 0L,
     val vaultBackupNudgeDismissedAtMillis: Long = 0L,
 ) {
@@ -534,6 +543,10 @@ class SettingsRepository(
         delaySeconds?.let { prefs[KEY_SAFE_EXIT_DELAY_SECONDS] = it.coerceIn(5, 600) }
     }
 
+    suspend fun setDefaultReminderDestination(destination: ReminderDestination) = updatePreference { prefs ->
+        prefs[KEY_DEFAULT_REMINDER_DESTINATION] = destination.name
+    }
+
     suspend fun markVaultBackedUp(timestampMillis: Long = System.currentTimeMillis()) = updatePreference { prefs ->
         prefs[KEY_LAST_VAULT_BACKUP_AT] = timestampMillis
     }
@@ -568,6 +581,8 @@ class SettingsRepository(
             ?: CallDurationNudgeMode.THIRTY_AND_FIFTY_FIVE
         val flashMode = FlashOnRingMode.entries.firstOrNull { it.name == dto.flashOnRingMode }
             ?: FlashOnRingMode.OFF
+        val reminderDest = ReminderDestination.entries.firstOrNull { it.name == dto.defaultReminderDestination }
+            ?: ReminderDestination.IN_APP
         val normWorkStart = ((dto.workSimQuietStartMinute % 1440) + 1440) % 1440
         val normWorkEnd = ((dto.workSimQuietEndMinute % 1440) + 1440) % 1440
 
@@ -637,6 +652,7 @@ class SettingsRepository(
             prefs[KEY_DAILY_DIGEST_MINUTE] = dto.dailyDigestMinute.coerceIn(0, 59)
             prefs[KEY_SAFE_EXIT_CALLER_NAME] = dto.safeExitCallerName.trim().ifBlank { "Office" }
             prefs[KEY_SAFE_EXIT_DELAY_SECONDS] = dto.safeExitDelaySeconds.coerceIn(5, 600)
+            prefs[KEY_DEFAULT_REMINDER_DESTINATION] = reminderDest.name
         }
     }
 
@@ -693,6 +709,10 @@ class SettingsRepository(
         val flashOnRingMode = prefs[KEY_FLASH_ON_RING_MODE]?.let { name ->
             FlashOnRingMode.entries.firstOrNull { it.name == name }
         } ?: FlashOnRingMode.OFF
+
+        val defaultReminderDest = prefs[KEY_DEFAULT_REMINDER_DESTINATION]?.let { name ->
+            ReminderDestination.entries.firstOrNull { it.name == name }
+        } ?: ReminderDestination.IN_APP
 
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
@@ -763,6 +783,7 @@ class SettingsRepository(
             dailyDigestMinute = (prefs[KEY_DAILY_DIGEST_MINUTE] ?: 30).coerceIn(0, 59),
             safeExitCallerName = (prefs[KEY_SAFE_EXIT_CALLER_NAME] ?: "Office").ifBlank { "Office" },
             safeExitDelaySeconds = (prefs[KEY_SAFE_EXIT_DELAY_SECONDS] ?: 30).coerceIn(5, 600),
+            defaultReminderDestination = defaultReminderDest,
             lastVaultBackupAtMillis = prefs[KEY_LAST_VAULT_BACKUP_AT] ?: 0L,
             vaultBackupNudgeDismissedAtMillis = prefs[KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT] ?: 0L,
         )
@@ -835,6 +856,7 @@ class SettingsRepository(
         private val KEY_DAILY_DIGEST_MINUTE = intPreferencesKey("daily_digest_minute")
         private val KEY_SAFE_EXIT_CALLER_NAME = stringPreferencesKey("safe_exit_caller_name")
         private val KEY_SAFE_EXIT_DELAY_SECONDS = intPreferencesKey("safe_exit_delay_seconds")
+        private val KEY_DEFAULT_REMINDER_DESTINATION = stringPreferencesKey("default_reminder_destination")
         private val KEY_LAST_VAULT_BACKUP_AT = longPreferencesKey("last_vault_backup_at_millis")
         private val KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT = longPreferencesKey("vault_backup_nudge_dismissed_at_millis")
     }

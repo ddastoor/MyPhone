@@ -107,6 +107,7 @@ import com.myphone.dialer.data.FlashOnRingMode
 import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.QuickSnippet
+import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.UpcomingMeetingDialIn
@@ -255,6 +256,7 @@ fun SettingsScreen(
     onConsumeOpenDriveBackupHub: (() -> Unit)? = null,
     onStorePendingSafExport: ((Set<VaultBackupCategory>, String?) -> Unit)? = null,
     onConsumePendingSafExport: (() -> Pair<Set<VaultBackupCategory>, String?>?)? = null,
+    onSetDefaultReminderDestination: (ReminderDestination) -> Unit = {},
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -281,6 +283,7 @@ fun SettingsScreen(
     var showMyCardDialog by remember { mutableStateOf(false) }
     var showWorkSimQuietDialog by remember { mutableStateOf(false) }
     var showFlashOnRingDialog by remember { mutableStateOf(false) }
+    var showReminderDestinationDialog by remember { mutableStateOf(false) }
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
@@ -436,7 +439,7 @@ fun SettingsScreen(
     )
     val showSoundsSection = matchesSettingsSection(
         title = "Sounds & calling",
-        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800",
+        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default",
         query = settingsSearchQuery,
     )
     val showDeviceSection = matchesSettingsSection(
@@ -1144,6 +1147,17 @@ fun SettingsScreen(
                             onSetAutoSilenceDuringMeetings(enabled)
                         },
                         modifier = Modifier.testTag("settings_auto_silence_meetings_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Default reminder destination",
+                        subtitle = "${settings.defaultReminderDestination.displayName} — ${settings.defaultReminderDestination.description}",
+                        onClick = { showReminderDestinationDialog = true },
+                        modifier = Modifier.testTag("settings_reminder_destination_row"),
                     )
                 }
                 }
@@ -2684,6 +2698,58 @@ fun SettingsScreen(
                 TextButton(onClick = { showWorkSimQuietDialog = false }) {
                     Text("Cancel")
                 }
+            },
+        )
+    }
+
+    if (showReminderDestinationDialog) {
+        AlertDialog(
+            onDismissRequest = { showReminderDestinationDialog = false },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("Default reminder destination") },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("settings_reminder_destination_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ReminderDestination.entries.forEach { dest ->
+                        val optionTag = when (dest) {
+                            ReminderDestination.IN_APP -> "settings_reminder_dest_in_app"
+                            ReminderDestination.DEFAULT_CALENDAR -> "settings_reminder_dest_default_calendar"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSetDefaultReminderDestination(dest)
+                                    showReminderDestinationDialog = false
+                                }
+                                .padding(vertical = 4.dp)
+                                .testTag(optionTag),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.defaultReminderDestination == dest,
+                                onClick = {
+                                    onSetDefaultReminderDestination(dest)
+                                    showReminderDestinationDialog = false
+                                },
+                            )
+                            Column {
+                                Text(dest.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    dest.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showReminderDestinationDialog = false }) { Text("Close") }
             },
         )
     }
