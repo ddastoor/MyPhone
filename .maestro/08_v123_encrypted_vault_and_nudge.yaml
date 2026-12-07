@@ -1,0 +1,60 @@
+appId: com.myphone.dialer
+tags:
+  - v123
+  - regression
+---
+- launchApp
+- assertVisible:
+    id: "search_bar_lens_button"
+
+# Navigate to Settings -> Insights & Vault backup
+- tapOn: "More options"
+- tapOn: "Settings"
+- assertVisible: "Settings"
+- scrollUntilVisible:
+    element:
+      id: "settings_export_vault_button"
+    direction: DOWN
+    speed: 65
+    timeout: 40000
+- assertVisible: "Export MyPhone Vault (.myphone / .json)"
+
+# Open Encrypted Vault Export dialog & verify passphrase validation
+- tapOn:
+    id: "settings_export_vault_button"
+- assertVisible:
+    id: "vault_passphrase_export_dialog"
+- assertVisible: "Encrypt MyPhone Vault"
+- tapOn:
+    id: "vault_export_passphrase_input"
+- inputText: "short"
+- assertVisible:
+    id: "vault_export_validation_error"
+- tapOn:
+    id: "vault_export_confirm_input"
+- inputText: "mismatch"
+- assertVisible:
+    id: "vault_export_validation_error"
+- tapOn: "Cancel"
+- assertNotVisible:
+    id: "vault_passphrase_export_dialog"
+
+# Verify Google Drive encrypted vault flow also opens the passphrase dialog
+- scrollUntilVisible:
+    element:
+      id: "settings_save_vault_drive_button"
+    direction: DOWN
+    speed: 65
+    timeout: 20000
+- tapOn:
+    id: "settings_save_vault_drive_button"
+- assertVisible:
+    id: "vault_passphrase_export_dialog"
+- assertVisible: "Save Encrypted Vault to Drive"
+- assertVisible: "Save Unencrypted (.json)"
+- tapOn: "Cancel"
+- assertNotVisible:
+    id: "vault_passphrase_export_dialog"
+- tapOn: "Back"
+- assertVisible:
+    id: "search_bar_lens_button"

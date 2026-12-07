@@ -6,6 +6,7 @@ flows:
   - 05_v120_power_features_and_modals.yaml
   - 06_v121_ten_new_features.yaml
   - 07_v122_digest_timeline_safe_exit.yaml
+  - 08_v123_encrypted_vault_and_nudge.yaml
 executionOrder:
   continueOnFailure: true
   flowsOrder:
@@ -16,3 +17,4 @@ executionOrder:
     - 05_v120_power_features_and_modals
     - 06_v121_ten_new_features
     - 07_v122_digest_timeline_safe_exit
+    - 08_v123_encrypted_vault_and_nudge

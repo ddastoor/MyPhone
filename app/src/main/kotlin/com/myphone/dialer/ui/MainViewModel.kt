@@ -1015,7 +1015,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.settingsRepository.setAutoSilenceUnknownDuringMeetings(enabled)
     }
 
-    fun buildVaultBackupJson(): String = container.vaultBackupRepository.exportVaultJson()
+    fun buildVaultBackupJson(): String {
+        val json = container.vaultBackupRepository.exportVaultJson()
+        viewModelScope.launch { container.settingsRepository.markVaultBackedUp() }
+        return json
+    }
+
+    fun buildEncryptedVaultBackupJson(passphrase: String): Result<String> {
+        val result = container.vaultBackupRepository.exportEncryptedVaultJson(passphrase)
+        if (result.isSuccess) {
+            viewModelScope.launch { container.settingsRepository.markVaultBackedUp() }
+        }
+        return result
+    }
+
+    fun dismissVaultBackupNudge() {
+        viewModelScope.launch { container.settingsRepository.dismissVaultBackupNudge() }
+    }
+
+    fun hasLocalVaultData(): Boolean =
+        container.blockedNumbersRepository.getRulesSnapshot().isNotEmpty() ||
+            container.callNotesRepository.getNotesSnapshot().isNotEmpty() ||
+            container.paymentLedgerRepository.readAll().isNotEmpty() ||
+            container.quickSnippetsRepository.getAllSnapshot().isNotEmpty() ||
+            container.talkingPointsRepository.getAllSnapshot().isNotEmpty() ||
+            container.callbackRemindersRepository.getAllRemindersSnapshot().isNotEmpty()
 
     fun dismissOccasion(dismissKey: String) {
         _dismissedOccasionKeys.value = _dismissedOccasionKeys.value + dismissKey
@@ -1122,18 +1146,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshSystemSurfaces()
     }
 
-    // MyPhone Vault SAF export / import
-    suspend fun exportVaultToUri(uri: Uri): Result<VaultExportSummary> = withContext(Dispatchers.IO) {
+    // MyPhone Vault SAF export / import (supports both encrypted .myphone and legacy .json)
+    suspend fun exportVaultToUri(
+        uri: Uri,
+        passphrase: String? = null,
+    ): Result<VaultExportSummary> = withContext(Dispatchers.IO) {
         container.vaultBackupRepository.exportVaultToUri(
             contentResolver = app.contentResolver,
             uri = uri,
+            passphrase = passphrase,
         )
     }
 
-    suspend fun importVaultFromUri(uri: Uri): Result<VaultImportSummary> = withContext(Dispatchers.IO) {
+    suspend fun importVaultFromUri(
+        uri: Uri,
+        passphrase: String? = null,
+    ): Result<VaultImportSummary> = withContext(Dispatchers.IO) {
         val result = container.vaultBackupRepository.importVaultFromUri(
             contentResolver = app.contentResolver,
             uri = uri,
+            passphrase = passphrase,
         )
         if (result.isSuccess) {
             container.contactsRepository.refresh()
@@ -1146,8 +1178,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.stayInTouchRepository.refresh()
             container.callbackRemindersRepository.refresh()
             CallbackReminderScheduler.syncPendingReminders(app, container.callbackRemindersRepository)
+            val updated = container.settingsRepository.readSnapshotBlocking()
+            com.myphone.dialer.telecom.DailyDigestScheduler.syncSchedule(
+                context = app,
+                enabled = updated.dailyDigestEnabled,
+                hour = updated.dailyDigestHour,
+                minute = updated.dailyDigestMinute,
+            )
             container.contactUpiRepository.refresh()
             container.contactTagsRepository.refresh()
+            container.starredCallsRepository.refresh()
+            container.paymentLedgerRepository.refresh()
+            container.quickSnippetsRepository.refresh()
+            container.talkingPointsRepository.refresh()
+            container.contactCallPrefsRepository.refresh()
             container.callLogRepository.refresh()
         }
         result

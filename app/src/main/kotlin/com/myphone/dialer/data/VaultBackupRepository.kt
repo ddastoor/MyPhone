@@ -513,11 +513,32 @@ class VaultBackupRepository(
         return json.encodeToString(payload)
     }
 
-    fun exportVaultToStream(outputStream: OutputStream): VaultExportSummary {
+    fun exportEncryptedVaultJson(
+        passphrase: String,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Result<String> {
+        val plain = exportVaultJson(nowMillis)
+        return VaultCryptoCodec.encrypt(plain, passphrase)
+    }
+
+    fun exportVaultToStream(
+        outputStream: OutputStream,
+        passphrase: String? = null,
+    ): VaultExportSummary {
         val nowMillis = System.currentTimeMillis()
-        val encoded = exportVaultJson(nowMillis).toByteArray(Charsets.UTF_8)
+        val payloadText = if (passphrase != null) {
+            exportEncryptedVaultJson(passphrase, nowMillis).getOrThrow()
+        } else {
+            exportVaultJson(nowMillis)
+        }
+        val encoded = payloadText.toByteArray(Charsets.UTF_8)
         outputStream.write(encoded)
         outputStream.flush()
+        runCatching {
+            runBlocking(Dispatchers.IO) {
+                settingsRepository.markVaultBackedUp(nowMillis)
+            }
+        }
         return VaultExportSummary(
             blockRulesCount = blockedNumbersRepository.getRulesSnapshot().size,
             ivrShortcutsCount = ivrShortcutsRepository.getShortcutsSnapshot().size,
@@ -541,17 +562,24 @@ class VaultBackupRepository(
         )
     }
 
-    fun exportVaultToFile(file: File): Result<VaultExportSummary> = runCatching {
+    fun exportVaultToFile(
+        file: File,
+        passphrase: String? = null,
+    ): Result<VaultExportSummary> = runCatching {
         file.parentFile?.mkdirs()
         FileOutputStream(file, false).use { stream ->
-            exportVaultToStream(stream)
+            exportVaultToStream(stream, passphrase)
         }
     }
 
-    fun exportVaultToUri(contentResolver: ContentResolver, uri: Uri): Result<VaultExportSummary> {
+    fun exportVaultToUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        passphrase: String? = null,
+    ): Result<VaultExportSummary> {
         if (uri.scheme == ContentResolver.SCHEME_FILE) {
             val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
-            return exportVaultToFile(File(path))
+            return exportVaultToFile(File(path), passphrase)
         }
         return runCatching {
             val stream = runCatching { contentResolver.openOutputStream(uri, "wt") }
@@ -559,14 +587,27 @@ class VaultBackupRepository(
                 .recoverCatching { contentResolver.openOutputStream(uri) }
                 .getOrNull()
                 ?: throw IOException("Unable to open destination file for writing")
-            stream.use { exportVaultToStream(it) }
+            stream.use { exportVaultToStream(it, passphrase) }
         }
     }
 
-    fun importVaultJson(jsonString: String): Result<VaultImportSummary> {
-        val cleaned = jsonString.removePrefix("\uFEFF").trim()
-        if (cleaned.isEmpty()) {
+    fun importVaultJson(
+        jsonString: String,
+        passphrase: String? = null,
+    ): Result<VaultImportSummary> {
+        val rawCleaned = jsonString.removePrefix("\uFEFF").trim()
+        if (rawCleaned.isEmpty()) {
             return Result.failure(IllegalArgumentException("Vault backup is empty"))
+        }
+        val cleaned = if (VaultCryptoCodec.isEncryptedEnvelope(rawCleaned)) {
+            if (passphrase == null) {
+                return Result.failure(VaultPassphraseRequiredException())
+            }
+            VaultCryptoCodec.decrypt(rawCleaned, passphrase).getOrElse { err ->
+                return Result.failure(err)
+            }
+        } else {
+            rawCleaned
         }
         val payload = runCatching {
             json.decodeFromString<MyPhoneVaultPayload>(cleaned)
@@ -802,7 +843,7 @@ class VaultBackupRepository(
         }
     }
 
-    fun importVaultFromStream(inputStream: InputStream): Result<VaultImportSummary> {
+    fun readRawVaultFromStream(inputStream: InputStream): Result<String> {
         val buffer = ByteArray(8192)
         val out = ByteArrayOutputStream()
         var totalBytes = 0
@@ -821,16 +862,47 @@ class VaultBackupRepository(
         if (text.isEmpty()) {
             return Result.failure(IllegalArgumentException("Selected Vault file is empty"))
         }
-        return importVaultJson(text)
+        return Result.success(text)
     }
 
-    fun importVaultFromFile(file: File): Result<VaultImportSummary> {
+    fun readRawVaultFromUri(contentResolver: ContentResolver, uri: Uri): Result<String> {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
+            val file = File(path)
+            if (!file.exists() || !file.isFile) {
+                return Result.failure(FileNotFoundException("Vault backup file not found"))
+            }
+            return runCatching {
+                FileInputStream(file).use { readRawVaultFromStream(it) }
+            }.fold(onSuccess = { it }, onFailure = { Result.failure(it) })
+        }
+        val stream = runCatching { contentResolver.openInputStream(uri) }.getOrElse {
+            return Result.failure(it)
+        } ?: return Result.failure(IOException("Unable to open selected Vault file"))
+
+        return runCatching {
+            stream.use { readRawVaultFromStream(it) }
+        }.fold(onSuccess = { it }, onFailure = { Result.failure(it) })
+    }
+
+    fun importVaultFromStream(
+        inputStream: InputStream,
+        passphrase: String? = null,
+    ): Result<VaultImportSummary> {
+        val text = readRawVaultFromStream(inputStream).getOrElse { return Result.failure(it) }
+        return importVaultJson(text, passphrase)
+    }
+
+    fun importVaultFromFile(
+        file: File,
+        passphrase: String? = null,
+    ): Result<VaultImportSummary> {
         if (!file.exists() || !file.isFile) {
             return Result.failure(FileNotFoundException("Vault backup file not found"))
         }
         return runCatching {
             FileInputStream(file).use { stream ->
-                importVaultFromStream(stream)
+                importVaultFromStream(stream, passphrase)
             }
         }.fold(
             onSuccess = { it },
@@ -838,17 +910,21 @@ class VaultBackupRepository(
         )
     }
 
-    fun importVaultFromUri(contentResolver: ContentResolver, uri: Uri): Result<VaultImportSummary> {
+    fun importVaultFromUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        passphrase: String? = null,
+    ): Result<VaultImportSummary> {
         if (uri.scheme == ContentResolver.SCHEME_FILE) {
             val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
-            return importVaultFromFile(File(path))
+            return importVaultFromFile(File(path), passphrase)
         }
         val stream = runCatching { contentResolver.openInputStream(uri) }.getOrElse {
             return Result.failure(it)
         } ?: return Result.failure(IOException("Unable to open selected Vault file"))
 
         return runCatching {
-            stream.use { importVaultFromStream(it) }
+            stream.use { importVaultFromStream(it, passphrase) }
         }.fold(
             onSuccess = { it },
             onFailure = { Result.failure(it) },
@@ -926,6 +1002,9 @@ class VaultBackupRepository(
     companion object {
         const val CURRENT_VAULT_VERSION = 1
         const val DEFAULT_EXPORT_FILENAME = "myphone-vault-backup.json"
+        const val DEFAULT_ENCRYPTED_EXPORT_FILENAME = "myphone-vault-backup.myphone"
         const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
     }
 }
+
+class VaultPassphraseRequiredException : IllegalStateException("Vault backup is encrypted and requires a passphrase")

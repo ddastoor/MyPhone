@@ -176,6 +176,8 @@ data class AppSettings(
     val dailyDigestMinute: Int = 30,
     val safeExitCallerName: String = "Office",
     val safeExitDelaySeconds: Int = 30,
+    val lastVaultBackupAtMillis: Long = 0L,
+    val vaultBackupNudgeDismissedAtMillis: Long = 0L,
 ) {
     fun isStrictFocusShieldActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         strictFocusShieldEnabled && (strictFocusShieldUntilMillis == 0L || nowMillis < strictFocusShieldUntilMillis)
@@ -532,6 +534,14 @@ class SettingsRepository(
         delaySeconds?.let { prefs[KEY_SAFE_EXIT_DELAY_SECONDS] = it.coerceIn(5, 600) }
     }
 
+    suspend fun markVaultBackedUp(timestampMillis: Long = System.currentTimeMillis()) = updatePreference { prefs ->
+        prefs[KEY_LAST_VAULT_BACKUP_AT] = timestampMillis
+    }
+
+    suspend fun dismissVaultBackupNudge(timestampMillis: Long = System.currentTimeMillis()) = updatePreference { prefs ->
+        prefs[KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT] = timestampMillis
+    }
+
     suspend fun applyVaultSettings(dto: VaultAppSettingsDto) {
         val normStart = ((dto.customScheduleStartMinute % 1440) + 1440) % 1440
         val normEnd = ((dto.customScheduleEndMinute % 1440) + 1440) % 1440
@@ -753,6 +763,8 @@ class SettingsRepository(
             dailyDigestMinute = (prefs[KEY_DAILY_DIGEST_MINUTE] ?: 30).coerceIn(0, 59),
             safeExitCallerName = (prefs[KEY_SAFE_EXIT_CALLER_NAME] ?: "Office").ifBlank { "Office" },
             safeExitDelaySeconds = (prefs[KEY_SAFE_EXIT_DELAY_SECONDS] ?: 30).coerceIn(5, 600),
+            lastVaultBackupAtMillis = prefs[KEY_LAST_VAULT_BACKUP_AT] ?: 0L,
+            vaultBackupNudgeDismissedAtMillis = prefs[KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT] ?: 0L,
         )
     }
 
@@ -823,5 +835,7 @@ class SettingsRepository(
         private val KEY_DAILY_DIGEST_MINUTE = intPreferencesKey("daily_digest_minute")
         private val KEY_SAFE_EXIT_CALLER_NAME = stringPreferencesKey("safe_exit_caller_name")
         private val KEY_SAFE_EXIT_DELAY_SECONDS = intPreferencesKey("safe_exit_delay_seconds")
+        private val KEY_LAST_VAULT_BACKUP_AT = longPreferencesKey("last_vault_backup_at_millis")
+        private val KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT = longPreferencesKey("vault_backup_nudge_dismissed_at_millis")
     }
 }

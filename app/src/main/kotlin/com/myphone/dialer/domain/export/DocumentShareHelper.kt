@@ -236,14 +236,16 @@ object DocumentShareHelper {
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             return false
         }
+        val isEncrypted = fileName.endsWith(".myphone", ignoreCase = true)
+        val mimeType = if (isEncrypted) "application/octet-stream" else "application/json"
         val uri = writeExportFileAndGetUri(context, fileName, jsonContent)
         if (uri == null) {
             val msg = "Unable to prepare Vault backup file"
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             return false
         }
-        val title = "MyPhone Vault Backup"
-        val driveIntent = buildSaveToDriveIntent(uri, "application/json", title, GOOGLE_DRIVE_PACKAGE)
+        val title = if (isEncrypted) "MyPhone Encrypted Vault Backup" else "MyPhone Vault Backup"
+        val driveIntent = buildSaveToDriveIntent(uri, mimeType, title, GOOGLE_DRIVE_PACKAGE)
         if (isResolvable(context, driveIntent)) {
             val started = runCatching {
                 context.startActivity(driveIntent)
@@ -251,7 +253,7 @@ object DocumentShareHelper {
             }.getOrDefault(false)
             if (started) return true
         }
-        val fallback = buildSaveToDriveIntent(uri, "application/json", title, packageName = null)
+        val fallback = buildSaveToDriveIntent(uri, mimeType, title, packageName = null)
         val chooserOk = runCatching {
             val chooser = Intent.createChooser(fallback, "Save Vault backup to Drive").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -143,6 +143,7 @@ import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
+import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoiceNotesRepository
 import kotlin.math.abs
@@ -1018,6 +1019,46 @@ fun MainPhoneScreen(
                     onOpenDailyDigestPreview = { showDailyDigestDialog = true },
                     onSetSafeExitDefaults = viewModel::setSafeExitDefaults,
                     onOpenSafeExitDialog = { showSafeExitDialog = true },
+                    onExportEncryptedVaultToUri = { uri, passphrase ->
+                        viewModel.exportVaultToUri(uri, passphrase)
+                    },
+                    onImportEncryptedVaultFromUri = { uri, passphrase ->
+                        viewModel.importVaultFromUri(uri, passphrase)
+                    },
+                    onSaveEncryptedVaultToDrive = { passphrase ->
+                        viewModel.buildEncryptedVaultBackupJson(passphrase).fold(
+                            onSuccess = { encrypted ->
+                                DocumentShareHelper.launchSaveVaultToDrive(
+                                    context = context,
+                                    jsonContent = encrypted,
+                                    fileName = VaultBackupRepository.DEFAULT_ENCRYPTED_EXPORT_FILENAME,
+                                )
+                            },
+                            onFailure = { err ->
+                                Toast.makeText(
+                                    context,
+                                    err.message ?: "Unable to encrypt Vault backup",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        )
+                    },
+                    hasLocalVaultData = remember(
+                        blockRules,
+                        callNotes,
+                        paymentLedger,
+                        quickSnippets,
+                        talkingPoints,
+                        activeReminders,
+                    ) {
+                        blockRules.isNotEmpty() ||
+                            callNotes.isNotEmpty() ||
+                            paymentLedger.isNotEmpty() ||
+                            quickSnippets.isNotEmpty() ||
+                            talkingPoints.isNotEmpty() ||
+                            activeReminders.isNotEmpty()
+                    },
+                    onDismissVaultBackupNudge = viewModel::dismissVaultBackupNudge,
                 )
             }
 

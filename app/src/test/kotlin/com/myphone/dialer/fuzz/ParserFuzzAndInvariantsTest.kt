@@ -13,6 +13,7 @@ import com.myphone.dialer.data.SpamReputationRepository
 import com.myphone.dialer.data.SpeedDialRepository
 import com.myphone.dialer.data.StayInTouchRepository
 import com.myphone.dialer.data.VaultBackupRepository
+import com.myphone.dialer.data.VaultCryptoCodec
 import com.myphone.dialer.data.db.AppDatabaseHelper
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
@@ -177,6 +178,7 @@ class ParserFuzzAndInvariantsTest {
         badPayloads.forEach { payload ->
             // Must return clean Result/failure or safely default — NEVER throw an uncaught exception!
             runCatching { vault.importVaultJson(payload) }
+            VaultCryptoCodec.decrypt(payload, "fuzz-passphrase")
         }
         db.close()
     }
