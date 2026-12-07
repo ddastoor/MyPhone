@@ -244,6 +244,7 @@ fun InCallScreen(
     var showQuickReplies by remember { mutableStateOf(false) }
     var showAudioRoutes by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
+    var privacyDropActive by remember(primary?.id) { mutableStateOf(false) }
     var showSnippetsDialog by remember { mutableStateOf(false) }
     var showAddTalkingPointDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
@@ -667,6 +668,51 @@ fun InCallScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (state.audioRoute == AudioRouteOption.SPEAKER || privacyDropActive) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (privacyDropActive) InCallButtonActiveContainer else Color(0xFFFCE8E6),
+                                    border = if (privacyDropActive) null else myPhoneCardBorder(Color(0xFFC5221F).copy(alpha = 0.22f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 28.dp, max = 34.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            if (!privacyDropActive) {
+                                                if (!state.isMuted) onToggleMute()
+                                                onSelectAudioRoute(AudioRouteOption.EARPIECE)
+                                                privacyDropActive = true
+                                            } else {
+                                                if (state.isMuted) onToggleMute()
+                                                onSelectAudioRoute(AudioRouteOption.SPEAKER)
+                                                privacyDropActive = false
+                                            }
+                                        }
+                                        .testTag("incall_privacy_drop_button"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (privacyDropActive) {
+                                                Icons.AutoMirrored.Rounded.VolumeUp
+                                            } else {
+                                                Icons.Rounded.MicOff
+                                            },
+                                            contentDescription = if (privacyDropActive) "Restore speaker" else "Privacy drop: mute and switch to earpiece",
+                                            tint = if (privacyDropActive) InCallButtonActiveContent else Color(0xFFC5221F),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = if (privacyDropActive) "Restore Speaker" else "Privacy",
+                                            color = if (privacyDropActive) InCallButtonActiveContent else Color(0xFFC5221F),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = if (currentNote.isNotBlank()) InCallButtonActiveContainer else InCallButtonContainer,

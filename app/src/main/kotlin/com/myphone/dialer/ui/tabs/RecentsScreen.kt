@@ -235,6 +235,11 @@ fun RecentsScreen(
     onOpenQuickAliasReview: (() -> Unit)? = null,
     onOpenQuickAliasForNumber: ((String) -> Unit)? = null,
     onExpectCallForNumber: ((number: String, label: String) -> Unit)? = null,
+    missedTriageCount: Int = 0,
+    onOpenMissedTriage: (() -> Unit)? = null,
+    onPolitePing: ((number: String) -> Unit)? = null,
+    onSmartCopy: ((number: String, displayName: String) -> Unit)? = null,
+    onDialPrivately: ((number: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var actionModalKey by remember { mutableStateOf<String?>(null) }
@@ -424,6 +429,57 @@ fun RecentsScreen(
                 onSendWish = onSendOccasionWish,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+        }
+
+        if (missedTriageCount >= 2 && onOpenMissedTriage != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                border = myPhoneSubtleBorder(MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clickable { onOpenMissedTriage() }
+                    .testTag("recents_missed_triage_banner"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.CallMissed,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Triage $missedTriageCount unreturned missed calls",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Call back, ping \"Just saw your call\", remind later, or clear",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(
+                        onClick = { onOpenMissedTriage() },
+                        modifier = Modifier.testTag("recents_missed_triage_button"),
+                    ) {
+                        Text("Triage")
+                    }
+                }
+            }
         }
 
         if (dueQuickAliases.isNotEmpty() && onOpenQuickAliasReview != null) {
@@ -740,6 +796,39 @@ fun RecentsScreen(
                             testTag = "recent_direct_chat_button",
                         ),
                     )
+                    if (onPolitePing != null && entry.number.isNotBlank()) {
+                        add(
+                            ActionPopupItem(
+                                label = "Ping: \"Free to talk?\"",
+                                icon = Icons.AutoMirrored.Rounded.Message,
+                                onClick = { onPolitePing(entry.number) },
+                                testTag = "recent_polite_ping_button",
+                            ),
+                        )
+                    }
+                    if (onSmartCopy != null && entry.number.isNotBlank()) {
+                        add(
+                            ActionPopupItem(
+                                label = "Smart Copy (Forms / E.164)",
+                                icon = Icons.Rounded.ContentCopy,
+                                onClick = { onSmartCopy(entry.number, entry.cachedName.orEmpty()) },
+                                testTag = "recent_smart_copy_button",
+                            ),
+                        )
+                    }
+                    if (onDialPrivately != null &&
+                        entry.number.isNotBlank() &&
+                        !PhoneNumberNormalizer.isEmergencyNumber(entry.number)
+                    ) {
+                        add(
+                            ActionPopupItem(
+                                label = "Dial Privately (No History)",
+                                icon = Icons.Rounded.Call,
+                                onClick = { onDialPrivately(entry.number) },
+                                testTag = "recent_dial_privately_button",
+                            ),
+                        )
+                    }
                     if (onScheduleReminder != null) {
                         add(
                             ActionPopupItem(
@@ -1660,6 +1749,11 @@ internal fun CallNoteEditDialog(
     onOpenQuickAliasReview: (() -> Unit)? = null,
     onOpenQuickAliasForNumber: ((String) -> Unit)? = null,
     onExpectCallForNumber: ((number: String, label: String) -> Unit)? = null,
+    missedTriageCount: Int = 0,
+    onOpenMissedTriage: (() -> Unit)? = null,
+    onPolitePing: ((number: String) -> Unit)? = null,
+    onSmartCopy: ((number: String, displayName: String) -> Unit)? = null,
+    onDialPrivately: ((number: String) -> Unit)? = null,
 ) {
     var noteDraft by remember(initialNote) { mutableStateOf(initialNote) }
     val extractedActions = remember(noteDraft) { SmartNoteActionExtractor.extract(noteDraft) }

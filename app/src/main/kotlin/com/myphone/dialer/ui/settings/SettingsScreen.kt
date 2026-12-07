@@ -107,6 +107,7 @@ import com.myphone.dialer.data.FlashOnRingMode
 import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.QuickSnippet
+import com.myphone.dialer.data.AccidentalDialGuardMode
 import com.myphone.dialer.data.QuickAliasReminderCadence
 import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.SpeedDialEntry
@@ -260,6 +261,9 @@ fun SettingsScreen(
     onSetDefaultReminderDestination: (ReminderDestination) -> Unit = {},
     onSetInternationalQuietHoursGuard: (Boolean) -> Unit = {},
     onSetDefaultQuickAliasCadence: (QuickAliasReminderCadence) -> Unit = {},
+    onSetAccidentalDialGuardMode: (AccidentalDialGuardMode) -> Unit = {},
+    onSetPolitePingMessage: (String) -> Unit = {},
+    onSetKeepScreenAwakeOnKeypadOrHold: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -288,6 +292,8 @@ fun SettingsScreen(
     var showFlashOnRingDialog by remember { mutableStateOf(false) }
     var showReminderDestinationDialog by remember { mutableStateOf(false) }
     var showQuickAliasCadenceDialog by remember { mutableStateOf(false) }
+    var showAccidentalDialGuardDialog by remember { mutableStateOf(false) }
+    var showPolitePingDialog by remember { mutableStateOf(false) }
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
@@ -1185,6 +1191,40 @@ fun SettingsScreen(
                         subtitle = "${settings.defaultQuickAliasCadence.displayName} — ${settings.defaultQuickAliasCadence.description}",
                         onClick = { showQuickAliasCadenceDialog = true },
                         modifier = Modifier.testTag("settings_quick_alias_cadence_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Accidental dial guard",
+                        subtitle = "${settings.accidentalDialGuardMode.displayName} — ${settings.accidentalDialGuardMode.description}",
+                        onClick = { showAccidentalDialGuardDialog = true },
+                        modifier = Modifier.testTag("settings_accidental_dial_guard_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "\"Free to talk?\" polite ping message",
+                        subtitle = settings.politePingMessage,
+                        onClick = { showPolitePingDialog = true },
+                        modifier = Modifier.testTag("settings_polite_ping_message_row"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Keep screen awake on keypad & hold",
+                        subtitle = "Prevent screen lock while using the in-call keypad or waiting on hold",
+                        checked = settings.keepScreenAwakeOnKeypadOrHold,
+                        onCheckedChange = onSetKeepScreenAwakeOnKeypadOrHold,
+                        modifier = Modifier.testTag("settings_keep_screen_awake_switch"),
                     )
                 }
                 }
@@ -2825,6 +2865,88 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showQuickAliasCadenceDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showAccidentalDialGuardDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccidentalDialGuardDialog = false },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("Accidental dial guard") },
+            text = {
+                Column(
+                    modifier = Modifier.testTag("settings_accidental_dial_guard_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AccidentalDialGuardMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSetAccidentalDialGuardMode(mode)
+                                    showAccidentalDialGuardDialog = false
+                                }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_accidental_dial_${mode.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.accidentalDialGuardMode == mode,
+                                onClick = {
+                                    onSetAccidentalDialGuardMode(mode)
+                                    showAccidentalDialGuardDialog = false
+                                },
+                            )
+                            Column {
+                                Text(mode.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAccidentalDialGuardDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showPolitePingDialog) {
+        var draftPing by remember(settings.politePingMessage) { mutableStateOf(settings.politePingMessage) }
+        AlertDialog(
+            onDismissRequest = { showPolitePingDialog = false },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("Polite ping message") },
+            text = {
+                OutlinedTextField(
+                    value = draftPing,
+                    onValueChange = { draftPing = it.take(160) },
+                    label = { Text("Message sent via WhatsApp / SMS") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_polite_ping_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetPolitePingMessage(draftPing)
+                        showPolitePingDialog = false
+                    },
+                    modifier = Modifier.testTag("settings_polite_ping_save_button"),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPolitePingDialog = false }) { Text("Cancel") }
             },
         )
     }

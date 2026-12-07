@@ -263,6 +263,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val tempAllowlistFlow: StateFlow<List<com.myphone.dialer.data.TempAllowlistEntry>> =
         container.tempAllowlistRepository.entriesFlow
 
+    private val _dismissedTriageKeys = MutableStateFlow<Set<String>>(emptySet())
+    val missedCallTriageItemsFlow: StateFlow<List<com.myphone.dialer.domain.telecom.MissedCallTriageItem>> = combine(
+        callLogsFlow,
+        _dismissedTriageKeys,
+        settingsFlow,
+    ) { logs, dismissed, _ ->
+        com.myphone.dialer.domain.telecom.MissedCallTriageEvaluator.evaluate(
+            callLogs = logs,
+            dismissedKeys = dismissed,
+            defaultCountryIso = resolveDefaultCountryIso(),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun dismissMissedTriageItem(phoneKey: String) {
+        _dismissedTriageKeys.value = _dismissedTriageKeys.value + phoneKey
+    }
+
     private val _pendingCallLaterPrompt = MutableStateFlow<PendingCallLaterPrompt?>(null)
     val pendingCallLaterPromptFlow: StateFlow<PendingCallLaterPrompt?> = _pendingCallLaterPrompt.asStateFlow()
 
@@ -1754,6 +1771,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDefaultQuickAliasCadence(cadence: com.myphone.dialer.data.QuickAliasReminderCadence) {
         viewModelScope.launch { container.settingsRepository.setDefaultQuickAliasCadence(cadence) }
+    }
+
+    fun setAccidentalDialGuardMode(mode: com.myphone.dialer.data.AccidentalDialGuardMode) {
+        viewModelScope.launch { container.settingsRepository.setAccidentalDialGuardMode(mode) }
+    }
+
+    fun setPolitePingMessage(message: String) {
+        viewModelScope.launch { container.settingsRepository.setPolitePingMessage(message) }
+    }
+
+    fun setKeepScreenAwakeOnKeypadOrHold(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setKeepScreenAwakeOnKeypadOrHold(enabled) }
     }
 
     // Feature #4: Quick Aliases + Weekly/Monthly promotion reminders

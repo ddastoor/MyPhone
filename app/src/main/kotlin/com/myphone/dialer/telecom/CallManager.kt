@@ -965,6 +965,22 @@ object CallManager {
             0L
         }
 
+        val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
+        val privateMarkedAt = com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.consumeIfPrivate(
+            rawNumber = session.number,
+            defaultCountryIso = defaultIso,
+        )
+        if (privateMarkedAt != null) {
+            runCatching {
+                app.container.callLogRepository.schedulePrivateCallPurge(
+                    rawNumber = session.number,
+                    sinceMillis = minOf(privateMarkedAt, session.startedAtMillis),
+                    defaultCountryIso = defaultIso,
+                )
+            }
+            return
+        }
+
         runCatching {
             app.container.callLogRepository.recordCompletedCall(
                 number = session.number,

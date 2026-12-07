@@ -49,6 +49,7 @@ import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -57,6 +58,9 @@ enum class CallbackPreset {
     FIFTEEN_MIN,
     ONE_HOUR,
     TONIGHT,
+    TOMORROW_930,
+    TOMORROW_1400,
+    NEXT_BIZ_DAY,
     CUSTOM,
 }
 
@@ -74,6 +78,40 @@ object CallbackPresetCalculator {
             tonightToday
         }
         return target.toInstant().toEpochMilli()
+    }
+
+    fun computeTomorrowAtMillis(
+        hour: Int,
+        minute: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val nowZoned = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+        val tomorrowTarget = nowZoned.toLocalDate()
+            .plusDays(1)
+            .atTime(LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59)))
+            .atZone(zoneId)
+        return tomorrowTarget.toInstant().toEpochMilli()
+    }
+
+    fun computeNextBusinessDayNineThirtyMillis(
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val nowZoned = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+        var targetDate = nowZoned.toLocalDate()
+        val nineThirty = LocalTime.of(9, 30)
+        // If today is already past 9:00 AM or is a weekend, advance to the next weekday
+        if (targetDate.dayOfWeek == DayOfWeek.SATURDAY ||
+            targetDate.dayOfWeek == DayOfWeek.SUNDAY ||
+            !nowZoned.toLocalTime().isBefore(LocalTime.of(9, 0))
+        ) {
+            targetDate = targetDate.plusDays(1)
+        }
+        while (targetDate.dayOfWeek == DayOfWeek.SATURDAY || targetDate.dayOfWeek == DayOfWeek.SUNDAY) {
+            targetDate = targetDate.plusDays(1)
+        }
+        return targetDate.atTime(nineThirty).atZone(zoneId).toInstant().toEpochMilli()
     }
 
     fun buildCalendarInsertIntent(
@@ -159,6 +197,9 @@ fun CallbackReminderDialog(
             CallbackPreset.FIFTEEN_MIN -> now + 15L * 60_000L
             CallbackPreset.ONE_HOUR -> now + 60L * 60_000L
             CallbackPreset.TONIGHT -> CallbackPresetCalculator.computeTonightMillis(now)
+            CallbackPreset.TOMORROW_930 -> CallbackPresetCalculator.computeTomorrowAtMillis(9, 30, now)
+            CallbackPreset.TOMORROW_1400 -> CallbackPresetCalculator.computeTomorrowAtMillis(14, 0, now)
+            CallbackPreset.NEXT_BIZ_DAY -> CallbackPresetCalculator.computeNextBusinessDayNineThirtyMillis(now)
             CallbackPreset.CUSTOM -> {
                 val mins = customMinutesText.trim().toLongOrNull()?.coerceIn(1L, 10_080L) ?: 30L
                 now + mins * 60_000L
@@ -228,6 +269,33 @@ fun CallbackReminderDialog(
                         },
                         label = "Tonight 8 PM",
                         modifier = Modifier.testTag("callback_preset_tonight"),
+                    )
+                    RefinedFilterChip(
+                        selected = selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.TOMORROW_930,
+                        onClick = {
+                            selectedCalendarSuggestion = null
+                            selectedPreset = CallbackPreset.TOMORROW_930
+                        },
+                        label = "Tmrw 9:30 AM",
+                        modifier = Modifier.testTag("callback_preset_tomorrow_930"),
+                    )
+                    RefinedFilterChip(
+                        selected = selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.TOMORROW_1400,
+                        onClick = {
+                            selectedCalendarSuggestion = null
+                            selectedPreset = CallbackPreset.TOMORROW_1400
+                        },
+                        label = "Tmrw 2 PM",
+                        modifier = Modifier.testTag("callback_preset_tomorrow_1400"),
+                    )
+                    RefinedFilterChip(
+                        selected = selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.NEXT_BIZ_DAY,
+                        onClick = {
+                            selectedCalendarSuggestion = null
+                            selectedPreset = CallbackPreset.NEXT_BIZ_DAY
+                        },
+                        label = "Next Biz Day",
+                        modifier = Modifier.testTag("callback_preset_next_biz_day"),
                     )
                     RefinedFilterChip(
                         selected = selectedCalendarSuggestion == null && selectedPreset == CallbackPreset.CUSTOM,

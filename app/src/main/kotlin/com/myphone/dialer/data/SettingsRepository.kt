@@ -117,6 +117,15 @@ enum class ReminderDestination(
     DEFAULT_CALENDAR("Default Calendar app", "Open pre-filled event in your default Calendar app"),
 }
 
+enum class AccidentalDialGuardMode(
+    val displayName: String,
+    val description: String,
+) {
+    OFF("Off", "Dial immediately on tap everywhere"),
+    UNDO_2S("2-second undo bar", "Show a 2-second Cancel / Call now bar when dialing from Recents or Contacts"),
+    CONFIRM_DIALOG("Confirm dialog", "Ask for confirmation before dialing from Recents or Contacts"),
+}
+
 data class AppSettings(
     val blockUnknownPrivate: Boolean = false,
     val allowContactsBypassPatterns: Boolean = true,
@@ -187,6 +196,9 @@ data class AppSettings(
     val defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
     val internationalQuietHoursGuardEnabled: Boolean = true,
     val defaultQuickAliasCadence: QuickAliasReminderCadence = QuickAliasReminderCadence.MONTHLY,
+    val accidentalDialGuardMode: AccidentalDialGuardMode = AccidentalDialGuardMode.UNDO_2S,
+    val politePingMessage: String = DEFAULT_POLITE_PING_MESSAGE,
+    val keepScreenAwakeOnKeypadOrHold: Boolean = true,
     val lastVaultBackupAtMillis: Long = 0L,
     val vaultBackupNudgeDismissedAtMillis: Long = 0L,
 ) {
@@ -218,6 +230,7 @@ data class AppSettings(
     )
 
     companion object {
+        const val DEFAULT_POLITE_PING_MESSAGE = "Hey! Free for a quick call?"
         const val DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE =
             "In Focus Mode right now - please message me if urgent."
 
@@ -557,6 +570,18 @@ class SettingsRepository(
         prefs[KEY_DEFAULT_QUICK_ALIAS_CADENCE] = cadence.name
     }
 
+    suspend fun setAccidentalDialGuardMode(mode: AccidentalDialGuardMode) = updatePreference { prefs ->
+        prefs[KEY_ACCIDENTAL_DIAL_GUARD_MODE] = mode.name
+    }
+
+    suspend fun setPolitePingMessage(message: String) = updatePreference { prefs ->
+        prefs[KEY_POLITE_PING_MESSAGE] = message.trim().ifBlank { AppSettings.DEFAULT_POLITE_PING_MESSAGE }
+    }
+
+    suspend fun setKeepScreenAwakeOnKeypadOrHold(enabled: Boolean) = updatePreference { prefs ->
+        prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] = enabled
+    }
+
     suspend fun markVaultBackedUp(timestampMillis: Long = System.currentTimeMillis()) = updatePreference { prefs ->
         prefs[KEY_LAST_VAULT_BACKUP_AT] = timestampMillis
     }
@@ -595,6 +620,9 @@ class SettingsRepository(
             ?: ReminderDestination.IN_APP
         val quickAliasCadence = QuickAliasReminderCadence.entries.firstOrNull { it.name == dto.defaultQuickAliasCadence }
             ?: QuickAliasReminderCadence.MONTHLY
+        val accidentalGuard = AccidentalDialGuardMode.entries.firstOrNull { it.name == dto.accidentalDialGuardMode }
+            ?: AccidentalDialGuardMode.UNDO_2S
+        val cleanPingMsg = dto.politePingMessage.trim().ifBlank { AppSettings.DEFAULT_POLITE_PING_MESSAGE }
         val normWorkStart = ((dto.workSimQuietStartMinute % 1440) + 1440) % 1440
         val normWorkEnd = ((dto.workSimQuietEndMinute % 1440) + 1440) % 1440
 
@@ -667,6 +695,9 @@ class SettingsRepository(
             prefs[KEY_DEFAULT_REMINDER_DESTINATION] = reminderDest.name
             prefs[KEY_INTL_QUIET_HOURS_GUARD] = dto.internationalQuietHoursGuardEnabled
             prefs[KEY_DEFAULT_QUICK_ALIAS_CADENCE] = quickAliasCadence.name
+            prefs[KEY_ACCIDENTAL_DIAL_GUARD_MODE] = accidentalGuard.name
+            prefs[KEY_POLITE_PING_MESSAGE] = cleanPingMsg
+            prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] = dto.keepScreenAwakeOnKeypadOrHold
         }
     }
 
@@ -731,6 +762,10 @@ class SettingsRepository(
         val defaultQuickAliasCadence = prefs[KEY_DEFAULT_QUICK_ALIAS_CADENCE]?.let { name ->
             QuickAliasReminderCadence.entries.firstOrNull { it.name == name }
         } ?: QuickAliasReminderCadence.MONTHLY
+
+        val accidentalDialGuard = prefs[KEY_ACCIDENTAL_DIAL_GUARD_MODE]?.let { name ->
+            AccidentalDialGuardMode.entries.firstOrNull { it.name == name }
+        } ?: AccidentalDialGuardMode.UNDO_2S
 
         return AppSettings(
             blockUnknownPrivate = prefs[KEY_BLOCK_UNKNOWN_PRIVATE] ?: false,
@@ -804,6 +839,10 @@ class SettingsRepository(
             defaultReminderDestination = defaultReminderDest,
             internationalQuietHoursGuardEnabled = prefs[KEY_INTL_QUIET_HOURS_GUARD] ?: true,
             defaultQuickAliasCadence = defaultQuickAliasCadence,
+            accidentalDialGuardMode = accidentalDialGuard,
+            politePingMessage = prefs[KEY_POLITE_PING_MESSAGE]?.takeIf { it.isNotBlank() }
+                ?: AppSettings.DEFAULT_POLITE_PING_MESSAGE,
+            keepScreenAwakeOnKeypadOrHold = prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] ?: true,
             lastVaultBackupAtMillis = prefs[KEY_LAST_VAULT_BACKUP_AT] ?: 0L,
             vaultBackupNudgeDismissedAtMillis = prefs[KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT] ?: 0L,
         )
@@ -879,6 +918,9 @@ class SettingsRepository(
         private val KEY_DEFAULT_REMINDER_DESTINATION = stringPreferencesKey("default_reminder_destination")
         private val KEY_INTL_QUIET_HOURS_GUARD = booleanPreferencesKey("international_quiet_hours_guard_enabled")
         private val KEY_DEFAULT_QUICK_ALIAS_CADENCE = stringPreferencesKey("default_quick_alias_cadence")
+        private val KEY_ACCIDENTAL_DIAL_GUARD_MODE = stringPreferencesKey("accidental_dial_guard_mode")
+        private val KEY_POLITE_PING_MESSAGE = stringPreferencesKey("polite_ping_message")
+        private val KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD = booleanPreferencesKey("keep_screen_awake_keypad_hold")
         private val KEY_LAST_VAULT_BACKUP_AT = longPreferencesKey("last_vault_backup_at_millis")
         private val KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT = longPreferencesKey("vault_backup_nudge_dismissed_at_millis")
     }

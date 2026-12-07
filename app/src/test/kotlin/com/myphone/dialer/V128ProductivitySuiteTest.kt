@@ -584,7 +584,7 @@ class V128ProductivitySuiteTest {
             )
         }
 
-        composeRule.onNodeWithTag("callback_repeat_weekly").performClick()
+        composeRule.onNodeWithTag("callback_repeat_weekly").performScrollTo().performClick()
         composeRule.onNodeWithTag("callback_reminder_save_button").performClick()
         assertEquals(CallbackReminderRecurrence.WEEKLY, capturedRecurrence)
     }

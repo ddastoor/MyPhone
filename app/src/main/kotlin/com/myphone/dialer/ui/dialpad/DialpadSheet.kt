@@ -156,6 +156,8 @@ fun DialpadSheet(
     onPayNumber: ((number: String, payeeName: String?) -> Unit)? = null,
     onRequestAutoRedial: ((number: String) -> Unit)? = null,
     onScheduleCallback: ((number: String, label: String) -> Unit)? = null,
+    onDialPrivately: ((number: String) -> Unit)? = null,
+    onSmartCopy: ((number: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -540,7 +542,17 @@ fun DialpadSheet(
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dialpad_number_display")
+                        .combinedClickable(
+                            onClick = {},
+                            onLongClick = {
+                                if (input.isNotBlank() && onSmartCopy != null) {
+                                    onSmartCopy(input)
+                                }
+                            },
+                        ),
                 )
                 val pasteable = parsedClip?.dialableString
                     ?: clipText.filter { it in '0'..'9' || it in "+*#,;" }
@@ -808,35 +820,55 @@ fun DialpadSheet(
 
             // Green Google Phone Call button (also supports 2-tap redial when input is empty)
             val canTapCall = input.isNotBlank() || !lastOutgoingNumber.isNullOrBlank()
+            val callBtnShape = RoundedCornerShape(32.dp)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Button(
-                    onClick = {
-                        if (input.isNotBlank()) {
-                            if (numberInspection?.requiresPremiumConfirmation == true) {
-                                pendingPremiumCallNumber = input to (numberInspection.warningReason ?: numberInspection.summaryText())
-                            } else {
-                                onCall(input)
-                            }
-                        } else if (!lastOutgoingNumber.isNullOrBlank()) {
-                            onPopulateInput(lastOutgoingNumber)
-                        }
-                    },
-                    enabled = canTapCall,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CallAnswerGreen,
-                        contentColor = Color.White,
-                    ),
-                    shape = RoundedCornerShape(32.dp),
+                Surface(
+                    shape = callBtnShape,
+                    color = if (canTapCall) CallAnswerGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                    contentColor = if (canTapCall) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                     modifier = Modifier
                         .width(128.dp)
-                        .height(callButtonHeight),
+                        .height(callButtonHeight)
+                        .clip(callBtnShape)
+                        .testTag("dialpad_call_button")
+                        .combinedClickable(
+                            enabled = canTapCall,
+                            onClick = {
+                                if (input.isNotBlank()) {
+                                    if (numberInspection?.requiresPremiumConfirmation == true) {
+                                        pendingPremiumCallNumber = input to (numberInspection.warningReason ?: numberInspection.summaryText())
+                                    } else {
+                                        onCall(input)
+                                    }
+                                } else if (!lastOutgoingNumber.isNullOrBlank()) {
+                                    onPopulateInput(lastOutgoingNumber)
+                                }
+                            },
+                            onLongClick = {
+                                if (input.isNotBlank() &&
+                                    onDialPrivately != null &&
+                                    !PhoneNumberNormalizer.isEmergencyNumber(input)
+                                ) {
+                                    if (vibrateEnabled) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    }
+                                    onDialPrivately(input)
+                                }
+                            },
+                        ),
                 ) {
-                    Icon(Icons.Rounded.Call, contentDescription = "Call")
-                    Spacer(Modifier.width(8.dp))
-                    Text("Call", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Rounded.Call, contentDescription = "Call")
+                        Spacer(Modifier.width(8.dp))
+                        Text("Call", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 if (input.isNotBlank()) {
                     FilledTonalIconButton(

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
@@ -468,6 +469,8 @@ fun ContactDetailSheet(
     onAddTalkingPoint: ((String) -> Unit)? = null,
     relationshipTimeline: ContactRelationshipTimeline? = null,
     defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
+    onPolitePing: ((PhoneContact) -> Unit)? = null,
+    onSmartCopy: ((PhoneContact) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -783,6 +786,26 @@ fun ContactDetailSheet(
                         },
                         modifier = Modifier.testTag("contact_action_whatsapp_call"),
                     )
+                    if (onPolitePing != null && contact.primaryNumber.isNotBlank()) {
+                        AssistChip(
+                            onClick = { onPolitePing(contact) },
+                            label = { Text("Free to talk?") },
+                            leadingIcon = {
+                                Icon(Icons.AutoMirrored.Rounded.Message, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            modifier = Modifier.testTag("contact_polite_ping_button"),
+                        )
+                    }
+                    if (onSmartCopy != null && contact.primaryNumber.isNotBlank()) {
+                        AssistChip(
+                            onClick = { onSmartCopy(contact) },
+                            label = { Text("Smart Copy") },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            modifier = Modifier.testTag("contact_smart_copy_button"),
+                        )
+                    }
                     AssistChip(
                         onClick = {
                             if (onMeetVideoCall != null) {

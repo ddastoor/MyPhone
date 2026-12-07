@@ -95,6 +95,9 @@ data class VaultAppSettingsDto(
     val defaultReminderDestination: String = ReminderDestination.IN_APP.name,
     val internationalQuietHoursGuardEnabled: Boolean = true,
     val defaultQuickAliasCadence: String = QuickAliasReminderCadence.MONTHLY.name,
+    val accidentalDialGuardMode: String = AccidentalDialGuardMode.UNDO_2S.name,
+    val politePingMessage: String = AppSettings.DEFAULT_POLITE_PING_MESSAGE,
+    val keepScreenAwakeOnKeypadOrHold: Boolean = true,
 )
 
 @Serializable
@@ -1547,6 +1550,9 @@ class VaultBackupRepository(
         defaultReminderDestination = defaultReminderDestination.name,
         internationalQuietHoursGuardEnabled = internationalQuietHoursGuardEnabled,
         defaultQuickAliasCadence = defaultQuickAliasCadence.name,
+        accidentalDialGuardMode = accidentalDialGuardMode.name,
+        politePingMessage = politePingMessage,
+        keepScreenAwakeOnKeypadOrHold = keepScreenAwakeOnKeypadOrHold,
     )
 
     companion object {

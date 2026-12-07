@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -75,6 +76,7 @@ fun InternationalQuietHoursDialog(
     onDismiss: () -> Unit,
     onCallAnyway: () -> Unit,
     onScheduleNineAm: () -> Unit,
+    onPolitePing: (() -> Unit)? = null,
 ) {
     val destinationLabel = if (defaultReminderDestination == ReminderDestination.DEFAULT_CALENDAR) {
         "Add to Calendar for 9:00 AM their time"
@@ -146,6 +148,23 @@ fun InternationalQuietHoursDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(destinationLabel)
+                }
+                if (onPolitePing != null) {
+                    OutlinedButton(
+                        onClick = onPolitePing,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("intl_quiet_polite_ping_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Chat,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ping: \"Free to talk?\"")
+                    }
                 }
             }
         },

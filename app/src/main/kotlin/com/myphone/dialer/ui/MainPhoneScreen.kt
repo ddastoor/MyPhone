@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -307,6 +308,7 @@ fun MainPhoneScreen(
     val quickAliases by viewModel.quickAliasesFlow.collectAsState()
     val dueQuickAliases by viewModel.dueQuickAliasesFlow.collectAsState()
     val tempAllowlistEntries by viewModel.tempAllowlistFlow.collectAsState()
+    val missedTriageItems by viewModel.missedCallTriageItemsFlow.collectAsState()
     val pendingCallLaterPrompt by viewModel.pendingCallLaterPromptFlow.collectAsState()
     val openQuickAliasReviewRequested by viewModel.openQuickAliasReviewRequestedFlow.collectAsState()
     val defaultCountryIso = remember(settings.defaultCountryIsoOverride) {
@@ -337,6 +339,10 @@ fun MainPhoneScreen(
     }
     var quickAliasTargetNumber by remember { mutableStateOf<String?>(null) }
     var showQuickAliasReviewDialog by remember { mutableStateOf(false) }
+    var showMissedTriageDialog by remember { mutableStateOf(false) }
+    var smartCopyTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingAccidentalDialUndo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingAccidentalDialConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var tempAllowlistTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
     var isAuthenticatingBiometric by remember { mutableStateOf(false) }
@@ -386,6 +392,10 @@ fun MainPhoneScreen(
             pendingIntlQuietGuard = null
             quickAliasTargetNumber = null
             showQuickAliasReviewDialog = false
+            showMissedTriageDialog = false
+            smartCopyTarget = null
+            pendingAccidentalDialUndo = null
+            pendingAccidentalDialConfirm = null
             tempAllowlistTarget = null
             viewModel.setSearchQuery("")
         }
@@ -848,6 +858,14 @@ fun MainPhoneScreen(
         )
     }
 
+    fun resolveCallerDisplayLabel(number: String): String {
+        return contacts.firstOrNull { c ->
+            c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, number, defaultCountryIso) }
+        }?.displayName
+            ?: viewModel.lookupQuickAlias(number)?.aliasName
+            ?: PhoneDisplayFormatter.formatNumberForDisplay(number)
+    }
+
     fun placeCall(number: String) {
         if (settings.internationalQuietHoursGuardEnabled &&
             !PhoneNumberNormalizer.isEmergencyNumber(number)
@@ -867,6 +885,56 @@ fun MainPhoneScreen(
             }
         }
         placeCallDirect(number)
+    }
+
+    fun placeCallGuarded(number: String) {
+        if (PhoneNumberNormalizer.isEmergencyNumber(number) ||
+            settings.accidentalDialGuardMode == com.myphone.dialer.data.AccidentalDialGuardMode.OFF
+        ) {
+            placeCall(number)
+            return
+        }
+        val label = resolveCallerDisplayLabel(number)
+        when (settings.accidentalDialGuardMode) {
+            com.myphone.dialer.data.AccidentalDialGuardMode.UNDO_2S -> {
+                pendingAccidentalDialUndo = number to label
+            }
+            com.myphone.dialer.data.AccidentalDialGuardMode.CONFIRM_DIALOG -> {
+                pendingAccidentalDialConfirm = number to label
+            }
+            com.myphone.dialer.data.AccidentalDialGuardMode.OFF -> placeCall(number)
+        }
+    }
+
+    fun dialPrivately(number: String) {
+        if (number.isBlank()) return
+        com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.markNextCallPrivate(
+            rawNumber = number,
+            defaultCountryIso = defaultCountryIso,
+        )
+        Toast.makeText(context, "Dialing privately (won't save to history)", Toast.LENGTH_SHORT).show()
+        placeCall(number)
+    }
+
+    fun sendPolitePing(number: String, customMessage: String = settings.politePingMessage) {
+        val ok = com.myphone.dialer.domain.telecom.PolitePingHelper.sendPing(
+            context = context,
+            rawNumber = number,
+            message = customMessage,
+            defaultCountryIso = defaultCountryIso,
+        )
+        if (!ok) {
+            Toast.makeText(context, "No messaging app found to send ping", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(pendingAccidentalDialUndo) {
+        val pending = pendingAccidentalDialUndo ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(2_000L)
+        if (pendingAccidentalDialUndo == pending) {
+            pendingAccidentalDialUndo = null
+            placeCall(pending.first)
+        }
     }
 
     val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
@@ -1267,6 +1335,9 @@ fun MainPhoneScreen(
                     onSetDefaultReminderDestination = viewModel::setDefaultReminderDestination,
                     onSetInternationalQuietHoursGuard = viewModel::setInternationalQuietHoursGuardEnabled,
                     onSetDefaultQuickAliasCadence = viewModel::setDefaultQuickAliasCadence,
+                    onSetAccidentalDialGuardMode = viewModel::setAccidentalDialGuardMode,
+                    onSetPolitePingMessage = viewModel::setPolitePingMessage,
+                    onSetKeepScreenAwakeOnKeypadOrHold = viewModel::setKeepScreenAwakeOnKeypadOrHold,
                 )
             }
 
@@ -1305,7 +1376,7 @@ fun MainPhoneScreen(
                         groupedCalls = groupedCalls,
                         activeFilter = recentsFilter,
                         onSelectFilter = viewModel::setRecentsFilter,
-                        onCallNumber = ::placeCall,
+                        onCallNumber = ::placeCallGuarded,
                         onMessageNumber = { DialerCallController.openSms(context, it) },
                         onEditBeforeCall = { viewModel.openDialpad(it) },
                         onCreateContact = { num ->
@@ -1430,6 +1501,11 @@ fun MainPhoneScreen(
                         onOpenQuickAliasReview = { showQuickAliasReviewDialog = true },
                         onOpenQuickAliasForNumber = { num -> quickAliasTargetNumber = num },
                         onExpectCallForNumber = { num, name -> tempAllowlistTarget = num to name },
+                        missedTriageCount = missedTriageItems.size,
+                        onOpenMissedTriage = { showMissedTriageDialog = true },
+                        onPolitePing = { num -> sendPolitePing(num) },
+                        onSmartCopy = { num, name -> smartCopyTarget = num to name },
+                        onDialPrivately = ::dialPrivately,
                     )
                 }
                 if (confirmClearAll) {
@@ -2384,7 +2460,7 @@ fun MainPhoneScreen(
                                         PhoneTab.FAVORITES -> FavoritesScreen(
                                             contacts = contacts,
                                             frequentContacts = frequentContacts,
-                                            onCallNumber = ::placeCall,
+                                            onCallNumber = ::placeCallGuarded,
                                             onToggleFavorite = viewModel::toggleFavorite,
                                             onOpenContactDetail = { selectedContactForDetail = it },
                                             stayInTouchStatuses = stayInTouchStatuses,
@@ -2398,7 +2474,7 @@ fun MainPhoneScreen(
                                             groupedCalls = groupedCalls,
                                             activeFilter = recentsFilter,
                                             onSelectFilter = viewModel::setRecentsFilter,
-                                            onCallNumber = ::placeCall,
+                                            onCallNumber = ::placeCallGuarded,
                                             onMessageNumber = { DialerCallController.openSms(context, it) },
                                             onEditBeforeCall = { viewModel.openDialpad(it) },
                                             onCreateContact = { num ->
@@ -2522,6 +2598,11 @@ fun MainPhoneScreen(
                                             onOpenQuickAliasReview = { showQuickAliasReviewDialog = true },
                                             onOpenQuickAliasForNumber = { num -> quickAliasTargetNumber = num },
                                             onExpectCallForNumber = { num, name -> tempAllowlistTarget = num to name },
+                                            missedTriageCount = missedTriageItems.size,
+                                            onOpenMissedTriage = { showMissedTriageDialog = true },
+                                            onPolitePing = { num -> sendPolitePing(num) },
+                                            onSmartCopy = { num, name -> smartCopyTarget = num to name },
+                                            onDialPrivately = ::dialPrivately,
                                         )
 
                                         PhoneTab.CONTACTS -> ContactsScreen(
@@ -2533,7 +2614,7 @@ fun MainPhoneScreen(
                                                 showCreateContactDialog = true
                                             },
                                             onOpenContactDetail = { selectedContactForDetail = it },
-                                            onCallNumber = ::placeCall,
+                                            onCallNumber = ::placeCallGuarded,
                                             contactTagsByPhoneKey = contactTags,
                                             availableTags = availableTags,
                                             selectedTagFilter = selectedTagFilter,
@@ -2637,7 +2718,59 @@ fun MainPhoneScreen(
                                     displayName = label,
                                 )
                             },
+                            onDialPrivately = { num ->
+                                viewModel.closeDialpad()
+                                dialPrivately(num)
+                            },
+                            onSmartCopy = { num ->
+                                smartCopyTarget = num to ""
+                            },
                         )
+                    }
+
+                    pendingAccidentalDialUndo?.let { (numToCall, callerLabel) ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .fillMaxWidth()
+                                .testTag("accidental_dial_undo_bar"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Calling $callerLabel in 2s…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = { pendingAccidentalDialUndo = null },
+                                    modifier = Modifier.testTag("accidental_dial_undo_cancel"),
+                                ) {
+                                    Text("Cancel", color = MaterialTheme.colorScheme.inversePrimary)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        pendingAccidentalDialUndo = null
+                                        placeCall(numToCall)
+                                    },
+                                    modifier = Modifier.testTag("accidental_dial_undo_call_now"),
+                                ) {
+                                    Text("Call now", color = MaterialTheme.colorScheme.inversePrimary)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2996,6 +3129,13 @@ fun MainPhoneScreen(
                 )
             },
             defaultReminderDestination = settings.defaultReminderDestination,
+            onPolitePing = { c ->
+                selectedContactForDetail = null
+                sendPolitePing(c.primaryNumber)
+            },
+            onSmartCopy = { c ->
+                smartCopyTarget = c.primaryNumber to c.displayName
+            },
         )
     }
 
@@ -3701,6 +3841,85 @@ fun MainPhoneScreen(
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
+            },
+            onPolitePing = {
+                pendingIntlQuietGuard = null
+                sendPolitePing(numberToCall)
+            },
+        )
+    }
+
+    pendingAccidentalDialConfirm?.let { (numToCall, callerLabel) ->
+        AlertDialog(
+            onDismissRequest = { pendingAccidentalDialConfirm = null },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.testTag("accidental_dial_confirm_dialog"),
+            title = { Text("Place call?") },
+            text = {
+                Text(
+                    text = "Call $callerLabel (${PhoneDisplayFormatter.formatNumberForDisplay(numToCall)})?",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingAccidentalDialConfirm = null
+                        placeCall(numToCall)
+                    },
+                    modifier = Modifier.testTag("accidental_dial_confirm_call"),
+                ) {
+                    Text("Call")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAccidentalDialConfirm = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showMissedTriageDialog) {
+        com.myphone.dialer.ui.components.MissedCallTriageDialog(
+            items = missedTriageItems,
+            onDismiss = { showMissedTriageDialog = false },
+            onCallBack = { item ->
+                viewModel.dismissMissedTriageItem(item.phoneKey)
+                showMissedTriageDialog = false
+                placeCall(item.phoneNumber)
+            },
+            onPolitePing = { item ->
+                viewModel.dismissMissedTriageItem(item.phoneKey)
+                sendPolitePing(
+                    number = item.phoneNumber,
+                    customMessage = com.myphone.dialer.domain.telecom.PolitePingHelper.MISSED_CALL_PING_MESSAGE,
+                )
+            },
+            onRemindLater = { item ->
+                viewModel.dismissMissedTriageItem(item.phoneKey)
+                showMissedTriageDialog = false
+                viewModel.presentCallLaterPrompt(
+                    phoneNumber = item.phoneNumber,
+                    displayName = item.displayName,
+                    initialNote = "Missed call follow-up",
+                )
+            },
+            onMarkHandled = { item ->
+                viewModel.dismissMissedTriageItem(item.phoneKey)
+            },
+        )
+    }
+
+    smartCopyTarget?.let { (rawNum, name) ->
+        com.myphone.dialer.ui.components.SmartCopyDialog(
+            rawNumber = rawNum,
+            displayName = name,
+            defaultCountryIso = defaultCountryIso,
+            onDismiss = { smartCopyTarget = null },
+            onCopyOption = { label, value ->
+                com.myphone.dialer.domain.telecom.SmartCopyFormatter.copyToClipboard(context, label, value)
+                Toast.makeText(context, "Copied: $value", Toast.LENGTH_SHORT).show()
             },
         )
     }

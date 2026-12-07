@@ -495,6 +495,87 @@ class CallLogRepository(
         refresh()
     }
 
+    fun deleteRecentCallsForNumber(
+        rawNumber: String,
+        sinceMillis: Long,
+        defaultCountryIso: String = settingsRepository?.resolveDefaultCountryIso() ?: "US",
+    ): Int {
+        val clean = rawNumber.trim()
+        if (clean.isEmpty()) return 0
+        val cutoff = (sinceMillis - 15_000L).coerceAtLeast(0L)
+        var deleted = 0
+
+        // 1. Delete matching local call log rows
+        val localIds = mutableListOf<Long>()
+        runCatching {
+            dbHelper.readableDatabase.rawQuery(
+                "SELECT id, number FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS} WHERE timestamp_millis >= ?",
+                arrayOf(cutoff.toString()),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    val num = cursor.getString(1) ?: ""
+                    if (PhoneNumberNormalizer.numbersMatch(num, clean, defaultCountryIso)) {
+                        localIds.add(id)
+                    }
+                }
+            }
+            for (id in localIds) {
+                deleted += dbHelper.writableDatabase.delete(
+                    AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS,
+                    "id = ?",
+                    arrayOf(id.toString()),
+                )
+            }
+        }
+
+        // 2. Delete matching system CallLog.Calls rows when WRITE_CALL_LOG is granted
+        if (hasWriteCallLogPermission()) {
+            runCatching {
+                val sysIds = mutableListOf<Long>()
+                context.contentResolver.query(
+                    CallLog.Calls.CONTENT_URI,
+                    arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER),
+                    "${CallLog.Calls.DATE} >= ?",
+                    arrayOf(cutoff.toString()),
+                    "${CallLog.Calls.DATE} DESC",
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(0)
+                        val num = cursor.getString(1) ?: ""
+                        if (PhoneNumberNormalizer.numbersMatch(num, clean, defaultCountryIso)) {
+                            sysIds.add(id)
+                        }
+                    }
+                }
+                for (id in sysIds) {
+                    deleted += context.contentResolver.delete(
+                        CallLog.Calls.CONTENT_URI,
+                        "${CallLog.Calls._ID} = ?",
+                        arrayOf(id.toString()),
+                    )
+                }
+            }
+        }
+
+        refresh()
+        return deleted
+    }
+
+    fun schedulePrivateCallPurge(
+        rawNumber: String,
+        sinceMillis: Long,
+        defaultCountryIso: String = settingsRepository?.resolveDefaultCountryIso() ?: "US",
+    ) {
+        deleteRecentCallsForNumber(rawNumber, sinceMillis, defaultCountryIso)
+        scope.launch {
+            delay(1_800L)
+            runCatching { deleteRecentCallsForNumber(rawNumber, sinceMillis, defaultCountryIso) }
+            delay(2_200L)
+            runCatching { deleteRecentCallsForNumber(rawNumber, sinceMillis, defaultCountryIso) }
+        }
+    }
+
     fun clearAll() {
         dbHelper.writableDatabase.delete(AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS, null, null)
         blockedNumbersRepository.clearBlockedLogs()

@@ -9,10 +9,12 @@ import android.os.Bundle
 import android.telecom.Call
 import android.telecom.TelecomManager
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -139,6 +141,20 @@ class InCallActivity : ComponentActivity() {
             LaunchedEffect(callState.hasActiveOrRingingCall) {
                 if (!callState.hasActiveOrRingingCall) {
                     finish()
+                }
+            }
+
+            // Feature #5: Keep Screen Awake automatically when In-Call keypad is open or call is on Hold
+            val shouldKeepScreenAwake = settings.keepScreenAwakeOnKeypadOrHold &&
+                (callState.isInCallKeypadOpen || primaryCall?.state == Call.STATE_HOLDING)
+            DisposableEffect(shouldKeepScreenAwake) {
+                if (shouldKeepScreenAwake) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                onDispose {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
 
