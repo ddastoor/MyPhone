@@ -2,7 +2,6 @@ package com.myphone.dialer.ui.dialpad
 
 import android.media.AudioManager
 import android.media.ToneGenerator
-import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -97,6 +96,7 @@ import com.myphone.dialer.domain.telecom.SmartDialClipParser
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.ui.components.ClipboardMultiNumberPickerDialog
 import com.myphone.dialer.ui.components.ContactAvatar
+import com.myphone.dialer.ui.components.DialpadHapticHelper
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.TonalSurfaceCard
@@ -204,7 +204,7 @@ fun DialpadSheet(
 
     fun playFeedback(ch: Char) {
         if (vibrateEnabled) {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            DialpadHapticHelper.performKeyTap(context, view, enabled = true)
         }
         if (tonesEnabled && toneGenerator != null) {
             val tone = when (ch) {
@@ -570,8 +570,14 @@ fun DialpadSheet(
                             .size(48.dp)
                             .clip(CircleShape)
                             .combinedClickable(
-                                onClick = onBackspace,
-                                onLongClick = onClearAll,
+                                onClick = {
+                                    DialpadHapticHelper.performKeyTap(context, view, enabled = vibrateEnabled)
+                                    onBackspace()
+                                },
+                                onLongClick = {
+                                    DialpadHapticHelper.performLongPress(context, view, enabled = vibrateEnabled)
+                                    onClearAll()
+                                },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -852,9 +858,7 @@ fun DialpadSheet(
                                     onDialPrivately != null &&
                                     !PhoneNumberNormalizer.isEmergencyNumber(input)
                                 ) {
-                                    if (vibrateEnabled) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                    }
+                                    DialpadHapticHelper.performLongPress(context, view, enabled = vibrateEnabled)
                                     onDialPrivately(input)
                                 }
                             },

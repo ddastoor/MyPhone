@@ -482,6 +482,8 @@ class InCallActivity : ComponentActivity() {
                             )
                         }
                     },
+                    vibrateEnabled = settings.vibrateOnCallActions,
+                    tonesEnabled = settings.dialpadTonesEnabled,
                 )
             }
         }

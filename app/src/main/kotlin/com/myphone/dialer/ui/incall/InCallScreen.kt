@@ -235,6 +235,8 @@ fun InCallScreen(
     contactId: Long? = null,
     isDeliveryPassActive: Boolean = false,
     isVipCaller: Boolean = false,
+    vibrateEnabled: Boolean = true,
+    tonesEnabled: Boolean = true,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -286,8 +288,12 @@ fun InCallScreen(
     }
 
     fun playLocalDtmfFeedback(ch: Char) {
-        hostView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        if (toneGenerator != null) {
+        com.myphone.dialer.ui.components.DialpadHapticHelper.performKeyTap(
+            context = context,
+            view = hostView,
+            enabled = vibrateEnabled,
+        )
+        if (tonesEnabled && toneGenerator != null) {
             val tone = when (ch) {
                 '0' -> ToneGenerator.TONE_DTMF_0
                 '1' -> ToneGenerator.TONE_DTMF_1
