@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -110,7 +112,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.ContactTagsRepository
+import com.myphone.dialer.data.ContactsSyncStatus
 import com.myphone.dialer.data.IvrShortcut
+import com.myphone.dialer.data.LocalContactsMigrationResult
 import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PhoneContact
@@ -144,6 +148,7 @@ import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.domain.contacts.ContactRelationshipTimeline
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.ContactRelationshipTimelineSection
+import com.myphone.dialer.ui.components.ContactsSyncDialog
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.PreCallContextDialog
@@ -176,7 +181,16 @@ fun ContactsScreen(
     selectedTagFilter: String? = null,
     onSelectTagFilter: ((String?) -> Unit)? = null,
     defaultCountryIso: String = "US",
+    contactsSyncStatus: ContactsSyncStatus? = null,
+    selectedSyncAccountName: String = "",
+    selectedSyncAccountType: String = "",
+    onSetContactsSyncEnabled: ((Boolean) -> Unit)? = null,
+    onSetContactsSyncAccount: ((String, String) -> Unit)? = null,
+    onSyncContactsNow: (() -> Unit)? = null,
+    onMigrateLocalContacts: (() -> LocalContactsMigrationResult)? = null,
+    onRequestContactsPermission: (() -> Unit)? = null,
 ) {
+    var showContactsSyncDialog by remember { mutableStateOf(false) }
     val filteredContacts = remember(contacts, selectedTagFilter, contactTagsByPhoneKey, defaultCountryIso) {
         val activeTag = selectedTagFilter?.trim()?.takeIf { it.isNotEmpty() }
         if (activeTag == null) {
@@ -253,6 +267,63 @@ fun ContactsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                }
+            }
+        }
+
+        if (contactsSyncStatus != null && onSetContactsSyncEnabled != null) {
+            item {
+                val syncOn = contactsSyncStatus.enabled
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { showContactsSyncDialog = true }
+                        .testTag("contacts_sync_status_bar"),
+                    color = if (syncOn) {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
+                    },
+                    border = myPhoneSubtleBorder(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (syncOn) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = if (syncOn) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (syncOn) {
+                                "Synced · ${contactsSyncStatus.activeAccountLabel}"
+                            } else {
+                                "Local contacts only · Sync off"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (syncOn) "Manage" else "Turn on",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
@@ -394,6 +465,22 @@ fun ContactsScreen(
                 }
             }
         }
+    }
+
+    if (showContactsSyncDialog && contactsSyncStatus != null && onSetContactsSyncEnabled != null) {
+        ContactsSyncDialog(
+            syncStatus = contactsSyncStatus,
+            selectedAccountName = selectedSyncAccountName,
+            selectedAccountType = selectedSyncAccountType,
+            onToggleSync = onSetContactsSyncEnabled,
+            onSelectAccount = { name, type -> onSetContactsSyncAccount?.invoke(name, type) },
+            onSyncNow = { onSyncContactsNow?.invoke() },
+            onMigrateLocalContacts = {
+                onMigrateLocalContacts?.invoke() ?: LocalContactsMigrationResult(0, 0, 0)
+            },
+            onDismiss = { showContactsSyncDialog = false },
+            onRequestContactsPermission = onRequestContactsPermission,
+        )
     }
 }
 

@@ -98,6 +98,10 @@ data class VaultAppSettingsDto(
     val accidentalDialGuardMode: String = AccidentalDialGuardMode.UNDO_2S.name,
     val politePingMessage: String = AppSettings.DEFAULT_POLITE_PING_MESSAGE,
     val keepScreenAwakeOnKeypadOrHold: Boolean = true,
+    val unansweredCallSendNoteEnabled: Boolean = true,
+    val contactsSyncEnabled: Boolean = true,
+    val contactsSyncAccountName: String = "",
+    val contactsSyncAccountType: String = "",
 )
 
 @Serializable
@@ -1549,6 +1553,10 @@ class VaultBackupRepository(
         accidentalDialGuardMode = accidentalDialGuardMode.name,
         politePingMessage = politePingMessage,
         keepScreenAwakeOnKeypadOrHold = keepScreenAwakeOnKeypadOrHold,
+        unansweredCallSendNoteEnabled = unansweredCallSendNoteEnabled,
+        contactsSyncEnabled = contactsSyncEnabled,
+        contactsSyncAccountName = contactsSyncAccountName,
+        contactsSyncAccountType = contactsSyncAccountType,
     )
 
     companion object {

@@ -60,6 +60,7 @@ tags:
     element:
       id: "settings_my_card_row"
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: "settings_my_card_row"
 - assertVisible:
@@ -74,6 +75,7 @@ tags:
     element:
       id: "settings_work_sim_quiet_row"
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: "settings_work_sim_quiet_row"
 - assertVisible:

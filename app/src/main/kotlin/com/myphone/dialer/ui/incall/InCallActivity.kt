@@ -1,5 +1,6 @@
 package com.myphone.dialer.ui.incall
 
+import android.Manifest
 import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -10,16 +11,20 @@ import android.telecom.Call
 import android.telecom.TelecomManager
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
@@ -29,9 +34,12 @@ import com.myphone.dialer.domain.calendar.CalendarFreeSlotResolver
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.domain.telecom.UnansweredCallNoteDispatcher
+import com.myphone.dialer.domain.telecom.UnansweredCallNoteFormatter
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
+import com.myphone.dialer.telecom.UnansweredOutgoingNotePrompt
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 
 class InCallActivity : ComponentActivity() {
@@ -58,6 +66,10 @@ class InCallActivity : ComponentActivity() {
         setContent {
             val settings by app.container.settingsRepository.settingsFlow.collectAsState()
             val callState by CallManager.uiState.collectAsState()
+            val rawUnansweredPrompt by CallManager.unansweredOutgoingNotePrompt.collectAsState()
+            val activeUnansweredPrompt = rawUnansweredPrompt?.takeIf {
+                settings.unansweredCallSendNoteEnabled && !settings.guestDialerModeEnabled
+            }
             val allShortcuts by app.container.ivrShortcutsRepository.shortcutsFlow.collectAsState()
             val allNotes by app.container.callNotesRepository.notesFlow.collectAsState()
             val allCallLogs by app.container.callLogRepository.callLogsFlow.collectAsState()
@@ -176,8 +188,138 @@ class InCallActivity : ComponentActivity() {
                 }.getOrDefault(emptyList())
             }
 
-            LaunchedEffect(callState.hasActiveOrRingingCall) {
-                if (!callState.hasActiveOrRingingCall) {
+            var unansweredNotePhase by rememberSaveable(activeUnansweredPrompt?.sessionId) {
+                mutableStateOf(UnansweredNoteFlowPhase.PILL_COUNTDOWN)
+            }
+            var unansweredNoteDraft by rememberSaveable(activeUnansweredPrompt?.sessionId) {
+                mutableStateOf("")
+            }
+            var unansweredSendSms by rememberSaveable(activeUnansweredPrompt?.sessionId) {
+                mutableStateOf(true)
+            }
+            var unansweredSendWhatsApp by rememberSaveable(activeUnansweredPrompt?.sessionId) {
+                mutableStateOf(false)
+            }
+            var smsPermissionRequestedForNote by rememberSaveable(activeUnansweredPrompt?.sessionId) {
+                mutableStateOf(false)
+            }
+
+            fun cancelUnansweredNoteFlow() {
+                CallManager.clearUnansweredOutgoingNotePrompt()
+                if (!CallManager.uiState.value.hasActiveOrRingingCall) {
+                    finish()
+                }
+            }
+
+            fun dispatchUnansweredNote(prompt: UnansweredOutgoingNotePrompt) {
+                val trimmedBody = unansweredNoteDraft.trim()
+                if (trimmedBody.isEmpty() || (!unansweredSendSms && !unansweredSendWhatsApp)) {
+                    cancelUnansweredNoteFlow()
+                    return
+                }
+                val fullMessage = UnansweredCallNoteFormatter.formatOutgoingNote(
+                    noteBody = trimmedBody,
+                    callStartedAtMillis = prompt.callStartedAtMillis,
+                )
+                var smsSentDirectly = false
+                var smsParts = 0
+                var smsOpenedComposer = false
+                if (unansweredSendSms) {
+                    val smsResult = UnansweredCallNoteDispatcher.sendSmsSmart(
+                        context = this@InCallActivity,
+                        rawNumber = prompt.number,
+                        fullMessage = fullMessage,
+                        defaultCountryIso = defaultIso,
+                        subscriptionId = prompt.subscriptionId,
+                    )
+                    smsSentDirectly = smsResult.sentDirectly
+                    smsParts = smsResult.partsSent
+                    smsOpenedComposer = smsResult.openedComposerFallback
+                }
+
+                // Log note cleanly in MyPhone's Call Notes for this call
+                runCatching {
+                    app.container.callNotesRepository.saveInCallNote(
+                        sessionKey = prompt.sessionId,
+                        rawNumber = prompt.number,
+                        noteText = trimmedBody,
+                        callTimestampMillis = prompt.callStartedAtMillis,
+                    )
+                    app.container.callLogRepository.refresh()
+                }
+
+                var whatsAppOpened = false
+                if (unansweredSendWhatsApp) {
+                    whatsAppOpened = UnansweredCallNoteDispatcher.launchWhatsAppPrefilled(
+                        context = this@InCallActivity,
+                        rawNumber = prompt.number,
+                        fullMessage = fullMessage,
+                        defaultCountryIso = defaultIso,
+                    )
+                }
+
+                val targetName = prompt.displayName?.takeIf { it.isNotBlank() } ?: prompt.number
+                val smsFeedback = when {
+                    !unansweredSendSms -> null
+                    smsSentDirectly && smsParts > 1 -> "SMS sent ($smsParts parts)"
+                    smsSentDirectly -> "SMS sent"
+                    smsOpenedComposer -> "SMS composer opened"
+                    else -> "Could not send SMS"
+                }
+                val waFeedback = when {
+                    !unansweredSendWhatsApp -> null
+                    whatsAppOpened -> "WhatsApp pre-filled"
+                    else -> "WhatsApp unavailable"
+                }
+                val toastText = listOfNotNull(smsFeedback, waFeedback)
+                    .joinToString(" · ")
+                    .let { if (it.isNotEmpty()) "$it ($targetName)" else "Note saved" }
+                Toast.makeText(this@InCallActivity, toastText, Toast.LENGTH_SHORT).show()
+                cancelUnansweredNoteFlow()
+            }
+
+            val voiceDictationLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val spoken = WorkspaceActionsHelper.extractDictatedText(result.data)
+                if (!spoken.isNullOrBlank()) {
+                    unansweredNoteDraft = if (unansweredNoteDraft.isBlank()) {
+                        spoken
+                    } else {
+                        "${unansweredNoteDraft.trimEnd()} $spoken"
+                    }
+                }
+                unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+            }
+
+            val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { _ ->
+                activeUnansweredPrompt?.let { dispatchUnansweredNote(it) } ?: cancelUnansweredNoteFlow()
+            }
+
+            fun launchVoiceDictationForPrompt(prompt: UnansweredOutgoingNotePrompt) {
+                val targetName = prompt.displayName?.takeIf { it.isNotBlank() } ?: prompt.number
+                unansweredNotePhase = UnansweredNoteFlowPhase.DICTATING
+                val speechIntent = WorkspaceActionsHelper.buildDictateNoteIntent(
+                    prompt = "Dictate note for $targetName",
+                )
+                val launched = runCatching {
+                    voiceDictationLauncher.launch(speechIntent)
+                    true
+                }.getOrDefault(false)
+                if (!launched) {
+                    Toast.makeText(
+                        this@InCallActivity,
+                        "Voice typing unavailable — type your note",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+                }
+            }
+
+            LaunchedEffect(callState.hasActiveOrRingingCall, activeUnansweredPrompt) {
+                if (!callState.hasActiveOrRingingCall && activeUnansweredPrompt == null) {
                     finish()
                 }
             }
@@ -200,6 +342,64 @@ class InCallActivity : ComponentActivity() {
                 themeMode = ThemeMode.LIGHT,
                 dynamicColor = false,
             ) {
+                if (!callState.hasActiveOrRingingCall && activeUnansweredPrompt != null) {
+                    UnansweredCallNoteOverlay(
+                        prompt = activeUnansweredPrompt,
+                        phase = unansweredNotePhase,
+                        draftText = unansweredNoteDraft,
+                        sendSms = unansweredSendSms,
+                        sendWhatsApp = unansweredSendWhatsApp,
+                        defaultCountryIso = defaultIso,
+                        onDraftTextChange = { unansweredNoteDraft = it },
+                        onSendSmsChange = { unansweredSendSms = it },
+                        onSendWhatsAppChange = { unansweredSendWhatsApp = it },
+                        onTapSendNotePill = {
+                            if (keyguardManager?.isKeyguardLocked == true) {
+                                unansweredNotePhase = UnansweredNoteFlowPhase.DICTATING
+                                keyguardManager.requestDismissKeyguard(
+                                    this@InCallActivity,
+                                    object : KeyguardManager.KeyguardDismissCallback() {
+                                        override fun onDismissSucceeded() {
+                                            isKeyguardLocked = false
+                                            launchVoiceDictationForPrompt(activeUnansweredPrompt)
+                                        }
+
+                                        override fun onDismissCancelled() {
+                                            cancelUnansweredNoteFlow()
+                                        }
+
+                                        override fun onDismissError() {
+                                            cancelUnansweredNoteFlow()
+                                        }
+                                    },
+                                )
+                            } else {
+                                launchVoiceDictationForPrompt(activeUnansweredPrompt)
+                            }
+                        },
+                        onRedictate = { launchVoiceDictationForPrompt(activeUnansweredPrompt) },
+                        onProceedToChannels = {
+                            if (unansweredNoteDraft.trim().isNotEmpty()) {
+                                unansweredNotePhase = UnansweredNoteFlowPhase.CHOOSE_CHANNEL
+                            }
+                        },
+                        onBackToEdit = {
+                            unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+                        },
+                        onConfirmSend = {
+                            if (unansweredSendSms &&
+                                !UnansweredCallNoteDispatcher.hasSendSmsPermission(this@InCallActivity) &&
+                                !smsPermissionRequestedForNote
+                            ) {
+                                smsPermissionRequestedForNote = true
+                                sendSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                            } else {
+                                dispatchUnansweredNote(activeUnansweredPrompt)
+                            }
+                        },
+                        onCancelAll = { cancelUnansweredNoteFlow() },
+                    )
+                } else {
                 InCallScreen(
                     state = callState,
                     quickResponses = settings.quickResponses,
@@ -538,8 +738,16 @@ class InCallActivity : ComponentActivity() {
                     vibrateEnabled = settings.vibrateOnCallActions,
                     tonesEnabled = settings.dialpadTonesEnabled,
                 )
+                }
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            CallManager.clearUnansweredOutgoingNotePrompt()
+        }
+        super.onDestroy()
     }
 
     @android.annotation.SuppressLint("MissingPermission")

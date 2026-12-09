@@ -17,10 +17,44 @@ import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.contacts.DuplicateContactGroup
 import com.myphone.dialer.domain.contacts.UnformattedNumberItem
 import com.myphone.dialer.domain.search.SearchableContact
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
+
+data class SyncContactAccount(
+    val accountName: String,
+    val accountType: String,
+    val displayLabel: String,
+    val contactCount: Int = 0,
+    val isGoogleAccount: Boolean = accountType.equals(ContactsRepository.GOOGLE_ACCOUNT_TYPE, ignoreCase = true),
+)
+
+data class LocalContactsMigrationResult(
+    val migratedCount: Int,
+    val skippedDuplicateCount: Int,
+    val failedCount: Int,
+) {
+    val totalProcessed: Int get() = migratedCount + skippedDuplicateCount + failedCount
+}
+
+data class ContactsSyncStatus(
+    val enabled: Boolean = true,
+    val hasReadPermission: Boolean = false,
+    val hasWritePermission: Boolean = false,
+    val availableAccounts: List<SyncContactAccount> = emptyList(),
+    val activeAccountName: String? = null,
+    val activeAccountType: String? = null,
+    val activeAccountLabel: String = "Device only",
+    val isDeviceOnlyOverride: Boolean = false,
+    val permanentLocalCount: Int = 0,
+    val systemContactsCount: Int = 0,
+    val lastSyncedAtMillis: Long = 0L,
+)
 
 data class ContactPhone(
     val number: String,
@@ -60,27 +94,89 @@ data class PhoneContact(
 class ContactsRepository(
     private val context: Context,
     private val dbHelper: AppDatabaseHelper,
+    private val settingsRepository: SettingsRepository? = null,
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
 ) {
     private val _contacts = MutableStateFlow<List<PhoneContact>>(emptyList())
     val contactsFlow: StateFlow<List<PhoneContact>> = _contacts.asStateFlow()
 
+    private val _syncStatus = MutableStateFlow(ContactsSyncStatus())
+    val syncStatusFlow: StateFlow<ContactsSyncStatus> = _syncStatus.asStateFlow()
+
+    @Volatile
+    private var syncEnabled: Boolean = settingsRepository?.currentSettings?.contactsSyncEnabled ?: true
+
+    @Volatile
+    private var preferredAccountName: String = settingsRepository?.currentSettings?.contactsSyncAccountName.orEmpty()
+
+    @Volatile
+    private var preferredAccountType: String = settingsRepository?.currentSettings?.contactsSyncAccountType.orEmpty()
+
     @Volatile
     private var observerRegistered = false
 
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            refresh()
+            if (syncEnabled) {
+                refresh()
+            }
         }
     }
 
     init {
-        ensureObserverRegistered()
+        settingsRepository?.let { repo ->
+            val snapshot = repo.currentSettings
+            syncEnabled = snapshot.contactsSyncEnabled
+            preferredAccountName = snapshot.contactsSyncAccountName
+            preferredAccountType = snapshot.contactsSyncAccountType
+            syncScope.launch {
+                repo.settingsFlow.collect { s ->
+                    val changed = s.contactsSyncEnabled != syncEnabled ||
+                        s.contactsSyncAccountName != preferredAccountName ||
+                        s.contactsSyncAccountType != preferredAccountType
+                    if (changed) {
+                        setSyncConfig(
+                            enabled = s.contactsSyncEnabled,
+                            accountName = s.contactsSyncAccountName,
+                            accountType = s.contactsSyncAccountType,
+                        )
+                    }
+                }
+            }
+        }
+        syncObserverRegistration()
         refresh()
     }
 
+    fun isSyncEnabled(): Boolean = syncEnabled
+
+    fun setSyncConfig(
+        enabled: Boolean,
+        accountName: String = preferredAccountName,
+        accountType: String = preferredAccountType,
+    ) {
+        syncEnabled = enabled
+        preferredAccountName = accountName.trim()
+        preferredAccountType = accountType.trim()
+        syncObserverRegistration()
+        refresh()
+    }
+
+    private fun syncObserverRegistration() {
+        if (!syncEnabled) {
+            if (observerRegistered) {
+                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+                observerRegistered = false
+            }
+            return
+        }
+        ensureObserverRegistered()
+    }
+
     private fun ensureObserverRegistered() {
-        if (observerRegistered || !hasReadContactsPermission()) return
+        if (!syncEnabled || observerRegistered || !hasReadContactsPermission()) return
         runCatching {
             context.contentResolver.registerContentObserver(
                 ContactsContract.Contacts.CONTENT_URI,
@@ -99,13 +195,185 @@ class ContactsRepository(
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) ==
             PackageManager.PERMISSION_GRANTED
 
+    fun discoverSystemContactAccounts(): List<SyncContactAccount> {
+        if (!hasReadContactsPermission()) return emptyList()
+        return runCatching {
+            val counts = linkedMapOf<Pair<String, String>, Int>()
+            context.contentResolver.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.RawContacts.ACCOUNT_NAME,
+                    ContactsContract.RawContacts.ACCOUNT_TYPE,
+                ),
+                "${ContactsContract.RawContacts.DELETED} = 0 AND " +
+                    "${ContactsContract.RawContacts.ACCOUNT_NAME} IS NOT NULL AND " +
+                    "${ContactsContract.RawContacts.ACCOUNT_TYPE} IS NOT NULL",
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0)?.trim().orEmpty()
+                    val type = cursor.getString(1)?.trim().orEmpty()
+                    if (name.isEmpty() || type.isEmpty()) continue
+                    if (isReadOnlyThirdPartyAccountType(type)) continue
+                    val key = name to type
+                    counts[key] = (counts[key] ?: 0) + 1
+                }
+            }
+            counts.entries
+                .map { (pair, count) ->
+                    val (name, type) = pair
+                    val isGoogle = type.equals(GOOGLE_ACCOUNT_TYPE, ignoreCase = true)
+                    SyncContactAccount(
+                        accountName = name,
+                        accountType = type,
+                        displayLabel = if (isGoogle) "Google · $name" else name,
+                        contactCount = count,
+                        isGoogleAccount = isGoogle,
+                    )
+                }
+                .sortedWith(
+                    compareByDescending<SyncContactAccount> { it.isGoogleAccount }
+                        .thenByDescending { it.contactCount }
+                        .thenBy { it.accountName.lowercase(Locale.ROOT) },
+                )
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Resolves the `(accountName, accountType)` target for newly created system contacts,
+     * returning `null to null` when Device-only is explicitly selected or no writable account exists.
+     */
+    fun resolveTargetSyncAccount(
+        discoveredAccounts: List<SyncContactAccount> = discoverSystemContactAccounts(),
+    ): Pair<String?, String?> {
+        if (!syncEnabled) return null to null
+        val prefName = preferredAccountName.trim()
+        val prefType = preferredAccountType.trim()
+        if (prefName == DEVICE_ONLY_ACCOUNT_SENTINEL) {
+            return null to null
+        }
+        if (prefName.isNotEmpty() && prefType.isNotEmpty()) {
+            return prefName to prefType
+        }
+        val google = discoveredAccounts.firstOrNull { it.isGoogleAccount }
+        if (google != null) {
+            return google.accountName to google.accountType
+        }
+        val firstWritable = discoveredAccounts.firstOrNull()
+        return if (firstWritable != null) {
+            firstWritable.accountName to firstWritable.accountType
+        } else {
+            null to null
+        }
+    }
+
     fun refresh(nowMillis: Long = nowProvider()) {
-        ensureObserverRegistered()
-        val systemContacts = if (hasReadContactsPermission()) querySystemContacts() else emptyList()
+        syncObserverRegistration()
+        val hasRead = hasReadContactsPermission()
+        val hasWrite = hasWriteContactsPermission()
+        val systemContacts = if (syncEnabled && hasRead) querySystemContacts() else emptyList()
         val localContacts = readLocalContacts(nowMillis = nowMillis, includeExpired = false)
         _contacts.value = (systemContacts + localContacts).sortedBy {
             it.displayName.lowercase(Locale.ROOT)
         }
+        val discoveredAccounts = if (syncEnabled && hasRead) discoverSystemContactAccounts() else emptyList()
+        val (activeName, activeType) = resolveTargetSyncAccount(discoveredAccounts)
+        val isDeviceOverride = preferredAccountName == DEVICE_ONLY_ACCOUNT_SENTINEL
+        val activeLabel = when {
+            !syncEnabled -> "Off (local only)"
+            isDeviceOverride -> "Device only"
+            !activeName.isNullOrBlank() && activeType.equals(GOOGLE_ACCOUNT_TYPE, ignoreCase = true) ->
+                "Google · $activeName"
+            !activeName.isNullOrBlank() -> activeName
+            else -> "Device contacts"
+        }
+        val permanentLocalCount = localContacts.count { it.expiresAtMillis == null }
+        _syncStatus.value = ContactsSyncStatus(
+            enabled = syncEnabled,
+            hasReadPermission = hasRead,
+            hasWritePermission = hasWrite,
+            availableAccounts = discoveredAccounts,
+            activeAccountName = activeName,
+            activeAccountType = activeType,
+            activeAccountLabel = activeLabel,
+            isDeviceOnlyOverride = isDeviceOverride,
+            permanentLocalCount = permanentLocalCount,
+            systemContactsCount = systemContacts.size,
+            lastSyncedAtMillis = if (syncEnabled && hasRead) nowMillis else _syncStatus.value.lastSyncedAtMillis,
+        )
+    }
+
+    /**
+     * Migrates permanent (non-TTL) MyPhone local contacts into Android ContactsContract under
+     * the currently active sync account (e.g., Google Contacts), skipping duplicates and leaving
+     * auto-expiring Temporary (TTL) contacts safely local-only.
+     */
+    fun migratePermanentLocalContactsToSystem(nowMillis: Long = nowProvider()): LocalContactsMigrationResult {
+        if (!syncEnabled || !hasWriteContactsPermission()) {
+            return LocalContactsMigrationResult(0, 0, 0)
+        }
+        val permanentLocals = readLocalContacts(nowMillis = nowMillis, includeExpired = false)
+            .filter { it.expiresAtMillis == null }
+        if (permanentLocals.isEmpty()) {
+            return LocalContactsMigrationResult(0, 0, 0)
+        }
+
+        val existingSystem = if (hasReadContactsPermission()) querySystemContacts() else emptyList()
+        val existingPhoneKeys = existingSystem.flatMap { c ->
+            c.phones.mapNotNull { p ->
+                PhoneNumberNormalizer.normalizeLookupKey(p.number)
+                    .ifEmpty { PhoneNumberNormalizer.sanitizeIncomingHandle(p.number) }
+                    .takeIf(String::isNotEmpty)
+            }
+        }.toMutableSet()
+
+        val (targetAccountName, targetAccountType) = resolveTargetSyncAccount()
+        var migrated = 0
+        var skipped = 0
+        var failed = 0
+        val db = dbHelper.writableDatabase
+
+        for (local in permanentLocals) {
+            val primaryPhone = local.primaryNumber.trim()
+            val phoneKey = PhoneNumberNormalizer.normalizeLookupKey(primaryPhone)
+                .ifEmpty { PhoneNumberNormalizer.sanitizeIncomingHandle(primaryPhone) }
+            if (phoneKey.isNotEmpty() && phoneKey in existingPhoneKeys) {
+                skipped++
+                continue
+            }
+            val inserted = insertSystemContact(
+                name = local.displayName.trim(),
+                phone = primaryPhone,
+                numberType = local.phones.firstOrNull()?.label ?: "Mobile",
+                email = local.email.trim(),
+                isFavorite = local.isFavorite,
+                postalAddress = local.postalAddress.orEmpty().trim(),
+                notes = local.notes.trim(),
+                birthday = local.birthday.orEmpty().trim(),
+                anniversary = local.anniversary.orEmpty().trim(),
+                accountName = targetAccountName,
+                accountType = targetAccountType,
+            )
+            if (inserted) {
+                val localId = -local.id
+                db.delete(
+                    AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
+                    "id = ?",
+                    arrayOf(localId.toString()),
+                )
+                if (phoneKey.isNotEmpty()) existingPhoneKeys.add(phoneKey)
+                migrated++
+            } else {
+                failed++
+            }
+        }
+        refresh(nowMillis)
+        return LocalContactsMigrationResult(
+            migratedCount = migrated,
+            skippedDuplicateCount = skipped,
+            failedCount = failed,
+        )
     }
 
     fun isSavedPhoneNumber(rawNumber: String?, nowMillis: Long = nowProvider()): Boolean {
@@ -130,8 +398,8 @@ class ContactsRepository(
             return true
         }
 
-        // 2. Check Android ContactsContract PhoneLookup
-        if (!hasReadContactsPermission()) return false
+        // 2. Check Android ContactsContract PhoneLookup (only when sync is enabled)
+        if (!syncEnabled || !hasReadContactsPermission()) return false
         return runCatching {
             val lookupUri = Uri.withAppendedPath(
                 ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
@@ -180,7 +448,7 @@ class ContactsRepository(
         }
         if (cachedMatch != null) return cachedMatch.displayName
 
-        if (!hasReadContactsPermission()) return null
+        if (!syncEnabled || !hasReadContactsPermission()) return null
         return runCatching {
             val lookupUri = Uri.withAppendedPath(
                 ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
@@ -215,7 +483,7 @@ class ContactsRepository(
                 }
         }?.let { return it }
 
-        if (!hasReadContactsPermission()) return null
+        if (!syncEnabled || !hasReadContactsPermission()) return null
         return querySystemContacts().firstOrNull { contact ->
             contact.phones.any { phone ->
                 PhoneNumberNormalizer.numbersMatch(phone.number, sanitized)
@@ -241,7 +509,7 @@ class ContactsRepository(
         if (cleanName.isEmpty() || cleanPhone.isEmpty()) return false
         val resolvedNotes = (notes ?: existingContact?.notes.orEmpty()).trim()
 
-        val forceLocalForTtl = expiresAtMillis != null || existingContact?.isLocalOnly == true
+        val forceLocalForTtl = !syncEnabled || expiresAtMillis != null || existingContact?.isLocalOnly == true
 
         if (!forceLocalForTtl && existingContact != null && !existingContact.isLocalOnly && hasWriteContactsPermission()) {
             val updated = updateSystemContact(
@@ -263,6 +531,7 @@ class ContactsRepository(
         }
 
         if (!forceLocalForTtl && existingContact == null && hasWriteContactsPermission()) {
+            val (targetAccountName, targetAccountType) = resolveTargetSyncAccount()
             val inserted = insertSystemContact(
                 name = cleanName,
                 phone = cleanPhone,
@@ -273,6 +542,8 @@ class ContactsRepository(
                 notes = resolvedNotes,
                 birthday = birthday?.trim().orEmpty(),
                 anniversary = anniversary?.trim().orEmpty(),
+                accountName = targetAccountName,
+                accountType = targetAccountType,
             )
             if (inserted) {
                 refresh()
@@ -773,14 +1044,16 @@ class ContactsRepository(
         notes: String = "",
         birthday: String = "",
         anniversary: String = "",
+        accountName: String? = null,
+        accountType: String? = null,
     ): Boolean {
         val (phoneTypeInt, phoneCustomLabel) = mapPhoneTypeAndLabel(numberType)
         return runCatching {
             val ops = ArrayList<ContentProviderOperation>()
             ops.add(
                 ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, accountType)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, accountName)
                     .withValue(ContactsContract.RawContacts.STARRED, if (isFavorite) 1 else 0)
                     .build()
             )
@@ -1212,5 +1485,26 @@ class ContactsRepository(
             birthday = birthday,
             anniversary = anniversary,
         )
+    }
+
+    companion object {
+        const val GOOGLE_ACCOUNT_TYPE = "com.google"
+        const val DEVICE_ONLY_ACCOUNT_SENTINEL = "__DEVICE_LOCAL__"
+
+        private val READ_ONLY_ACCOUNT_TYPES = setOf(
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "org.telegram.messenger",
+            "org.thoughtcrime.securesms",
+            "com.viber.voip",
+            "com.skype.raider",
+            "com.facebook.orca",
+            "com.facebook.auth.login",
+            "com.snapchat.android",
+            "com.linkedin.android",
+        )
+
+        fun isReadOnlyThirdPartyAccountType(accountType: String): Boolean =
+            accountType.trim().lowercase(Locale.ROOT) in READ_ONLY_ACCOUNT_TYPES
     }
 }

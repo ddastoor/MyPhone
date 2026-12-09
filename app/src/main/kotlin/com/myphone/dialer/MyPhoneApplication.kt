@@ -65,6 +65,7 @@ class AppContainer(application: Application) {
     val contactsRepository = ContactsRepository(
         context = application,
         dbHelper = databaseHelper,
+        settingsRepository = settingsRepository,
     )
     val ivrShortcutsRepository = IvrShortcutsRepository(databaseHelper)
     val callNotesRepository = CallNotesRepository(databaseHelper)

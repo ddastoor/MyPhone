@@ -255,6 +255,7 @@ fun MainPhoneScreen(
 
     val settings by viewModel.settingsFlow.collectAsState()
     val contacts by viewModel.contactsFlow.collectAsState()
+    val contactsSyncStatus by viewModel.contactsSyncStatusFlow.collectAsState()
     val callLogs by viewModel.callLogsFlow.collectAsState()
     val callNotes by viewModel.callNotesFlow.collectAsState()
     val groupedCalls by viewModel.groupedCallLogs.collectAsState()
@@ -272,6 +273,11 @@ fun MainPhoneScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
         viewModel.refreshCalendarContext()
+    }
+    val contactsSyncPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        viewModel.syncContactsNow()
     }
 
     val selectedTab by viewModel.selectedTab.collectAsState()
@@ -1491,6 +1497,22 @@ fun MainPhoneScreen(
                     onSetAccidentalDialGuardMode = viewModel::setAccidentalDialGuardMode,
                     onSetPolitePingMessage = viewModel::setPolitePingMessage,
                     onSetKeepScreenAwakeOnKeypadOrHold = viewModel::setKeepScreenAwakeOnKeypadOrHold,
+                    onSetUnansweredCallSendNoteEnabled = viewModel::setUnansweredCallSendNoteEnabled,
+                    contactsSyncStatus = contactsSyncStatus,
+                    onSetContactsSyncEnabled = viewModel::setContactsSyncEnabled,
+                    onSetContactsSyncAccount = viewModel::setContactsSyncAccount,
+                    onSyncContactsNow = viewModel::syncContactsNow,
+                    onMigrateLocalContacts = viewModel::migrateLocalContactsToSynced,
+                    onRequestContactsPermission = {
+                        runCatching {
+                            contactsSyncPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_CONTACTS,
+                                    Manifest.permission.WRITE_CONTACTS,
+                                ),
+                            )
+                        }
+                    },
                 )
             }
 
@@ -2784,6 +2806,23 @@ fun MainPhoneScreen(
                                             selectedTagFilter = selectedTagFilter,
                                             onSelectTagFilter = viewModel::selectTagFilter,
                                             defaultCountryIso = defaultCountryIso,
+                                            contactsSyncStatus = contactsSyncStatus,
+                                            selectedSyncAccountName = settings.contactsSyncAccountName,
+                                            selectedSyncAccountType = settings.contactsSyncAccountType,
+                                            onSetContactsSyncEnabled = viewModel::setContactsSyncEnabled,
+                                            onSetContactsSyncAccount = viewModel::setContactsSyncAccount,
+                                            onSyncContactsNow = viewModel::syncContactsNow,
+                                            onMigrateLocalContacts = viewModel::migrateLocalContactsToSynced,
+                                            onRequestContactsPermission = {
+                                                runCatching {
+                                                    contactsSyncPermissionLauncher.launch(
+                                                        arrayOf(
+                                                            Manifest.permission.READ_CONTACTS,
+                                                            Manifest.permission.WRITE_CONTACTS,
+                                                        ),
+                                                    )
+                                                }
+                                            },
                                         )
 
                                         PhoneTab.VOICEMAIL -> VoicemailScreen(

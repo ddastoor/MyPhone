@@ -143,6 +143,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val settingsFlow: StateFlow<AppSettings> = container.settingsRepository.settingsFlow
     val contactsFlow: StateFlow<List<PhoneContact>> = container.contactsRepository.contactsFlow
+    val contactsSyncStatusFlow: StateFlow<com.myphone.dialer.data.ContactsSyncStatus> =
+        container.contactsRepository.syncStatusFlow
     val callLogsFlow: StateFlow<List<CallLogEntry>> = container.callLogRepository.callLogsFlow
     val voicemailsFlow: StateFlow<List<VoicemailItem>> = container.voicemailRepository.voicemailsFlow
     val blockRulesFlow: StateFlow<List<BlockRule>> = container.blockedNumbersRepository.rulesFlow
@@ -1804,6 +1806,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setKeepScreenAwakeOnKeypadOrHold(enabled: Boolean) {
         viewModelScope.launch { container.settingsRepository.setKeepScreenAwakeOnKeypadOrHold(enabled) }
+    }
+
+    fun setUnansweredCallSendNoteEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setUnansweredCallSendNoteEnabled(enabled) }
+    }
+
+    fun setContactsSyncEnabled(enabled: Boolean) {
+        container.contactsRepository.setSyncConfig(enabled = enabled)
+        container.callLogRepository.refresh()
+        viewModelScope.launch { container.settingsRepository.setContactsSyncEnabled(enabled) }
+    }
+
+    fun setContactsSyncAccount(accountName: String, accountType: String) {
+        container.contactsRepository.setSyncConfig(
+            enabled = container.contactsRepository.isSyncEnabled(),
+            accountName = accountName,
+            accountType = accountType,
+        )
+        viewModelScope.launch { container.settingsRepository.setContactsSyncAccount(accountName, accountType) }
+    }
+
+    fun syncContactsNow() {
+        container.contactsRepository.refresh()
+        container.callLogRepository.refresh()
+    }
+
+    fun migrateLocalContactsToSynced(): com.myphone.dialer.data.LocalContactsMigrationResult {
+        val result = container.contactsRepository.migratePermanentLocalContactsToSystem()
+        container.callLogRepository.refresh()
+        return result
     }
 
     // Feature #4: Quick Aliases + Weekly/Monthly promotion reminders

@@ -103,8 +103,10 @@ import com.myphone.dialer.data.ContactCallPref
 import com.myphone.dialer.data.ContactCallPrefsRepository
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.ContactTagsRepository
+import com.myphone.dialer.data.ContactsSyncStatus
 import com.myphone.dialer.data.FlashOnRingMode
 import com.myphone.dialer.data.HeadsetAutoAnswerMode
+import com.myphone.dialer.data.LocalContactsMigrationResult
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.QuickSnippet
 import com.myphone.dialer.data.AccidentalDialGuardMode
@@ -143,6 +145,7 @@ import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactCleanupDialog
+import com.myphone.dialer.ui.components.ContactsSyncDialog
 import com.myphone.dialer.ui.components.MyCardEditDialog
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
 import com.myphone.dialer.ui.components.SectionOverlineHeader
@@ -264,6 +267,13 @@ fun SettingsScreen(
     onSetAccidentalDialGuardMode: (AccidentalDialGuardMode) -> Unit = {},
     onSetPolitePingMessage: (String) -> Unit = {},
     onSetKeepScreenAwakeOnKeypadOrHold: (Boolean) -> Unit = {},
+    onSetUnansweredCallSendNoteEnabled: (Boolean) -> Unit = {},
+    contactsSyncStatus: ContactsSyncStatus = ContactsSyncStatus(),
+    onSetContactsSyncEnabled: (Boolean) -> Unit = {},
+    onSetContactsSyncAccount: (String, String) -> Unit = { _, _ -> },
+    onSyncContactsNow: () -> Unit = {},
+    onMigrateLocalContacts: () -> LocalContactsMigrationResult = { LocalContactsMigrationResult(0, 0, 0) },
+    onRequestContactsPermission: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -294,6 +304,7 @@ fun SettingsScreen(
     var showQuickAliasCadenceDialog by remember { mutableStateOf(false) }
     var showAccidentalDialGuardDialog by remember { mutableStateOf(false) }
     var showPolitePingDialog by remember { mutableStateOf(false) }
+    var showContactsSyncDialog by remember { mutableStateOf(false) }
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
@@ -444,12 +455,12 @@ fun SettingsScreen(
     )
     val showDisplaySection = matchesSettingsSection(
         title = "Display options",
-        keywords = "theme dark light system dynamic color material you wallpaper sort contacts first last name",
+        keywords = "theme dark light system dynamic color material you wallpaper sort contacts first last name sync google contacts phone account migrate local",
         query = settingsSearchQuery,
     )
     val showSoundsSection = matchesSettingsSection(
         title = "Sounds & calling",
-        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr",
+        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp",
         query = settingsSearchQuery,
     )
     val showDeviceSection = matchesSettingsSection(
@@ -828,6 +839,42 @@ fun SettingsScreen(
                                 if (byLast) ContactSortOrder.LAST_NAME else ContactSortOrder.FIRST_NAME
                             )
                         },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Sync with Phone / Google Contacts",
+                        subtitle = if (settings.contactsSyncEnabled) {
+                            "Synced with ${contactsSyncStatus.activeAccountLabel} (${contactsSyncStatus.systemContactsCount} contacts)"
+                        } else {
+                            "Off — Contacts tab, search & Caller ID use only MyPhone's private local contacts"
+                        },
+                        checked = settings.contactsSyncEnabled,
+                        onCheckedChange = onSetContactsSyncEnabled,
+                        modifier = Modifier.testTag("settings_contacts_sync_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Contacts sync account & tools",
+                        subtitle = if (settings.contactsSyncEnabled) {
+                            val localHint = if (contactsSyncStatus.permanentLocalCount > 0) {
+                                " · ${contactsSyncStatus.permanentLocalCount} local ready to move"
+                            } else {
+                                ""
+                            }
+                            "Default save account: ${contactsSyncStatus.activeAccountLabel}$localHint"
+                        } else {
+                            "Turn on Contacts sync to pick a Google account or migrate local contacts"
+                        },
+                        onClick = { showContactsSyncDialog = true },
+                        modifier = Modifier.testTag("settings_contacts_sync_account_row"),
                     )
                 }
                 }
@@ -1225,6 +1272,18 @@ fun SettingsScreen(
                         checked = settings.keepScreenAwakeOnKeypadOrHold,
                         onCheckedChange = onSetKeepScreenAwakeOnKeypadOrHold,
                         modifier = Modifier.testTag("settings_keep_screen_awake_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Unanswered call \"Send a note\" pill",
+                        subtitle = "Show a 2-second \"Send a note\" pill after unanswered or declined outgoing calls to dictate & send via SMS or WhatsApp",
+                        checked = settings.unansweredCallSendNoteEnabled,
+                        onCheckedChange = onSetUnansweredCallSendNoteEnabled,
+                        modifier = Modifier.testTag("settings_unanswered_send_note_switch"),
                     )
                 }
                 }
@@ -2948,6 +3007,20 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showPolitePingDialog = false }) { Text("Cancel") }
             },
+        )
+    }
+
+    if (showContactsSyncDialog) {
+        ContactsSyncDialog(
+            syncStatus = contactsSyncStatus,
+            selectedAccountName = settings.contactsSyncAccountName,
+            selectedAccountType = settings.contactsSyncAccountType,
+            onToggleSync = onSetContactsSyncEnabled,
+            onSelectAccount = onSetContactsSyncAccount,
+            onSyncNow = onSyncContactsNow,
+            onMigrateLocalContacts = onMigrateLocalContacts,
+            onDismiss = { showContactsSyncDialog = false },
+            onRequestContactsPermission = onRequestContactsPermission,
         )
     }
 

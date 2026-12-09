@@ -199,6 +199,10 @@ data class AppSettings(
     val accidentalDialGuardMode: AccidentalDialGuardMode = AccidentalDialGuardMode.UNDO_2S,
     val politePingMessage: String = DEFAULT_POLITE_PING_MESSAGE,
     val keepScreenAwakeOnKeypadOrHold: Boolean = true,
+    val unansweredCallSendNoteEnabled: Boolean = true,
+    val contactsSyncEnabled: Boolean = true,
+    val contactsSyncAccountName: String = "",
+    val contactsSyncAccountType: String = "",
     val lastVaultBackupAtMillis: Long = 0L,
     val vaultBackupNudgeDismissedAtMillis: Long = 0L,
 ) {
@@ -582,6 +586,19 @@ class SettingsRepository(
         prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] = enabled
     }
 
+    suspend fun setUnansweredCallSendNoteEnabled(enabled: Boolean) = updatePreference { prefs ->
+        prefs[KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED] = enabled
+    }
+
+    suspend fun setContactsSyncEnabled(enabled: Boolean) = updatePreference { prefs ->
+        prefs[KEY_CONTACTS_SYNC_ENABLED] = enabled
+    }
+
+    suspend fun setContactsSyncAccount(accountName: String, accountType: String) = updatePreference { prefs ->
+        prefs[KEY_CONTACTS_SYNC_ACCOUNT_NAME] = accountName.trim()
+        prefs[KEY_CONTACTS_SYNC_ACCOUNT_TYPE] = accountType.trim()
+    }
+
     suspend fun markVaultBackedUp(timestampMillis: Long = System.currentTimeMillis()) = updatePreference { prefs ->
         prefs[KEY_LAST_VAULT_BACKUP_AT] = timestampMillis
     }
@@ -698,6 +715,10 @@ class SettingsRepository(
             prefs[KEY_ACCIDENTAL_DIAL_GUARD_MODE] = accidentalGuard.name
             prefs[KEY_POLITE_PING_MESSAGE] = cleanPingMsg
             prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] = dto.keepScreenAwakeOnKeypadOrHold
+            prefs[KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED] = dto.unansweredCallSendNoteEnabled
+            prefs[KEY_CONTACTS_SYNC_ENABLED] = dto.contactsSyncEnabled
+            prefs[KEY_CONTACTS_SYNC_ACCOUNT_NAME] = dto.contactsSyncAccountName.trim()
+            prefs[KEY_CONTACTS_SYNC_ACCOUNT_TYPE] = dto.contactsSyncAccountType.trim()
         }
     }
 
@@ -843,6 +864,10 @@ class SettingsRepository(
             politePingMessage = prefs[KEY_POLITE_PING_MESSAGE]?.takeIf { it.isNotBlank() }
                 ?: AppSettings.DEFAULT_POLITE_PING_MESSAGE,
             keepScreenAwakeOnKeypadOrHold = prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] ?: true,
+            unansweredCallSendNoteEnabled = prefs[KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED] ?: true,
+            contactsSyncEnabled = prefs[KEY_CONTACTS_SYNC_ENABLED] ?: true,
+            contactsSyncAccountName = prefs[KEY_CONTACTS_SYNC_ACCOUNT_NAME] ?: "",
+            contactsSyncAccountType = prefs[KEY_CONTACTS_SYNC_ACCOUNT_TYPE] ?: "",
             lastVaultBackupAtMillis = prefs[KEY_LAST_VAULT_BACKUP_AT] ?: 0L,
             vaultBackupNudgeDismissedAtMillis = prefs[KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT] ?: 0L,
         )
@@ -921,6 +946,10 @@ class SettingsRepository(
         private val KEY_ACCIDENTAL_DIAL_GUARD_MODE = stringPreferencesKey("accidental_dial_guard_mode")
         private val KEY_POLITE_PING_MESSAGE = stringPreferencesKey("polite_ping_message")
         private val KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD = booleanPreferencesKey("keep_screen_awake_keypad_hold")
+        private val KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED = booleanPreferencesKey("unanswered_call_send_note_enabled")
+        private val KEY_CONTACTS_SYNC_ENABLED = booleanPreferencesKey("contacts_sync_enabled")
+        private val KEY_CONTACTS_SYNC_ACCOUNT_NAME = stringPreferencesKey("contacts_sync_account_name")
+        private val KEY_CONTACTS_SYNC_ACCOUNT_TYPE = stringPreferencesKey("contacts_sync_account_type")
         private val KEY_LAST_VAULT_BACKUP_AT = longPreferencesKey("last_vault_backup_at_millis")
         private val KEY_VAULT_BACKUP_NUDGE_DISMISSED_AT = longPreferencesKey("vault_backup_nudge_dismissed_at_millis")
     }

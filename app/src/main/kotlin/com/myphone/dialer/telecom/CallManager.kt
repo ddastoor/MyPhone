@@ -8,6 +8,7 @@ import android.telecom.DisconnectCause
 import android.telecom.InCallService
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
 import androidx.core.os.BundleCompat
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.CalendarRepository
@@ -20,6 +21,7 @@ import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.AutoRedialController
 import com.myphone.dialer.domain.telecom.SimRoutingEvaluator
+import com.myphone.dialer.domain.telecom.UnansweredOutgoingNotePolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -77,6 +79,25 @@ data class CompletedCallFollowUp(
     val contactEmail: String? = null,
     val holdDurationSeconds: Long = 0L,
 )
+
+data class UnansweredOutgoingNotePrompt(
+    val sessionId: String,
+    val number: String,
+    val displayName: String? = null,
+    val callStartedAtMillis: Long,
+    val endedAtMillis: Long,
+    val disconnectCauseCode: Int? = null,
+    val simLabel: String? = null,
+    val subscriptionId: Int? = null,
+) {
+    val statusLabel: String
+        get() = when (disconnectCauseCode) {
+            DisconnectCause.BUSY -> "Line busy"
+            DisconnectCause.REJECTED -> "Call declined"
+            DisconnectCause.MISSED -> "No answer"
+            else -> "No answer"
+        }
+}
 
 data class InCallUiState(
     val primaryCall: ManagedCallUi? = null,
@@ -179,8 +200,20 @@ object CallManager {
     private val _lastCompletedCall = MutableStateFlow<CompletedCallFollowUp?>(null)
     val lastCompletedCall: StateFlow<CompletedCallFollowUp?> = _lastCompletedCall.asStateFlow()
 
+    private val _unansweredOutgoingNotePrompt = MutableStateFlow<UnansweredOutgoingNotePrompt?>(null)
+    val unansweredOutgoingNotePrompt: StateFlow<UnansweredOutgoingNotePrompt?> =
+        _unansweredOutgoingNotePrompt.asStateFlow()
+
     fun clearLastCompletedCall() {
         _lastCompletedCall.value = null
+    }
+
+    fun clearUnansweredOutgoingNotePrompt() {
+        _unansweredOutgoingNotePrompt.value = null
+    }
+
+    internal fun setUnansweredOutgoingNotePromptForTest(prompt: UnansweredOutgoingNotePrompt?) {
+        _unansweredOutgoingNotePrompt.value = prompt
     }
 
     init {
@@ -236,6 +269,7 @@ object CallManager {
     }
 
     fun onCallAdded(call: Call, context: Context) {
+        _unansweredOutgoingNotePrompt.value = null
         val id = callIdFor(call)
         trackedCalls[id] = call
         val now = System.currentTimeMillis()
@@ -1064,8 +1098,50 @@ object CallManager {
                     contactEmail = matchedContact?.email?.takeIf { it.isNotBlank() },
                     holdDurationSeconds = holdDurationSeconds,
                 )
+
+                val currentSettings = app.container.settingsRepository.currentSettings
+                val ringDurationMillis = (nowFinalize - session.startedAtMillis).coerceAtLeast(0L)
+                val autoRedialActive = AutoRedialController.state.value != null
+                if (!autoRedialActive && UnansweredOutgoingNotePolicy.shouldPromptForUnansweredOutgoing(
+                        wasIncoming = session.wasIncoming,
+                        wasConnected = connected,
+                        rawNumber = session.number,
+                        disconnectCauseCode = session.disconnectCauseCode,
+                        ringDurationMillis = ringDurationMillis,
+                        isPrivateDial = session.isPrivateDial,
+                        isGuestMode = currentSettings.guestDialerModeEnabled,
+                        featureEnabled = currentSettings.unansweredCallSendNoteEnabled,
+                    )
+                ) {
+                    _unansweredOutgoingNotePrompt.value = UnansweredOutgoingNotePrompt(
+                        sessionId = session.id,
+                        number = session.number,
+                        displayName = matchedContact?.displayName
+                            ?: app.container.contactsRepository.lookupDisplayName(session.number),
+                        callStartedAtMillis = session.startedAtMillis,
+                        endedAtMillis = nowFinalize,
+                        disconnectCauseCode = session.disconnectCauseCode,
+                        simLabel = session.simLabel,
+                        subscriptionId = resolveSubscriptionId(details?.accountHandle, context),
+                    )
+                }
             }
         }
+    }
+
+    private fun resolveSubscriptionId(handle: PhoneAccountHandle?, context: Context): Int? {
+        if (handle == null) return null
+        val rawId = handle.id?.trim().orEmpty()
+        rawId.toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
+        return runCatching {
+            val sm = context.getSystemService(SubscriptionManager::class.java) ?: return@runCatching null
+            @Suppress("MissingPermission")
+            val activeSubs = sm.activeSubscriptionInfoList.orEmpty()
+            activeSubs.firstOrNull { sub ->
+                rawId.equals(sub.iccId, ignoreCase = true) ||
+                    rawId.equals(sub.subscriptionId.toString(), ignoreCase = true)
+            }?.subscriptionId
+        }.getOrNull()
     }
 
     private fun evaluateSpamForCall(
