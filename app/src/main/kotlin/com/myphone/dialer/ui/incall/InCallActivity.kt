@@ -24,8 +24,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.data.ThemeMode
@@ -283,11 +285,8 @@ class InCallActivity : ComponentActivity() {
             ) { result ->
                 val spoken = WorkspaceActionsHelper.extractDictatedText(result.data)
                 if (!spoken.isNullOrBlank()) {
-                    unansweredNoteDraft = if (unansweredNoteDraft.isBlank()) {
-                        spoken
-                    } else {
-                        "${unansweredNoteDraft.trimEnd()} $spoken"
-                    }
+                    // Replace current draft on initial dictation or Re-dictate
+                    unansweredNoteDraft = spoken
                 }
                 unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
             }
@@ -298,11 +297,14 @@ class InCallActivity : ComponentActivity() {
                 activeUnansweredPrompt?.let { dispatchUnansweredNote(it) } ?: cancelUnansweredNoteFlow()
             }
 
+            val activityScope = rememberCoroutineScope()
+
             fun launchVoiceDictationForPrompt(prompt: UnansweredOutgoingNotePrompt) {
                 val targetName = prompt.displayName?.takeIf { it.isNotBlank() } ?: prompt.number
                 unansweredNotePhase = UnansweredNoteFlowPhase.DICTATING
                 val speechIntent = WorkspaceActionsHelper.buildDictateNoteIntent(
                     prompt = "Dictate note for $targetName",
+                    languageTag = settings.voiceDictationLanguageTag,
                 )
                 val launched = runCatching {
                     voiceDictationLauncher.launch(speechIntent)
@@ -398,6 +400,12 @@ class InCallActivity : ComponentActivity() {
                             }
                         },
                         onCancelAll = { cancelUnansweredNoteFlow() },
+                        voiceDictationLanguageTag = settings.voiceDictationLanguageTag,
+                        onSelectVoiceDictationLanguage = { newTag ->
+                            activityScope.launch {
+                                app.container.settingsRepository.setVoiceDictationLanguageTag(newTag)
+                            }
+                        },
                     )
                 } else {
                 InCallScreen(
@@ -737,6 +745,7 @@ class InCallActivity : ComponentActivity() {
                     },
                     vibrateEnabled = settings.vibrateOnCallActions,
                     tonesEnabled = settings.dialpadTonesEnabled,
+                    voiceDictationLanguageTag = settings.voiceDictationLanguageTag,
                 )
                 }
             }

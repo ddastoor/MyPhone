@@ -239,6 +239,7 @@ fun InCallScreen(
     vibrateEnabled: Boolean = true,
     tonesEnabled: Boolean = true,
     isPrivateContextRedacted: Boolean = false,
+    voiceDictationLanguageTag: String = com.myphone.dialer.data.AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1884,7 +1885,10 @@ fun InCallScreen(
                         onClick = {
                             runCatching {
                                 inCallDictateLauncher.launch(
-                                    WorkspaceActionsHelper.buildDictateNoteIntent("Speak your call note"),
+                                    WorkspaceActionsHelper.buildDictateNoteIntent(
+                                        prompt = "Speak your call note",
+                                        languageTag = voiceDictationLanguageTag,
+                                    ),
                                 )
                             }.onFailure {
                                 Toast.makeText(

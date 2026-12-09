@@ -140,12 +140,14 @@ import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.telecom.MyCardFormatter
 import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactCleanupDialog
 import com.myphone.dialer.ui.components.ContactsSyncDialog
+import com.myphone.dialer.ui.components.VoiceDictationLanguageDialog
 import com.myphone.dialer.ui.components.MyCardEditDialog
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
 import com.myphone.dialer.ui.components.SectionOverlineHeader
@@ -268,6 +270,7 @@ fun SettingsScreen(
     onSetPolitePingMessage: (String) -> Unit = {},
     onSetKeepScreenAwakeOnKeypadOrHold: (Boolean) -> Unit = {},
     onSetUnansweredCallSendNoteEnabled: (Boolean) -> Unit = {},
+    onSetVoiceDictationLanguageTag: (String) -> Unit = {},
     contactsSyncStatus: ContactsSyncStatus = ContactsSyncStatus(),
     onSetContactsSyncEnabled: (Boolean) -> Unit = {},
     onSetContactsSyncAccount: (String, String) -> Unit = { _, _ -> },
@@ -305,6 +308,7 @@ fun SettingsScreen(
     var showAccidentalDialGuardDialog by remember { mutableStateOf(false) }
     var showPolitePingDialog by remember { mutableStateOf(false) }
     var showContactsSyncDialog by remember { mutableStateOf(false) }
+    var showVoiceDictationLanguageDialog by remember { mutableStateOf(false) }
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
@@ -460,7 +464,7 @@ fun SettingsScreen(
     )
     val showSoundsSection = matchesSettingsSection(
         title = "Sounds & calling",
-        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp",
+        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech",
         query = settingsSearchQuery,
     )
     val showDeviceSection = matchesSettingsSection(
@@ -1284,6 +1288,19 @@ fun SettingsScreen(
                         checked = settings.unansweredCallSendNoteEnabled,
                         onCheckedChange = onSetUnansweredCallSendNoteEnabled,
                         modifier = Modifier.testTag("settings_unanswered_send_note_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsNavRow(
+                        title = "Voice dictation language",
+                        subtitle = WorkspaceActionsHelper.resolveVoiceDictationLanguageLabel(
+                            settings.voiceDictationLanguageTag,
+                        ),
+                        onClick = { showVoiceDictationLanguageDialog = true },
+                        modifier = Modifier.testTag("settings_voice_dictation_language_row"),
                     )
                 }
                 }
@@ -3021,6 +3038,14 @@ fun SettingsScreen(
             onMigrateLocalContacts = onMigrateLocalContacts,
             onDismiss = { showContactsSyncDialog = false },
             onRequestContactsPermission = onRequestContactsPermission,
+        )
+    }
+
+    if (showVoiceDictationLanguageDialog) {
+        VoiceDictationLanguageDialog(
+            currentLanguageTag = settings.voiceDictationLanguageTag,
+            onSelectLanguageTag = onSetVoiceDictationLanguageTag,
+            onDismiss = { showVoiceDictationLanguageDialog = false },
         )
     }
 

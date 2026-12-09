@@ -417,11 +417,63 @@ object WorkspaceActionsHelper {
         return false
     }
 
-    fun buildDictateNoteIntent(prompt: String = "Speak your call note"): Intent =
+    data class VoiceDictationLanguageOption(
+        val tag: String,
+        val displayName: String,
+        val shortCode: String,
+    )
+
+    val VOICE_DICTATION_LANGUAGE_PRESETS: List<VoiceDictationLanguageOption> = listOf(
+        VoiceDictationLanguageOption("en-IN", "English (India)", "EN-IN"),
+        VoiceDictationLanguageOption("en-US", "English (US)", "EN-US"),
+        VoiceDictationLanguageOption("en-GB", "English (UK)", "EN-GB"),
+        VoiceDictationLanguageOption("hi-IN", "Hindi (India)", "HI-IN"),
+        VoiceDictationLanguageOption("mr-IN", "Marathi", "MR-IN"),
+        VoiceDictationLanguageOption("gu-IN", "Gujarati", "GU-IN"),
+        VoiceDictationLanguageOption("ta-IN", "Tamil", "TA-IN"),
+        VoiceDictationLanguageOption("te-IN", "Telugu", "TE-IN"),
+        VoiceDictationLanguageOption("kn-IN", "Kannada", "KN-IN"),
+        VoiceDictationLanguageOption("bn-IN", "Bengali", "BN-IN"),
+        VoiceDictationLanguageOption("", "System default", "Auto"),
+    )
+
+    fun resolveVoiceDictationLanguageLabel(tag: String): String {
+        val clean = tag.trim()
+        val preset = VOICE_DICTATION_LANGUAGE_PRESETS.firstOrNull { it.tag.equals(clean, ignoreCase = true) }
+        if (preset != null) {
+            return if (preset.tag.isEmpty()) preset.displayName else "${preset.displayName} · ${preset.tag}"
+        }
+        return "Custom · $clean"
+    }
+
+    fun resolveVoiceDictationShortCode(tag: String): String {
+        val clean = tag.trim()
+        if (clean.isEmpty()) return "Auto"
+        return VOICE_DICTATION_LANGUAGE_PRESETS
+            .firstOrNull { it.tag.equals(clean, ignoreCase = true) }
+            ?.shortCode
+            ?: clean.uppercase(Locale.US).take(8)
+    }
+
+    fun isValidBcp47Tag(raw: String): Boolean {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return true
+        return Regex("^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,2}$").matches(clean)
+    }
+
+    fun buildDictateNoteIntent(
+        prompt: String = "Speak your call note",
+        languageTag: String = "en-IN",
+    ): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            val cleanLang = languageTag.trim()
+            if (cleanLang.isNotEmpty()) {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, cleanLang)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, cleanLang)
+            }
         }
 
     fun extractDictatedText(resultIntent: Intent?): String? {

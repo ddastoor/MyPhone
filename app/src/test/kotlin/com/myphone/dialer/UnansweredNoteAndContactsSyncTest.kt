@@ -9,6 +9,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.ContactsContract
+import android.speech.RecognizerIntent
 import android.telecom.DisconnectCause
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -35,6 +37,7 @@ import com.myphone.dialer.domain.telecom.SmartSmsEncoding
 import com.myphone.dialer.domain.telecom.SmartSmsLengthAnalyzer
 import com.myphone.dialer.domain.telecom.UnansweredCallNoteFormatter
 import com.myphone.dialer.domain.telecom.UnansweredOutgoingNotePolicy
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.UnansweredOutgoingNotePrompt
 import com.myphone.dialer.ui.components.ContactsSyncDialog
 import com.myphone.dialer.ui.incall.UnansweredCallNoteOverlay
@@ -530,11 +533,13 @@ class UnansweredNoteAndContactsSyncTest {
         val vaultRepo = app.container.vaultBackupRepository
         try {
             settingsRepo.setUnansweredCallSendNoteEnabled(false)
+            settingsRepo.setVoiceDictationLanguageTag("hi-IN")
             settingsRepo.setContactsSyncEnabled(false)
             settingsRepo.setContactsSyncAccount("work@gmail.com", ContactsRepository.GOOGLE_ACCOUNT_TYPE)
 
             val snap = settingsRepo.readSnapshotBlocking()
             assertFalse(snap.unansweredCallSendNoteEnabled)
+            assertEquals("hi-IN", snap.voiceDictationLanguageTag)
             assertFalse(snap.contactsSyncEnabled)
             assertEquals("work@gmail.com", snap.contactsSyncAccountName)
             assertEquals(ContactsRepository.GOOGLE_ACCOUNT_TYPE, snap.contactsSyncAccountType)
@@ -542,20 +547,121 @@ class UnansweredNoteAndContactsSyncTest {
             val json = vaultRepo.exportVaultJson()
             // Flip back to defaults then restore from Vault JSON
             settingsRepo.setUnansweredCallSendNoteEnabled(true)
+            settingsRepo.setVoiceDictationLanguageTag(AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE)
             settingsRepo.setContactsSyncEnabled(true)
             settingsRepo.setContactsSyncAccount("", "")
 
             vaultRepo.importVaultJson(json)
             val restored = settingsRepo.readSnapshotBlocking()
             assertFalse(restored.unansweredCallSendNoteEnabled)
+            assertEquals("hi-IN", restored.voiceDictationLanguageTag)
             assertFalse(restored.contactsSyncEnabled)
             assertEquals("work@gmail.com", restored.contactsSyncAccountName)
             assertEquals(ContactsRepository.GOOGLE_ACCOUNT_TYPE, restored.contactsSyncAccountType)
         } finally {
             settingsRepo.setUnansweredCallSendNoteEnabled(true)
+            settingsRepo.setVoiceDictationLanguageTag(AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE)
             settingsRepo.setContactsSyncEnabled(true)
             settingsRepo.setContactsSyncAccount("", "")
         }
+    }
+
+    @Test
+    fun voiceDictationLanguage_defaultsToIndiaEnglish_andBuildsRecognizerIntentProperly() {
+        assertEquals("en-IN", AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE)
+        assertEquals("English (India) · en-IN", WorkspaceActionsHelper.resolveVoiceDictationLanguageLabel("en-IN"))
+        assertEquals("EN-IN", WorkspaceActionsHelper.resolveVoiceDictationShortCode("en-IN"))
+        assertEquals("Auto", WorkspaceActionsHelper.resolveVoiceDictationShortCode(""))
+
+        val defaultIntent = WorkspaceActionsHelper.buildDictateNoteIntent("Speak note")
+        assertEquals("en-IN", defaultIntent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        assertEquals("en-IN", defaultIntent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE))
+
+        val hindiIntent = WorkspaceActionsHelper.buildDictateNoteIntent("Speak note", "hi-IN")
+        assertEquals("hi-IN", hindiIntent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        assertEquals("hi-IN", hindiIntent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE))
+
+        val systemIntent = WorkspaceActionsHelper.buildDictateNoteIntent("Speak note", "")
+        assertNull(systemIntent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        assertNull(systemIntent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE))
+
+        assertTrue(WorkspaceActionsHelper.isValidBcp47Tag("en-IN"))
+        assertTrue(WorkspaceActionsHelper.isValidBcp47Tag("ml-IN"))
+        assertTrue(WorkspaceActionsHelper.isValidBcp47Tag(""))
+        assertFalse(WorkspaceActionsHelper.isValidBcp47Tag("english India!"))
+    }
+
+    @Test
+    fun editNoteDialog_keepsRedictateHorizontalWithLongSmsCounter_andSupportsClearAndLanguageSwitch() {
+        val prompt = UnansweredOutgoingNotePrompt(
+            sessionId = "s-polish",
+            number = "+919820011223",
+            displayName = "Khushnaz",
+            callStartedAtMillis = 1_765_258_260_000L,
+            endedAtMillis = 1_765_258_266_000L,
+            disconnectCauseCode = DisconnectCause.MISSED,
+        )
+        var draft by mutableStateOf(
+            "hello hello this is good this is good this is good this is good this is great I want you to listen carefully",
+        )
+        var selectedLang by mutableStateOf("en-IN")
+        var redictateCount = 0
+
+        composeRule.setContent {
+            MyPhoneTheme {
+                UnansweredCallNoteOverlay(
+                    prompt = prompt,
+                    phase = UnansweredNoteFlowPhase.EDIT_NOTE,
+                    draftText = draft,
+                    sendSms = true,
+                    sendWhatsApp = false,
+                    defaultCountryIso = "IN",
+                    onDraftTextChange = { draft = it },
+                    onSendSmsChange = {},
+                    onSendWhatsAppChange = {},
+                    onTapSendNotePill = {},
+                    onRedictate = {
+                        redictateCount++
+                        draft = "Fresh replacement note"
+                    },
+                    onProceedToChannels = {},
+                    onBackToEdit = {},
+                    onConfirmSend = {},
+                    onCancelAll = {},
+                    voiceDictationLanguageTag = selectedLang,
+                    onSelectVoiceDictationLanguage = { selectedLang = it },
+                )
+            }
+        }
+
+        // Re-dictate button must stay horizontal (wider than tall), never wrapped vertically!
+        val redictateBounds = composeRule
+            .onNodeWithTag("unanswered_note_redictate_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val widthDp = redictateBounds.right - redictateBounds.left
+        val heightDp = redictateBounds.bottom - redictateBounds.top
+        assertTrue(
+            "Expected horizontal Re-dictate pill (width=$widthDp > height=$heightDp)",
+            widthDp > heightDp * 2f,
+        )
+
+        // Language chip shows EN-IN and lets user switch on the fly to Hindi (HI-IN)
+        composeRule.onNodeWithTag("unanswered_note_language_chip").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("voice_lang_option_hi-in").performScrollTo().performClick()
+        assertEquals("hi-IN", selectedLang)
+        composeRule.onNodeWithText("HI-IN").assertIsDisplayed()
+
+        // Re-dictate replaces text
+        composeRule.onNodeWithTag("unanswered_note_redictate_button").performScrollTo().performClick()
+        assertEquals(1, redictateCount)
+        assertEquals("Fresh replacement note", draft)
+
+        // Clear empties draft and disables Next
+        composeRule.onNodeWithTag("unanswered_note_clear_button").performScrollTo().performClick()
+        assertEquals("", draft)
+        composeRule.onNodeWithTag("unanswered_note_edit_next").assertIsNotEnabled()
     }
 
     @Test

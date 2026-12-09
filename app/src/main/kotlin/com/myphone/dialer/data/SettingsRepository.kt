@@ -200,6 +200,7 @@ data class AppSettings(
     val politePingMessage: String = DEFAULT_POLITE_PING_MESSAGE,
     val keepScreenAwakeOnKeypadOrHold: Boolean = true,
     val unansweredCallSendNoteEnabled: Boolean = true,
+    val voiceDictationLanguageTag: String = DEFAULT_VOICE_DICTATION_LANGUAGE,
     val contactsSyncEnabled: Boolean = true,
     val contactsSyncAccountName: String = "",
     val contactsSyncAccountType: String = "",
@@ -234,6 +235,7 @@ data class AppSettings(
     )
 
     companion object {
+        const val DEFAULT_VOICE_DICTATION_LANGUAGE = "en-IN"
         const val DEFAULT_POLITE_PING_MESSAGE = "Hey! Free for a quick call?"
         const val DEFAULT_FOCUS_SHIELD_AUTO_REPLY_MESSAGE =
             "In Focus Mode right now - please message me if urgent."
@@ -590,6 +592,10 @@ class SettingsRepository(
         prefs[KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED] = enabled
     }
 
+    suspend fun setVoiceDictationLanguageTag(languageTag: String) = updatePreference { prefs ->
+        prefs[KEY_VOICE_DICTATION_LANGUAGE_TAG] = languageTag.trim()
+    }
+
     suspend fun setContactsSyncEnabled(enabled: Boolean) = updatePreference { prefs ->
         prefs[KEY_CONTACTS_SYNC_ENABLED] = enabled
     }
@@ -716,6 +722,7 @@ class SettingsRepository(
             prefs[KEY_POLITE_PING_MESSAGE] = cleanPingMsg
             prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] = dto.keepScreenAwakeOnKeypadOrHold
             prefs[KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED] = dto.unansweredCallSendNoteEnabled
+            prefs[KEY_VOICE_DICTATION_LANGUAGE_TAG] = dto.voiceDictationLanguageTag.trim()
             prefs[KEY_CONTACTS_SYNC_ENABLED] = dto.contactsSyncEnabled
             prefs[KEY_CONTACTS_SYNC_ACCOUNT_NAME] = dto.contactsSyncAccountName.trim()
             prefs[KEY_CONTACTS_SYNC_ACCOUNT_TYPE] = dto.contactsSyncAccountType.trim()
@@ -865,6 +872,8 @@ class SettingsRepository(
                 ?: AppSettings.DEFAULT_POLITE_PING_MESSAGE,
             keepScreenAwakeOnKeypadOrHold = prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] ?: true,
             unansweredCallSendNoteEnabled = prefs[KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED] ?: true,
+            voiceDictationLanguageTag = prefs[KEY_VOICE_DICTATION_LANGUAGE_TAG]
+                ?: AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE,
             contactsSyncEnabled = prefs[KEY_CONTACTS_SYNC_ENABLED] ?: true,
             contactsSyncAccountName = prefs[KEY_CONTACTS_SYNC_ACCOUNT_NAME] ?: "",
             contactsSyncAccountType = prefs[KEY_CONTACTS_SYNC_ACCOUNT_TYPE] ?: "",
@@ -947,6 +956,7 @@ class SettingsRepository(
         private val KEY_POLITE_PING_MESSAGE = stringPreferencesKey("polite_ping_message")
         private val KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD = booleanPreferencesKey("keep_screen_awake_keypad_hold")
         private val KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED = booleanPreferencesKey("unanswered_call_send_note_enabled")
+        private val KEY_VOICE_DICTATION_LANGUAGE_TAG = stringPreferencesKey("voice_dictation_language_tag")
         private val KEY_CONTACTS_SYNC_ENABLED = booleanPreferencesKey("contacts_sync_enabled")
         private val KEY_CONTACTS_SYNC_ACCOUNT_NAME = stringPreferencesKey("contacts_sync_account_name")
         private val KEY_CONTACTS_SYNC_ACCOUNT_TYPE = stringPreferencesKey("contacts_sync_account_type")

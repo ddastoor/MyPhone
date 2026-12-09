@@ -1812,6 +1812,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { container.settingsRepository.setUnansweredCallSendNoteEnabled(enabled) }
     }
 
+    fun setVoiceDictationLanguageTag(languageTag: String) {
+        viewModelScope.launch { container.settingsRepository.setVoiceDictationLanguageTag(languageTag) }
+    }
+
     fun setContactsSyncEnabled(enabled: Boolean) {
         container.contactsRepository.setSyncConfig(enabled = enabled)
         container.callLogRepository.refresh()

@@ -870,7 +870,12 @@ fun MainPhoneScreen(
         pendingDictateFollowUp = null
         pendingDictateEntry = entry
         runCatching {
-            dictateNoteLauncher.launch(WorkspaceActionsHelper.buildDictateNoteIntent("Speak your call note"))
+            dictateNoteLauncher.launch(
+                WorkspaceActionsHelper.buildDictateNoteIntent(
+                    prompt = "Speak your call note",
+                    languageTag = settings.voiceDictationLanguageTag,
+                ),
+            )
         }.onFailure {
             pendingDictateEntry = null
             android.widget.Toast.makeText(
@@ -885,7 +890,12 @@ fun MainPhoneScreen(
         pendingDictateEntry = null
         pendingDictateFollowUp = followUp
         runCatching {
-            dictateNoteLauncher.launch(WorkspaceActionsHelper.buildDictateNoteIntent("Speak your follow-up note"))
+            dictateNoteLauncher.launch(
+                WorkspaceActionsHelper.buildDictateNoteIntent(
+                    prompt = "Speak your follow-up note",
+                    languageTag = settings.voiceDictationLanguageTag,
+                ),
+            )
         }.onFailure {
             pendingDictateFollowUp = null
             android.widget.Toast.makeText(
@@ -1498,6 +1508,7 @@ fun MainPhoneScreen(
                     onSetPolitePingMessage = viewModel::setPolitePingMessage,
                     onSetKeepScreenAwakeOnKeypadOrHold = viewModel::setKeepScreenAwakeOnKeypadOrHold,
                     onSetUnansweredCallSendNoteEnabled = viewModel::setUnansweredCallSendNoteEnabled,
+                    onSetVoiceDictationLanguageTag = viewModel::setVoiceDictationLanguageTag,
                     contactsSyncStatus = contactsSyncStatus,
                     onSetContactsSyncEnabled = viewModel::setContactsSyncEnabled,
                     onSetContactsSyncAccount = viewModel::setContactsSyncAccount,

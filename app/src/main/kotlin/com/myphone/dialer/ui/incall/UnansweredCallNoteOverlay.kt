@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,13 +29,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -60,12 +65,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.domain.telecom.SmartSmsLengthAnalyzer
 import com.myphone.dialer.domain.telecom.UnansweredCallNoteFormatter
 import com.myphone.dialer.domain.telecom.UnansweredOutgoingNotePolicy
+import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.UnansweredOutgoingNotePrompt
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.VoiceDictationLanguageDialog
 import kotlinx.coroutines.delay
 
 enum class UnansweredNoteFlowPhase {
@@ -98,7 +106,10 @@ fun UnansweredCallNoteOverlay(
     onConfirmSend: () -> Unit,
     onCancelAll: () -> Unit,
     modifier: Modifier = Modifier,
+    voiceDictationLanguageTag: String = AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE,
+    onSelectVoiceDictationLanguage: ((String) -> Unit)? = null,
 ) {
+    var showLanguagePicker by remember { mutableStateOf(false) }
     val calleeLabel = remember(prompt.displayName, prompt.number) {
         prompt.displayName?.takeIf { it.isNotBlank() }
             ?: PhoneDisplayFormatter.formatNumberForDisplay(prompt.number)
@@ -237,14 +248,26 @@ fun UnansweredCallNoteOverlay(
     }
 
     if (phase == UnansweredNoteFlowPhase.EDIT_NOTE) {
+        val languageShortCode = remember(voiceDictationLanguageTag) {
+            WorkspaceActionsHelper.resolveVoiceDictationShortCode(voiceDictationLanguageTag)
+        }
         AlertDialog(
             onDismissRequest = onCancelAll,
             icon = {
-                Icon(
-                    imageVector = Icons.Rounded.EditNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EditNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             },
             title = {
                 Text(
@@ -260,25 +283,47 @@ fun UnansweredCallNoteOverlay(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = "Prefix added automatically: $notePrefix",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = notePrefix.trimEnd(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = draftText,
                         onValueChange = onDraftTextChange,
                         label = { Text("Your note") },
                         placeholder = { Text("Dictate or type your message...") },
+                        shape = RoundedCornerShape(14.dp),
                         minLines = 3,
-                        maxLines = 7,
+                        maxLines = 5,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("unanswered_note_edit_input"),
                     )
+                    // Dedicated metadata row: SMS length badge + compact language chip
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -293,19 +338,46 @@ fun UnansweredCallNoteOverlay(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            modifier = Modifier.testTag("unanswered_note_sms_counter"),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("unanswered_note_sms_counter"),
                         )
-                        OutlinedButton(
-                            onClick = onRedictate,
-                            modifier = Modifier.testTag("unanswered_note_redictate_button"),
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .then(
+                                    if (onSelectVoiceDictationLanguage != null) {
+                                        Modifier.clickable { showLanguagePicker = true }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .testTag("unanswered_note_language_chip"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Mic,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Re-dictate")
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = "Voice dictation language",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = languageShortCode,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                     if (smsAnalysis.normalizedPunctuationCount > 0 && draftText.isNotBlank()) {
@@ -314,6 +386,50 @@ fun UnansweredCallNoteOverlay(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                    // Dedicated full-width horizontal action row: Clear + prominent Re-dictate pill
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = { onDraftTextChange("") },
+                            enabled = draftText.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.testTag("unanswered_note_clear_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Clear",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onRedictate,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("unanswered_note_redictate_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Re-dictate",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             },
@@ -334,6 +450,14 @@ fun UnansweredCallNoteOverlay(
                     Text("Next")
                 }
             },
+        )
+    }
+
+    if (showLanguagePicker && onSelectVoiceDictationLanguage != null) {
+        VoiceDictationLanguageDialog(
+            currentLanguageTag = voiceDictationLanguageTag,
+            onSelectLanguageTag = onSelectVoiceDictationLanguage,
+            onDismiss = { showLanguagePicker = false },
         )
     }
 
