@@ -57,6 +57,7 @@ import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckBox
@@ -353,6 +354,7 @@ fun MainPhoneScreen(
     var showCallQueueBuilderDialog by remember { mutableStateOf(false) }
     var showDailyDigestDialog by remember { mutableStateOf(false) }
     var showSafeExitDialog by remember { mutableStateOf(false) }
+    var showReportIssueDialog by remember { mutableStateOf(false) }
     var talkingPointsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var contactCallPrefsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingIntlQuietGuard by remember { mutableStateOf<PendingIntlQuietGuardState?>(null) }
@@ -613,6 +615,7 @@ fun MainPhoneScreen(
             showCallQueueBuilderDialog = false
             showDailyDigestDialog = false
             showSafeExitDialog = false
+            showReportIssueDialog = false
             talkingPointsTarget = null
             contactCallPrefsTarget = null
             pendingIntlQuietGuard = null
@@ -1765,6 +1768,7 @@ fun MainPhoneScreen(
                                     onOpenQuickSnippets = { showQuickSnippetsDialog = true },
                                     onOpenCallQueue = { showCallQueueBuilderDialog = true },
                                     onOpenSafeExitCall = { showSafeExitDialog = true },
+                                    onOpenReportIssue = { showReportIssueDialog = true },
                                     onEnableGuestDialerMode = { viewModel.setGuestDialerModeEnabled(true) },
                                 )
 
@@ -2640,6 +2644,8 @@ fun MainPhoneScreen(
                                                 showDailyDigestDialog = true
                                             AppQuickActionId.SAFE_EXIT_CALL ->
                                                 showSafeExitDialog = true
+                                            AppQuickActionId.REPORT_GITHUB_ISSUE ->
+                                                showReportIssueDialog = true
                                         }
                                     },
                                 )
@@ -3747,6 +3753,7 @@ fun MainPhoneScreen(
                 val scheduled = viewModel.scheduleSafeExitCall(name, subtitle, delaySec)
                 armedSchedule = scheduled
                 showSafeExitDialog = false
+            showReportIssueDialog = false
                 Toast.makeText(
                     context,
                     if (scheduled != null) "Safe Exit call from $name armed in ${delaySec}s"
@@ -3757,6 +3764,7 @@ fun MainPhoneScreen(
             onRingNow = { name, subtitle ->
                 viewModel.setSafeExitDefaults(callerName = name)
                 showSafeExitDialog = false
+            showReportIssueDialog = false
                 SafeExitCallScheduler.launchFakeIncomingCall(context, name, subtitle)
             },
             onCancelScheduled = {
@@ -4065,6 +4073,10 @@ fun MainPhoneScreen(
         tempAllowlistTarget = tempAllowlistTarget,
         onClearTempAllowlistTarget = { tempAllowlistTarget = null },
         pendingCallLaterPrompt = pendingCallLaterPrompt,
+        showReportIssueDialog = showReportIssueDialog,
+        onDismissReportIssueDialog = { showReportIssueDialog = false },
+        isDefaultDialer = isDefaultDialer,
+        isCallScreeningHeld = isCallScreeningHeld,
     )
 }
 
@@ -4112,6 +4124,10 @@ private fun MainPhoneV128V130Dialogs(
     tempAllowlistTarget: Pair<String, String>?,
     onClearTempAllowlistTarget: () -> Unit,
     pendingCallLaterPrompt: PendingCallLaterPrompt?,
+    showReportIssueDialog: Boolean,
+    onDismissReportIssueDialog: () -> Unit,
+    isDefaultDialer: Boolean,
+    isCallScreeningHeld: Boolean,
 ) {
     pendingIntlQuietGuard?.let { guard ->
         val numberToCall = guard.number
@@ -4393,6 +4409,15 @@ private fun MainPhoneV128V130Dialogs(
             defaultDestination = settings.defaultReminderDestination,
         )
     }
+
+    if (showReportIssueDialog) {
+        com.myphone.dialer.ui.components.ReportGitHubIssueDialog(
+            isDefaultDialer = isDefaultDialer,
+            isCallScreeningHeld = isCallScreeningHeld,
+            onDismiss = onDismissReportIssueDialog,
+            voiceDictationLanguageTag = settings.voiceDictationLanguageTag,
+        )
+    }
 }
 
 @Composable
@@ -4411,6 +4436,7 @@ internal fun GooglePhoneSearchBar(
     onOpenQuickSnippets: (() -> Unit)? = null,
     onOpenCallQueue: (() -> Unit)? = null,
     onOpenSafeExitCall: (() -> Unit)? = null,
+    onOpenReportIssue: (() -> Unit)? = null,
     onEnableGuestDialerMode: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -4644,6 +4670,17 @@ internal fun GooglePhoneSearchBar(
                             },
                         )
                     }
+                    if (onOpenReportIssue != null) {
+                        DropdownMenuItem(
+                            text = { Text("Report an issue") },
+                            leadingIcon = { Icon(Icons.Rounded.BugReport, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_report_issue"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenReportIssue()
+                            },
+                        )
+                    }
                     if (onEnableGuestDialerMode != null) {
                         DropdownMenuItem(
                             text = { Text("Guest dialer mode") },
@@ -4761,6 +4798,7 @@ internal fun SearchResultsOverlay(
                         AppQuickActionId.CALL_HISTORY -> Icons.Rounded.History
                         AppQuickActionId.DAILY_DIGEST -> Icons.Rounded.NotificationsActive
                         AppQuickActionId.SAFE_EXIT_CALL -> Icons.Rounded.RingVolume
+                        AppQuickActionId.REPORT_GITHUB_ISSUE -> Icons.Rounded.BugReport
                     }
                     TonalSurfaceCard(
                         shape = RoundedCornerShape(18.dp),

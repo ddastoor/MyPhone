@@ -147,6 +147,7 @@ import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactCleanupDialog
 import com.myphone.dialer.ui.components.ContactsSyncDialog
+import com.myphone.dialer.ui.components.ReportGitHubIssueDialog
 import com.myphone.dialer.ui.components.VoiceDictationLanguageDialog
 import com.myphone.dialer.ui.components.MyCardEditDialog
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
@@ -309,6 +310,7 @@ fun SettingsScreen(
     var showPolitePingDialog by remember { mutableStateOf(false) }
     var showContactsSyncDialog by remember { mutableStateOf(false) }
     var showVoiceDictationLanguageDialog by remember { mutableStateOf(false) }
+    var showReportIssueDialog by remember { mutableStateOf(false) }
     var showTagVibrationDialog by remember { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
@@ -504,7 +506,7 @@ fun SettingsScreen(
     )
     val showAboutSection = matchesSettingsSection(
         title = "About",
-        keywords = "version build android compatibility wildcard phone clone",
+        keywords = "version build android compatibility wildcard phone clone github issue bug report feedback screenshot",
         query = settingsSearchQuery,
     )
     val anySettingsMatch = showScreeningSection || showDisplaySection || showSoundsSection ||
@@ -1688,6 +1690,17 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                        SettingsNavRow(
+                            title = "Report an issue on GitHub",
+                            subtitle = "Submit a bug report or feature request with optional redacted screenshots (${BuildConfig.GITHUB_REPO_URL.removePrefix("https://")})",
+                            onClick = { showReportIssueDialog = true },
+                            modifier = Modifier.testTag("settings_report_github_issue_row"),
+                        )
                     }
                 }
                 }
@@ -3046,6 +3059,15 @@ fun SettingsScreen(
             currentLanguageTag = settings.voiceDictationLanguageTag,
             onSelectLanguageTag = onSetVoiceDictationLanguageTag,
             onDismiss = { showVoiceDictationLanguageDialog = false },
+        )
+    }
+
+    if (showReportIssueDialog) {
+        ReportGitHubIssueDialog(
+            isDefaultDialer = isDefaultDialer,
+            isCallScreeningHeld = isCallScreeningHeld,
+            onDismiss = { showReportIssueDialog = false },
+            voiceDictationLanguageTag = settings.voiceDictationLanguageTag,
         )
     }
 

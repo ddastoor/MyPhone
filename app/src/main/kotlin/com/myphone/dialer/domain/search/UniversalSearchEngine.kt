@@ -25,6 +25,7 @@ enum class AppQuickActionId {
     CALL_HISTORY,
     DAILY_DIGEST,
     SAFE_EXIT_CALL,
+    REPORT_GITHUB_ISSUE,
 }
 
 data class AppQuickAction(
@@ -157,6 +158,12 @@ object UniversalSearchEngine {
             title = "Safe Exit / Fake Incoming Call",
             subtitle = "Schedule a discreet simulated incoming call in 30s, 1m, or 2m",
             keywords = listOf("safe exit", "fake call", "fake", "exit", "escape", "excuse", "simulate", "meeting exit"),
+        ),
+        AppQuickAction(
+            id = AppQuickActionId.REPORT_GITHUB_ISSUE,
+            title = "Report an Issue on GitHub",
+            subtitle = "File a bug report or feature request with redacted screenshots",
+            keywords = listOf("bug", "issue", "github", "report", "feedback", "crash", "feature", "screenshot"),
         ),
     )
 

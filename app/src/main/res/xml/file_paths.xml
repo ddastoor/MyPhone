@@ -6,6 +6,9 @@
     <cache-path
         name="lens_scans"
         path="lens_scans/" />
+    <cache-path
+        name="issue_reports"
+        path="issue_reports/" />
     <files-path
         name="voice_notes"
         path="voice_notes/" />

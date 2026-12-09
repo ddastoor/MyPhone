@@ -43,6 +43,7 @@ android {
     targetSdk = 36
     versionCode = appVersionCode
     versionName = appVersionName
+    buildConfigField("String", "GITHUB_REPO_URL", "\"https://github.com/ddastoor/MyPhone\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

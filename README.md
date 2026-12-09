@@ -3,11 +3,11 @@
 A clean, Material 3 Google Phone clone for private personal use (`com.myphone.dialer`), built with Jetpack Compose, Android Telecom (`InCallService` + `CallScreeningService`), and wildcard (`*` / `?`) call-blocking support.
 
 ## Download & Installable APK
-- **GitHub Releases:** [Latest Release (`MyPhone-v1.31.1.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
+- **GitHub Releases:** [Latest Release (`MyPhone-v1.32.0.apk`)](https://github.com/ddastoor/MyPhone/releases/latest)
 - **Local Release Build:** `dist/MyPhone-v<version>.apk` (and `MyPhone-installable.apk`), R8-shrunk, signed with APK Signature Schemes v1, v2, and v3, and 16 KB page-aligned.
 - **Version Sync (Single Source of Truth):**
   - [`version.properties`](./version.properties) defines `VERSION_NAME` and `VERSION_CODE`.
-  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.31.1`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.31.1.apk`) and GitHub Release tag (`v1.31.1`).
+  - `app/build.gradle.kts` injects those values into `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`, which are rendered directly on the main search bar (`v1.32.0`) and in **Settings → About**, and stamped into the released APK (`MyPhone-v1.32.0.apk`) and GitHub Release tag (`v1.32.0`).
 - **Compatibility:**
   - Works on **all Android 10+ phones** (Pixel, Samsung One UI, OnePlus/Oppo/Realme OxygenOS/ColorOS, Xiaomi/Redmi/Poco HyperOS/MIUI, Vivo/iQOO FuntouchOS, Motorola, Sony, Nothing, etc.) as well as **future Android releases** (`minSdk = 29`, `targetSdk = 36`, universal `arm64-v8a`/`armeabi-v7a`/`x86`/`x86_64`).
   - Dual-SIM support (`STATE_SELECT_PHONE_ACCOUNT` SIM chooser dialog with "Set as default for calls", active SIM badges, and per-contact preferred SIM selection).
@@ -17,9 +17,9 @@ A clean, Material 3 Google Phone clone for private personal use (`com.myphone.di
 ### Installing on Any Android Phone (Pixel or Non-Pixel)
 Via ADB:
 ```bash
-adb install -r dist/MyPhone-v1.31.1.apk
+adb install -r dist/MyPhone-v1.32.0.apk
 ```
-Or download `MyPhone-v1.31.1.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
+Or download `MyPhone-v1.32.0.apk` from the [GitHub Releases page](https://github.com/ddastoor/MyPhone/releases/latest) directly on your phone and open it in your Files app (allow "Install unknown apps" when prompted).
 
 On first launch (or whenever it is not the default phone app), the app automatically checks `RoleManager.ROLE_DIALER` (with `ACTION_CHANGE_DEFAULT_DIALER` fallback for older/OEM skins) and pops up the Android **Default Phone App chooser**.
 
@@ -69,6 +69,7 @@ On first launch (or whenever it is not the default phone app), the app automatic
     - **v1.24.0 Material 3 Expressive UI Polish & Settings Search:** Sleeker velvet-slate Dark & soft-canvas Light tonal surfaces with delicate hairline card borders, full-pill search/filter/status chips, spring `tactilePress` micro-interactions, compact occasion & Delivery Pass banners, equal-height Favorites grid tiles, unified circular tonal Call buttons across Recents/Favorites/Contacts, upgraded Recents call-action modal with a 4-tile **Quick Actions** strip (`Call`, `Chat`, `Add Note`, `Callback`) and cleanly separated **Delete** danger footer, symmetric pure-white In-Call action grid with dual concentric avatar halo & refined OTP pill, and a live **Search settings** bar with icon-badged section cards in Settings.
     - **v1.25.0 Google Drive Backup & Restore Hub (100% Offline, Zero `INTERNET` Permission):** Unified **Google Drive Backup & Restore** hub in Settings with live per-category inventory and selectable checkboxes across **Blocked rules & spam**, **Contacts/VIP/tags/SIMs**, **Call notes/reminders/talking points**, **Payments/UPI/snippets/IVR**, and **App preferences**; defaults to AES-256-GCM encrypted `.myphone` (with inline toggle for plain `.json`); supports direct Google Drive upload, Android SAF save/restore directly from Google Drive folders, an interactive **Restore Preview** with backup date, per-category counts, **Merge (Safe)** vs **Replace selected** mode, graceful cross-device capability adaptation (missing device PIN/biometric, camera flash, dual-SIM, or optional repos never crash or lock users out), plus configured Android OS Auto Backup rules (`backup_rules.xml` & `data_extraction_rules.xml`).
     - **v1.31.0 Unanswered-Call "Send a Note" & Optional Google Contacts Sync (100% Offline, Zero New Permissions):** Opt-out **2-second `"Send a note"` pill** immediately after unanswered or declined outgoing calls (tapping launches Google Voice typing → editable note dialog → channel picker with **SMS** checked by default for immediate smart-length GSM-7/multipart sending and **WhatsApp** unchecked by default for pre-filled manual sending, either or both, prefixed with `[Re. my call on ddMMyyyy : HHmm] => `, cancelable at any step, and auto-logged to Call Notes); plus optional **Phone / Google Contacts Sync** toggle in Settings & Contacts tab with strict local isolation when OFF, automatic Google account discovery (`com.google` via `ContactsContract.RawContacts`), account-aware saving so new contacts sync to Google Contacts while Temporary (TTL) contacts remain private on-device, and 1-tap migration of existing permanent local contacts.
+    - **v1.32.0 Zero-`INTERNET` GitHub Issue Reporter & Offline Screenshot Redactor:** Built-in **Report an issue** composer accessible from the Overflow menu, **Settings → About**, and Search command palette, targeting baked-in `BuildConfig.GITHUB_REPO_URL` (`https://github.com/ddastoor/MyPhone`) with Bug / Feature Request labels, voice dictation, opt-out zero-PII device diagnostics, optional Photo Picker screenshot attachments, a privacy redaction reminder, and a built-in offline finger-drag **Redact** blackout brush (saves metadata-stripped redacted copies to `Pictures/MyPhone Reports` and clipboard without altering originals) before opening the pre-filled GitHub issue form in the browser.
   - **Settings:** Blocked numbers & wildcard rules, Spam protection mode, Repeat-caller & schedule mode controls, Hide blocked/spam from All Recents toggle, Call Insights shortcut, Full MyPhone Vault export/import, Vibrate on call connect & Desk Auto-Speakerphone toggles, Flip-to-Silence & offline Caller ID announcer, Speed-Dial (`2`–`9`) contact-picker manager, Caller ID & spam, Theme (System / Light / Dark + Material You dynamic color with clean fallback on non-Pixel skins), Contact sort order, Dialpad tones & haptics, Quick responses, Voicemail number, Calling accounts (with OEM fallback intents), Device & background reliability, Video & VoIP calling (`WhatsApp auto-call helper`), VIP & call priority (`VIP urgent ring escalation` & `Manage VIP contacts`), and About (synced version & build number).
 
 ## Building, Testing, & Releasing
@@ -76,7 +77,7 @@ On first launch (or whenever it is not the default phone app), the app automatic
 # Run Detekt static analysis and strict Android/Compose Lint checks
 ./gradlew :app:detekt :app:lintDebug
 
-# Run all 570 unit, Fuzz, Turbine, Robolectric Compose UI, responsive layout, and Roborazzi visual golden tests
+# Run all 576 unit, Fuzz, Turbine, Robolectric Compose UI, responsive layout, and Roborazzi visual golden tests
 ./gradlew testDebugUnitTest
 
 # Generate JaCoCo HTML & XML code coverage reports (see docs/testing.md)
