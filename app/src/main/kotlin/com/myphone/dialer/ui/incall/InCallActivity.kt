@@ -135,7 +135,15 @@ class InCallActivity : ComponentActivity() {
             val matchedContactId = remember(matchedContact) {
                 matchedContact?.takeIf { !it.isLocalOnly }?.id
             }
-            val resolvedCallContext = remember(primaryCall, matchedContact, allCallLogs, allNotes, defaultIso, callState.callContext) {
+            val resolvedCallContext = remember(
+                primaryCall,
+                matchedContact,
+                allCallLogs,
+                allNotes,
+                defaultIso,
+                callState.callContext,
+                settings.showCalendarContextOnInCall,
+            ) {
                 val p = primaryCall ?: return@remember null
                 val occasionLabel = callState.callContext?.occasionLabel
                     ?: ContactOccasionEvaluator.evaluateContact(matchedContact)?.label
@@ -148,17 +156,28 @@ class InCallActivity : ComponentActivity() {
                     excludeCallStartedAtMillis = p.addedAtMillis,
                     occasionLabel = occasionLabel,
                 )
-                val calCtx = callState.callContext?.calendarContext
+                val calCtx = if (settings.showCalendarContextOnInCall) {
+                    callState.callContext?.calendarContext
+                } else {
+                    null
+                }
                 val addr = callState.callContext?.contactAddress
                 if (summarized != null) {
                     val merged = summarized.copy(
-                        calendarContext = summarized.calendarContext ?: calCtx,
+                        calendarContext = if (settings.showCalendarContextOnInCall) {
+                            summarized.calendarContext ?: calCtx
+                        } else {
+                            null
+                        },
                         contactAddress = summarized.contactAddress ?: addr,
                         occasionLabel = summarized.occasionLabel ?: occasionLabel,
                     )
                     if (merged.hasContent) merged else null
                 } else {
-                    callState.callContext?.takeIf { it.hasContent }
+                    val base = callState.callContext?.let {
+                        if (settings.showCalendarContextOnInCall) it else it.copy(calendarContext = null)
+                    }
+                    base?.takeIf { it.hasContent }
                 }
             }
             val matchingShortcuts = remember(allShortcuts, primaryCall?.number, defaultIso) {

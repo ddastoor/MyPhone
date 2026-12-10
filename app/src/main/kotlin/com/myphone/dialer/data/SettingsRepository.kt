@@ -201,6 +201,7 @@ data class AppSettings(
     val keepScreenAwakeOnKeypadOrHold: Boolean = true,
     val unansweredCallSendNoteEnabled: Boolean = true,
     val voiceDictationLanguageTag: String = DEFAULT_VOICE_DICTATION_LANGUAGE,
+    val showCalendarContextOnInCall: Boolean = true,
     val contactsSyncEnabled: Boolean = true,
     val contactsSyncAccountName: String = "",
     val contactsSyncAccountType: String = "",
@@ -596,6 +597,10 @@ class SettingsRepository(
         prefs[KEY_VOICE_DICTATION_LANGUAGE_TAG] = languageTag.trim()
     }
 
+    suspend fun setShowCalendarContextOnInCall(enabled: Boolean) = updatePreference { prefs ->
+        prefs[KEY_SHOW_CALENDAR_CONTEXT_ON_INCALL] = enabled
+    }
+
     suspend fun setContactsSyncEnabled(enabled: Boolean) = updatePreference { prefs ->
         prefs[KEY_CONTACTS_SYNC_ENABLED] = enabled
     }
@@ -723,6 +728,7 @@ class SettingsRepository(
             prefs[KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD] = dto.keepScreenAwakeOnKeypadOrHold
             prefs[KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED] = dto.unansweredCallSendNoteEnabled
             prefs[KEY_VOICE_DICTATION_LANGUAGE_TAG] = dto.voiceDictationLanguageTag.trim()
+            prefs[KEY_SHOW_CALENDAR_CONTEXT_ON_INCALL] = dto.showCalendarContextOnInCall
             prefs[KEY_CONTACTS_SYNC_ENABLED] = dto.contactsSyncEnabled
             prefs[KEY_CONTACTS_SYNC_ACCOUNT_NAME] = dto.contactsSyncAccountName.trim()
             prefs[KEY_CONTACTS_SYNC_ACCOUNT_TYPE] = dto.contactsSyncAccountType.trim()
@@ -874,6 +880,7 @@ class SettingsRepository(
             unansweredCallSendNoteEnabled = prefs[KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED] ?: true,
             voiceDictationLanguageTag = prefs[KEY_VOICE_DICTATION_LANGUAGE_TAG]
                 ?: AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE,
+            showCalendarContextOnInCall = prefs[KEY_SHOW_CALENDAR_CONTEXT_ON_INCALL] ?: true,
             contactsSyncEnabled = prefs[KEY_CONTACTS_SYNC_ENABLED] ?: true,
             contactsSyncAccountName = prefs[KEY_CONTACTS_SYNC_ACCOUNT_NAME] ?: "",
             contactsSyncAccountType = prefs[KEY_CONTACTS_SYNC_ACCOUNT_TYPE] ?: "",
@@ -957,6 +964,7 @@ class SettingsRepository(
         private val KEY_KEEP_SCREEN_AWAKE_KEYPAD_HOLD = booleanPreferencesKey("keep_screen_awake_keypad_hold")
         private val KEY_UNANSWERED_CALL_SEND_NOTE_ENABLED = booleanPreferencesKey("unanswered_call_send_note_enabled")
         private val KEY_VOICE_DICTATION_LANGUAGE_TAG = stringPreferencesKey("voice_dictation_language_tag")
+        private val KEY_SHOW_CALENDAR_CONTEXT_ON_INCALL = booleanPreferencesKey("show_calendar_context_on_incall")
         private val KEY_CONTACTS_SYNC_ENABLED = booleanPreferencesKey("contacts_sync_enabled")
         private val KEY_CONTACTS_SYNC_ACCOUNT_NAME = stringPreferencesKey("contacts_sync_account_name")
         private val KEY_CONTACTS_SYNC_ACCOUNT_TYPE = stringPreferencesKey("contacts_sync_account_type")

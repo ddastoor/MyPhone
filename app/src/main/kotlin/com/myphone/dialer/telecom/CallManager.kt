@@ -705,13 +705,15 @@ object CallManager {
                 app.container.calendarRepository.queryTodayAndUpcomingEvents()
             }.getOrDefault(emptyList())
             if (events.isNotEmpty()) {
-                val matchedEvent = CalendarRepository.findMatchingCallerEvent(
-                    events = events,
-                    callerName = primaryUi.displayName ?: matchedContact?.displayName,
-                    callerNumber = primaryUi.number,
-                    callerEmail = matchedContact?.email,
-                )
-                calendarContext = matchedEvent?.let { CalendarRepository.formatEventContextLabel(it) }
+                if (app.container.settingsRepository.currentSettings.showCalendarContextOnInCall) {
+                    val matchedEvent = CalendarRepository.findMatchingCallerEvent(
+                        events = events,
+                        callerName = primaryUi.displayName ?: matchedContact?.displayName,
+                        callerNumber = primaryUi.number,
+                        callerEmail = matchedContact?.email,
+                    )
+                    calendarContext = matchedEvent?.let { CalendarRepository.formatEventContextLabel(it) }
+                }
                 if (isRinging) {
                     busyDeclineMessage = CalendarRepository.findActiveBusyEvent(events)?.let {
                         CalendarRepository.buildBusySmartDeclineMessage(it)

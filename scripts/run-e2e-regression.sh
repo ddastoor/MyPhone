@@ -114,9 +114,23 @@ if ! grep -qiE "InCallActivity|9822233344|PhoneInCallService|Follow up with" \
   adb -s "$SERIAL" shell input keyevent KEYCODE_ENDCALL >/dev/null 2>&1 || true
   exit 1
 fi
-adb -s "$SERIAL" shell input keyevent KEYCODE_ENDCALL >/dev/null 2>&1 || true
 adb -s "$SERIAL" emu gsm cancel +919822233344 >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
 sleep 2
+
+# 3b. Single-tap Recents delete must remove BOTH OS CallLog.Calls and deduplicated local_call_logs twin
+echo "==> [GSM Test 3b] Deleting fresh live outgoing call +919877766655 ONCE in Recents must remove it permanently..."
+adb -s "$SERIAL" shell am start -a android.intent.action.CALL -d tel:+919877766655 >/dev/null 2>&1 || true
+sleep 2
+adb -s "$SERIAL" emu gsm cancel +919877766655 >/dev/null 2>&1 || true
+sleep 3
+adb -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell am start -W -n com.myphone.dialer/.MainActivity >/dev/null 2>&1 || true
+sleep 2
+maestro --platform android --udid "$SERIAL" test --no-ansi scripts/maestro_post_gsm_delete_once.yaml
+adb -s "$SERIAL" exec-out screencap -p > "$REPORT_DIR/after_single_delete.png"
 
 # 4. OS AlarmManager check for Callback Reminder scheduled in Flow 04 (without Calendar)
 echo "==> [OS Test 4] Verifying Callback Reminder AlarmManager registration..."

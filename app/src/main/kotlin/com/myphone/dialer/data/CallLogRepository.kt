@@ -474,23 +474,140 @@ class CallLogRepository(
     }
 
     fun deleteEntry(entry: CallLogEntry) {
-        if (entry.id <= -1_000_000L) {
-            val blockedId = -(entry.id + 1_000_000L)
-            blockedNumbersRepository.deleteBlockedLog(blockedId)
-        } else if (entry.isLocalOnly) {
-            val localId = -entry.id
-            dbHelper.writableDatabase.delete(
-                AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS,
-                "id = ?",
-                arrayOf(localId.toString()),
-            )
-        } else if (hasWriteCallLogPermission()) {
-            runCatching {
-                context.contentResolver.delete(
-                    CallLog.Calls.CONTENT_URI,
-                    "${CallLog.Calls._ID} = ?",
-                    arrayOf(entry.id.toString()),
+        deleteEntries(listOf(entry))
+    }
+
+    fun deleteEntries(entries: List<CallLogEntry>) {
+        if (entries.isEmpty()) return
+        val defaultCountryIso = settingsRepository?.resolveDefaultCountryIso() ?: "US"
+        val incomingCompatTypes = setOf(
+            CallDirectionType.INCOMING,
+            CallDirectionType.MISSED,
+            CallDirectionType.REJECTED,
+            CallDirectionType.BLOCKED,
+        )
+
+        for (entry in entries) {
+            // 1. Delete the primary row in its own backing store
+            if (entry.id <= -1_000_000L) {
+                val blockedId = -(entry.id + 1_000_000L)
+                blockedNumbersRepository.deleteBlockedLog(blockedId)
+            } else if (entry.isLocalOnly) {
+                val localId = -entry.id
+                dbHelper.writableDatabase.delete(
+                    AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS,
+                    "id = ?",
+                    arrayOf(localId.toString()),
                 )
+            } else if (hasWriteCallLogPermission()) {
+                runCatching {
+                    context.contentResolver.delete(
+                        CallLog.Calls.CONTENT_URI,
+                        "${CallLog.Calls._ID} = ?",
+                        arrayOf(entry.id.toString()),
+                    )
+                }
+            }
+
+            // 2. Purge any deduplicated twin in local_call_logs (±30s, matching deduplicateSystemAndLocal)
+            runCatching {
+                val minTs = (entry.timestampMillis - 30_000L).coerceAtLeast(0L)
+                val maxTs = entry.timestampMillis + 30_000L
+                val matchingLocalIds = mutableListOf<Long>()
+                dbHelper.readableDatabase.rawQuery(
+                    """
+                    SELECT id, number, call_type, timestamp_millis
+                    FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS}
+                    WHERE timestamp_millis BETWEEN ? AND ?
+                    """.trimIndent(),
+                    arrayOf(minTs.toString(), maxTs.toString()),
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val localId = cursor.getLong(0)
+                        val localNum = cursor.getString(1) ?: ""
+                        val localType = CallDirectionType.entries.firstOrNull {
+                            it.name == cursor.getString(2)
+                        } ?: CallDirectionType.INCOMING
+                        val dirCompatible = localType == entry.type ||
+                            (localType in incomingCompatTypes && entry.type in incomingCompatTypes)
+                        if (!dirCompatible) continue
+                        val numCompatible = PhoneNumberNormalizer.numbersMatch(
+                            localNum,
+                            entry.number,
+                            defaultCountryIso,
+                        ) || (isUnknownOrPrivateHandle(localNum) && isUnknownOrPrivateHandle(entry.number))
+                        if (numCompatible) {
+                            matchingLocalIds.add(localId)
+                        }
+                    }
+                }
+                for (id in matchingLocalIds) {
+                    dbHelper.writableDatabase.delete(
+                        AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS,
+                        "id = ?",
+                        arrayOf(id.toString()),
+                    )
+                }
+            }
+
+            // 3. Purge any deduplicated twin in OS CallLog.Calls when deleting a local/blocked entry
+            if ((entry.isLocalOnly || entry.id <= -1_000_000L) && hasWriteCallLogPermission()) {
+                runCatching {
+                    val minTs = (entry.timestampMillis - 30_000L).coerceAtLeast(0L)
+                    val maxTs = entry.timestampMillis + 30_000L
+                    val matchingSysIds = mutableListOf<Long>()
+                    context.contentResolver.query(
+                        CallLog.Calls.CONTENT_URI,
+                        arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.TYPE),
+                        "${CallLog.Calls.DATE} BETWEEN ? AND ?",
+                        arrayOf(minTs.toString(), maxTs.toString()),
+                        null,
+                    )?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val sysId = cursor.getLong(0)
+                            val sysNum = cursor.getString(1) ?: ""
+                            val sysType = mapSystemType(cursor.getInt(2))
+                            val dirCompatible = sysType == entry.type ||
+                                (sysType in incomingCompatTypes && entry.type in incomingCompatTypes)
+                            if (!dirCompatible) continue
+                            val numCompatible = PhoneNumberNormalizer.numbersMatch(
+                                sysNum,
+                                entry.number,
+                                defaultCountryIso,
+                            ) || (isUnknownOrPrivateHandle(sysNum) && isUnknownOrPrivateHandle(entry.number))
+                            if (numCompatible) {
+                                matchingSysIds.add(sysId)
+                            }
+                        }
+                    }
+                    for (sysId in matchingSysIds) {
+                        context.contentResolver.delete(
+                            CallLog.Calls.CONTENT_URI,
+                            "${CallLog.Calls._ID} = ?",
+                            arrayOf(sysId.toString()),
+                        )
+                    }
+                }
+            }
+
+            // 4. Purge any deduplicated twin in blocked_call_logs (±5s)
+            if (entry.type == CallDirectionType.BLOCKED || entry.id > -1_000_000L) {
+                runCatching {
+                    blockedNumbersRepository.getBlockedLogsSnapshot()
+                        .filter { blk ->
+                            kotlin.math.abs(blk.timestampMillis - entry.timestampMillis) <= 5_000L &&
+                                (PhoneNumberNormalizer.numbersMatch(
+                                    blk.rawNumber,
+                                    entry.number,
+                                    defaultCountryIso,
+                                ) || (blk.rawNumber.any { it.isDigit() } &&
+                                    blk.rawNumber.filter { it.isDigit() } == entry.number.filter { it.isDigit() }) ||
+                                    (isUnknownOrPrivateHandle(blk.rawNumber) && isUnknownOrPrivateHandle(entry.number)))
+                        }
+                        .forEach { blk ->
+                            blockedNumbersRepository.deleteBlockedLog(blk.id)
+                        }
+                }
             }
         }
         refresh()
@@ -621,15 +738,7 @@ class CallLogRepository(
                     val cachedName = cursor.getString(2)?.takeIf { it.isNotBlank() }
                         ?: contactsRepository.lookupDisplayName(number)
                     val rawType = cursor.getInt(3)
-                    val directionType = when (rawType) {
-                        CallLog.Calls.INCOMING_TYPE -> CallDirectionType.INCOMING
-                        CallLog.Calls.OUTGOING_TYPE -> CallDirectionType.OUTGOING
-                        CallLog.Calls.MISSED_TYPE -> CallDirectionType.MISSED
-                        CallLog.Calls.REJECTED_TYPE -> CallDirectionType.REJECTED
-                        CallLog.Calls.BLOCKED_TYPE -> CallDirectionType.BLOCKED
-                        CallLog.Calls.VOICEMAIL_TYPE -> CallDirectionType.VOICEMAIL
-                        else -> CallDirectionType.INCOMING
-                    }
+                    val directionType = mapSystemType(rawType)
                     val date = cursor.getLong(4)
                     val duration = cursor.getLong(5)
                     val numberLabel = cursor.getString(6)
@@ -721,5 +830,15 @@ class CallLogRepository(
             }
         }
         return list
+    }
+
+    private fun mapSystemType(rawType: Int): CallDirectionType = when (rawType) {
+        CallLog.Calls.INCOMING_TYPE -> CallDirectionType.INCOMING
+        CallLog.Calls.OUTGOING_TYPE -> CallDirectionType.OUTGOING
+        CallLog.Calls.MISSED_TYPE -> CallDirectionType.MISSED
+        CallLog.Calls.REJECTED_TYPE -> CallDirectionType.REJECTED
+        CallLog.Calls.BLOCKED_TYPE -> CallDirectionType.BLOCKED
+        CallLog.Calls.VOICEMAIL_TYPE -> CallDirectionType.VOICEMAIL
+        else -> CallDirectionType.INCOMING
     }
 }

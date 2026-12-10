@@ -60,11 +60,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.domain.telecom.SmartSmsLengthAnalyzer
 import com.myphone.dialer.domain.telecom.UnansweredCallNoteFormatter
@@ -253,6 +256,11 @@ fun UnansweredCallNoteOverlay(
         }
         AlertDialog(
             onDismissRequest = onCancelAll,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .semantics { testTagsAsResourceId = true },
             icon = {
                 Box(
                     modifier = Modifier
@@ -465,6 +473,11 @@ fun UnansweredCallNoteOverlay(
         val simTag = prompt.simLabel?.takeIf { it.isNotBlank() }?.let { " via $it" }.orEmpty()
         AlertDialog(
             onDismissRequest = onCancelAll,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .semantics { testTagsAsResourceId = true },
             title = {
                 Text(
                     text = "How should this be sent?",

@@ -272,6 +272,7 @@ fun SettingsScreen(
     onSetKeepScreenAwakeOnKeypadOrHold: (Boolean) -> Unit = {},
     onSetUnansweredCallSendNoteEnabled: (Boolean) -> Unit = {},
     onSetVoiceDictationLanguageTag: (String) -> Unit = {},
+    onSetShowCalendarContextOnInCall: (Boolean) -> Unit = {},
     contactsSyncStatus: ContactsSyncStatus = ContactsSyncStatus(),
     onSetContactsSyncEnabled: (Boolean) -> Unit = {},
     onSetContactsSyncAccount: (String, String) -> Unit = { _, _ -> },
@@ -1210,6 +1211,18 @@ fun SettingsScreen(
                             onSetAutoSilenceDuringMeetings(enabled)
                         },
                         modifier = Modifier.testTag("settings_auto_silence_meetings_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Show calendar event chips on call screen",
+                        subtitle = "Display exact-match Google Calendar events for the caller inside the in-call context card",
+                        checked = settings.showCalendarContextOnInCall,
+                        onCheckedChange = onSetShowCalendarContextOnInCall,
+                        modifier = Modifier.testTag("settings_show_calendar_context_incall_switch"),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),

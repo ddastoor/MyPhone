@@ -74,6 +74,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -270,6 +271,7 @@ fun InCallScreen(
     var videoCallChooserTargets by remember { mutableStateOf<List<VideoCallTarget>?>(null) }
     val videoCallLauncher = rememberVideoCallUiLauncher()
     val isCompactHeight = LocalConfiguration.current.screenHeightDp < 680
+    val isUltraCompactHeight = LocalConfiguration.current.screenHeightDp < 540
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -338,7 +340,10 @@ fun InCallScreen(
             .background(InCallBackgroundTop)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(
+                horizontal = 24.dp,
+                vertical = if (isUltraCompactHeight) 8.dp else 20.dp,
+            ),
     ) {
         CompositionLocalProvider(LocalContentColor provides InCallOnBackground) {
             if (primary == null) {
@@ -381,10 +386,21 @@ fun InCallScreen(
                     }
                 }
 
+                val upperScrollState = rememberScrollState()
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // Upper/middle content scrolls cleanly when Context Card + Talking Points + banners
+                    // grow tall, while pinning the bottom call controls & Red Hang-Up button permanently.
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(upperScrollState)
+                            .testTag("incall_scrollable_content"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                     // Secondary held call pill if present
                     state.secondaryCall?.let { sec ->
                         Surface(
@@ -417,7 +433,7 @@ fun InCallScreen(
                         Spacer(Modifier.height(10.dp))
                     }
 
-                    Spacer(Modifier.height(if (showKeypad) 6.dp else if (isCompactHeight) 8.dp else 20.dp))
+                    Spacer(Modifier.height(if (showKeypad) 6.dp else if (isUltraCompactHeight) 2.dp else if (isCompactHeight) 8.dp else 20.dp))
 
                     if (primary.isSpam) {
                         val highRisk = primary.spamVerdict == SpamVerdict.HIGH_CONFIDENCE_SPAM ||
@@ -613,15 +629,15 @@ fun InCallScreen(
                     }
 
                     if (!showKeypad) {
-                        Spacer(Modifier.height(if (isCompactHeight) 6.dp else 14.dp))
+                        Spacer(Modifier.height(if (isUltraCompactHeight) 2.dp else if (isCompactHeight) 6.dp else 14.dp))
                         ContactAvatar(
                             displayName = primary.displayName,
                             number = primary.number,
-                            size = if (isCompactHeight) 64.dp else 84.dp,
+                            size = if (isUltraCompactHeight) 40.dp else if (isCompactHeight) 64.dp else 84.dp,
                             showHaloRing = true,
                             modifier = Modifier.testTag("incall_contact_avatar"),
                         )
-                        Spacer(Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
+                        Spacer(Modifier.height(if (isUltraCompactHeight) 2.dp else if (isCompactHeight) 8.dp else 16.dp))
                     } else {
                         Spacer(Modifier.height(6.dp))
                     }
@@ -683,7 +699,7 @@ fun InCallScreen(
                     }
 
                     if (!showKeypad) {
-                        Spacer(Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
+                        Spacer(Modifier.height(if (isUltraCompactHeight) 2.dp else if (isCompactHeight) 6.dp else 10.dp))
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1047,7 +1063,7 @@ fun InCallScreen(
                                         )
                                     }
                                 }
-                                talkingPoints.take(5).forEach { point ->
+                                talkingPoints.forEach { point ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1210,7 +1226,17 @@ fun InCallScreen(
                         }
                     }
 
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(12.dp))
+                    }
+
+                    if (upperScrollState.canScrollForward || upperScrollState.canScrollBackward) {
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = InCallOnBackground.copy(alpha = 0.08f),
+                        )
+                    }
+
+                    Spacer(Modifier.height(if (isUltraCompactHeight) 2.dp else if (isCompactHeight) 6.dp else 10.dp))
 
                     if (isIncoming) {
                         TextButton(
@@ -1350,7 +1376,7 @@ fun InCallScreen(
                         } else {
                             // Clean 2-row Google Phone active-call action grid
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isUltraCompactHeight) 4.dp else if (isCompactHeight) 10.dp else 18.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Row(
@@ -1361,6 +1387,7 @@ fun InCallScreen(
                                         icon = if (state.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                                         label = "Mute",
                                         active = state.isMuted,
+                                        compact = isUltraCompactHeight,
                                         testTag = "incall_action_mute",
                                         onClick = onToggleMute,
                                     )
@@ -1368,6 +1395,7 @@ fun InCallScreen(
                                         icon = Icons.Rounded.Dialpad,
                                         label = "Keypad",
                                         active = showKeypad,
+                                        compact = isUltraCompactHeight,
                                         testTag = "incall_action_keypad",
                                         onClick = { setKeypadVisible(true) },
                                     )
@@ -1375,6 +1403,7 @@ fun InCallScreen(
                                         icon = audioIcon,
                                         label = state.audioRoute.label,
                                         active = state.audioRoute == AudioRouteOption.SPEAKER,
+                                        compact = isUltraCompactHeight,
                                         testTag = "incall_action_audio",
                                         onClick = ::cycleOrPickAudioRoute,
                                     )
@@ -1394,6 +1423,7 @@ fun InCallScreen(
                                         label = "Add call",
                                         active = false,
                                         enabled = state.canAddCall,
+                                        compact = isUltraCompactHeight,
                                         testTag = "incall_action_add_call",
                                         onClick = onAddCall,
                                     )
@@ -1402,6 +1432,7 @@ fun InCallScreen(
                                         label = if (primary.state == Call.STATE_HOLDING) "Resume" else "Hold",
                                         active = primary.state == Call.STATE_HOLDING,
                                         enabled = primary.isHoldable,
+                                        compact = isUltraCompactHeight,
                                         testTag = "incall_action_hold",
                                         onClick = onToggleHold,
                                     )
@@ -1410,6 +1441,7 @@ fun InCallScreen(
                                             icon = Icons.AutoMirrored.Rounded.CallMerge,
                                             label = "Merge",
                                             active = false,
+                                            compact = isUltraCompactHeight,
                                             testTag = "incall_action_merge",
                                             onClick = onMergeCalls,
                                         )
@@ -1418,18 +1450,19 @@ fun InCallScreen(
                                             icon = Icons.Rounded.SwapCalls,
                                             label = "Swap",
                                             active = false,
+                                            compact = isUltraCompactHeight,
                                             testTag = "incall_action_swap",
                                             onClick = onSwapCalls,
                                         )
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(if (isCompactHeight) 12.dp else 28.dp))
+                            Spacer(Modifier.height(if (isUltraCompactHeight) 4.dp else if (isCompactHeight) 12.dp else 28.dp))
 
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = if (isCompactHeight) 4.dp else 16.dp),
+                                    .padding(bottom = if (isUltraCompactHeight) 0.dp else if (isCompactHeight) 4.dp else 16.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -2572,10 +2605,11 @@ private fun InCallActionButton(
     label: String,
     active: Boolean,
     enabled: Boolean = true,
+    compact: Boolean = false,
     testTag: String? = null,
     onClick: () -> Unit,
 ) {
-    val containerShape = RoundedCornerShape(24.dp)
+    val containerShape = RoundedCornerShape(if (compact) 18.dp else 24.dp)
     val interactionSource = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2590,11 +2624,11 @@ private fun InCallActionButton(
                 enabled = enabled,
                 onClick = onClick,
             )
-            .padding(vertical = 4.dp),
+            .padding(vertical = if (compact) 2.dp else 4.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(62.dp)
+                .size(if (compact) 46.dp else 62.dp)
                 .clip(containerShape)
                 .background(
                     when {

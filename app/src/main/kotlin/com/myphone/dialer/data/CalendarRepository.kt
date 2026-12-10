@@ -144,6 +144,38 @@ class CalendarRepository(
         private fun timeFormatter(): DateTimeFormatter =
             DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
 
+        private val STRUCTURED_TITLE_PREFIX_REGEX = Regex(
+            pattern = "^(?:call\\s+back|callback|phone\\s+call|follow[\\s-]+up\\s+with|follow[\\s-]+up|meeting\\s+with|meet\\s+with|sync\\s+with|talk\\s+with|catch[\\s-]+up\\s+with|call|phone|meet|meeting)\\s*[:\\-–—•]?\\s*",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private fun normalizeTitleOrName(raw: String): String =
+            raw.trim().replace(Regex("\\s+"), " ")
+
+        /**
+         * Strict title matcher: matches ONLY when the event title equals [normalizedCallerName]
+         * verbatim or uses a structured call/meeting prefix whose entire remaining person name
+         * equals [normalizedCallerName] (e.g. `"Call: Dad"` matches `"Dad"`, whereas
+         * `"Call: Jimmy Dad"` strictly matches `"Jimmy Dad"` and NEVER `"Dad"`).
+         */
+        internal fun matchesEventTitleStrictly(
+            eventTitle: String,
+            normalizedCallerName: String,
+        ): Boolean {
+            val cleanTitle = normalizeTitleOrName(eventTitle)
+            if (cleanTitle.isEmpty() || normalizedCallerName.isEmpty()) return false
+            if (cleanTitle.equals(normalizedCallerName, ignoreCase = true)) return true
+
+            val stripped = STRUCTURED_TITLE_PREFIX_REGEX.replaceFirst(cleanTitle, "").trim()
+            if (stripped.isNotEmpty() &&
+                stripped.length < cleanTitle.length &&
+                stripped.equals(normalizedCallerName, ignoreCase = true)
+            ) {
+                return true
+            }
+            return false
+        }
+
         fun findMatchingCallerEvent(
             events: List<CalendarEventSnapshot>,
             callerName: String?,
@@ -152,24 +184,24 @@ class CalendarRepository(
             nowMillis: Long = System.currentTimeMillis(),
         ): CalendarEventSnapshot? {
             if (events.isEmpty()) return null
-            val cleanName = callerName?.trim()?.takeIf { it.length >= 2 }
+            val cleanName = callerName?.let(::normalizeTitleOrName)?.takeIf { it.length >= 2 }
             val cleanEmail = callerEmail?.trim()?.takeIf { it.isNotEmpty() }
             val numberDigits = callerNumber.orEmpty().filter { it.isDigit() }.takeLast(10)
 
             val matches = events.filter { event ->
                 val emailMatch = cleanEmail != null && event.attendeeEmails.any {
-                    it.equals(cleanEmail, ignoreCase = true)
+                    it.trim().equals(cleanEmail, ignoreCase = true)
                 }
-                val nameMatch = cleanName != null && (
-                    event.title.contains(cleanName, ignoreCase = true) ||
-                        event.attendeeNames.any { it.contains(cleanName, ignoreCase = true) }
-                    )
+                val attendeeExactNameMatch = cleanName != null && event.attendeeNames.any {
+                    normalizeTitleOrName(it).equals(cleanName, ignoreCase = true)
+                }
+                val strictTitleMatch = cleanName != null && matchesEventTitleStrictly(event.title, cleanName)
                 val numberMatch = numberDigits.length >= 7 && (
                     event.title.filter { it.isDigit() }.contains(numberDigits) ||
                         event.location.filter { it.isDigit() }.contains(numberDigits) ||
                         event.description.filter { it.isDigit() }.contains(numberDigits)
                     )
-                emailMatch || nameMatch || numberMatch
+                emailMatch || attendeeExactNameMatch || strictTitleMatch || numberMatch
             }
             if (matches.isEmpty()) return null
 

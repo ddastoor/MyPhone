@@ -72,7 +72,14 @@ tags:
     direction: DOWN
     speed: 65
     timeout: 35000
+    centerElement: true
 - assertVisible: "VIP urgent ring escalation"
+- scrollUntilVisible:
+    element: "Manage VIP contacts"
+    direction: DOWN
+    speed: 65
+    timeout: 20000
+    centerElement: true
 - tapOn: "Manage VIP contacts"
 - assertVisible: "Manage VIP contacts"
 - tapOn: "Done"

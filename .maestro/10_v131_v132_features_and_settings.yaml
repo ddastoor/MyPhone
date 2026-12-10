@@ -1,0 +1,85 @@
+appId: com.myphone.dialer
+tags:
+  - v131
+  - v132
+  - regression
+---
+- launchApp
+
+# 1. Overflow -> Report an issue on GitHub (baked repo, privacy reminder, title validation, cancel)
+- tapOn: "More options"
+- tapOn:
+    id: "overflow_report_issue"
+- assertVisible: ".*ddastoor/MyPhone.*"
+- scrollUntilVisible:
+    element:
+      id: "issue_privacy_reminder"
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: "issue_privacy_reminder"
+- tapOn:
+    id: "issue_cancel_button"
+
+# 2. Contacts tab -> Sync status bar opens Contacts Sync dialog cleanly
+- tapOn:
+    id: "nav_tab_contacts"
+- assertVisible:
+    id: "contacts_sync_status_bar"
+- tapOn:
+    id: "contacts_sync_status_bar"
+- assertVisible:
+    id: "contacts_sync_dialog_switch"
+- tapOn:
+    id: "contacts_sync_dialog_done"
+
+# 3. Settings -> Verify Contacts Sync, Calendar In-Call chip toggle, Send a Note toggle, Voice Dictation Language, and About GitHub Issue row
+- tapOn:
+    id: "nav_tab_recents"
+- tapOn: "More options"
+- tapOn: "Settings"
+- assertVisible: "Settings"
+- scrollUntilVisible:
+    element:
+      id: "settings_contacts_sync_switch"
+    direction: DOWN
+    speed: 50
+    timeout: 35000
+- assertVisible:
+    id: "settings_contacts_sync_switch"
+- scrollUntilVisible:
+    element:
+      id: "settings_show_calendar_context_incall_switch"
+    direction: DOWN
+    speed: 50
+    timeout: 35000
+- assertVisible:
+    id: "settings_show_calendar_context_incall_switch"
+- scrollUntilVisible:
+    element:
+      id: "settings_unanswered_send_note_switch"
+    direction: DOWN
+    speed: 50
+    timeout: 35000
+- assertVisible:
+    id: "settings_unanswered_send_note_switch"
+- scrollUntilVisible:
+    element:
+      id: "settings_voice_dictation_language_row"
+    direction: DOWN
+    speed: 40
+    timeout: 35000
+- tapOn:
+    id: "settings_voice_dictation_language_row"
+- assertVisible: ".*English \\(India\\).*"
+- tapOn:
+    id: "voice_lang_dialog_close"
+- scrollUntilVisible:
+    element:
+      id: "settings_report_github_issue_row"
+    direction: DOWN
+    speed: 55
+    timeout: 35000
+- assertVisible:
+    id: "settings_report_github_issue_row"
+- tapOn: "Back"

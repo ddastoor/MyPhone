@@ -1512,6 +1512,7 @@ fun MainPhoneScreen(
                     onSetKeepScreenAwakeOnKeypadOrHold = viewModel::setKeepScreenAwakeOnKeypadOrHold,
                     onSetUnansweredCallSendNoteEnabled = viewModel::setUnansweredCallSendNoteEnabled,
                     onSetVoiceDictationLanguageTag = viewModel::setVoiceDictationLanguageTag,
+                    onSetShowCalendarContextOnInCall = viewModel::setShowCalendarContextOnInCall,
                     contactsSyncStatus = contactsSyncStatus,
                     onSetContactsSyncEnabled = viewModel::setContactsSyncEnabled,
                     onSetContactsSyncAccount = viewModel::setContactsSyncAccount,
@@ -4567,6 +4568,7 @@ internal fun GooglePhoneSearchBar(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
+                    modifier = Modifier.semantics { testTagsAsResourceId = true },
                 ) {
                     DropdownMenuItem(
                         text = { Text("Call history") },

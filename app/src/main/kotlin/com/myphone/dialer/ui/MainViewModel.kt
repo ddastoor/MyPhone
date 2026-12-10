@@ -1816,6 +1816,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { container.settingsRepository.setVoiceDictationLanguageTag(languageTag) }
     }
 
+    fun setShowCalendarContextOnInCall(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setShowCalendarContextOnInCall(enabled) }
+    }
+
     fun setContactsSyncEnabled(enabled: Boolean) {
         container.contactsRepository.setSyncConfig(enabled = enabled)
         container.callLogRepository.refresh()

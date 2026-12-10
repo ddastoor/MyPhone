@@ -1,0 +1,20 @@
+appId: com.myphone.dialer
+---
+- launchApp:
+    stopApp: false
+- tapOn:
+    id: "nav_tab_recents"
+- tapOn:
+    id: "post_call_followup_dismiss"
+    optional: true
+- assertVisible: ".*98777.*66655.*"
+- tapOn: ".*98777.*66655.*"
+- scrollUntilVisible:
+    element: "Delete"
+    direction: DOWN
+    speed: 40
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: ".*98777.*66655.*"
+    timeout: 5000
+- assertNotVisible: ".*98777.*66655.*"

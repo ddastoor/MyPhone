@@ -22,6 +22,22 @@ Whenever you complete a code, UI, resource, build, or behavior change in this pr
    - Publish the GitHub Release attaching `dist/MyPhone-v<VERSION_NAME>.apk` (`gh release create v<VERSION_NAME> dist/MyPhone-v<VERSION_NAME>.apk --repo ddastoor/MyPhone --title "Phone v<VERSION_NAME>" --notes "..."`), including release highlights and the APK SHA-256 checksum.
    - Verify the live release and uploaded APK asset with `gh release view v<VERSION_NAME> --repo ddastoor/MyPhone --json tagName,name,url,assets`.
 
+## Mandatory UI, Geometry & Headless Visual Verification Standards
+
+Whenever adding or modifying any Compose screen, dialog, bottom sheet, or Telecom/Recents/Contacts UI flow in MyPhone:
+
+1. **Stress Layout & Hard Geometry Assertions (Never Rely on Smoke `assertIsDisplayed` Alone):**
+   - Test new or changed UI under **realistic worst-case content** (e.g., long wrapped text, 2-part/long SMS counters, 8+ talking points + full Call Context Card) across **tall (`w411dp-h914dp`), compact (`w360dp-h640dp`), and large-font (`fontScale = 1.3f`)** viewports.
+   - Assert hard layout invariants via `getBoundsInRoot()` / `getUnclippedBoundsInRoot()`:
+     - Critical bottom actions (like the In-Call Red Hang-Up FAB) must NEVER be squished or clipped (`height >= 60.dp`, `unclippedHeight - visibleHeight <= 2.dp`, `bottom <= rootBounds.bottom`).
+     - Horizontal pill/action buttons (like `"Re-dictate"`) must maintain horizontal aspect ratio (`width > height * 2f`) and never wrap into vertical single-letter columns.
+     - Scrollable containers must genuinely scroll to reach the last item (e.g., `performScrollTo().assertIsDisplayed()`).
+     - Dialogs with `OutlinedTextField` + action rows should use explicit width (`DialogProperties(usePlatformDefaultWidth = false)` + horizontal padding) to prevent cramped gutters and layout oscillation.
+2. **Mandatory Visual Screenshot Inspection (`@GraphicsMode(NATIVE)` + `read_file`):**
+   - Record/verify native Skia Roborazzi screenshots (`app/src/test/screenshots/`) for any new or substantially modified screen/dialog and **visually open and inspect the rendered `.png` files with `read_file`** before declaring the UI ready.
+3. **Headless KVM Emulator E2E for Real Dual-Store & Telecom Flows:**
+   - Whenever modifying Recents/Contacts OS+local dual-store persistence, `InCallScreen`/`InCallActivity`, `CallManager`, or Settings navigation, run `./scripts/run-e2e-regression.sh dist/MyPhone-v<VERSION_NAME>.apk` (covering Maestro UI flows, live GSM calls, single-tap Recents deletion across OS + SQLite stores, `dumpsys alarm`, and zero-crash `logcat`) and inspect the captured `build/reports/e2e/*.png` screenshots.
+
 ## Testing Strategy Reference
 
 - See [`docs/testing.md`](./docs/testing.md) for the complete testing pyramid, JaCoCo coverage report command, Roborazzi screenshot paths, instrumented SQLite tests, and headless Maestro E2E runner commands.
