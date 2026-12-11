@@ -8,6 +8,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -256,8 +258,37 @@ fun RecentsScreen(
     tidiedHiddenCount: Int = 0,
     showingTidied: Boolean = false,
     onToggleShowTidied: ((Boolean) -> Unit)? = null,
+    /** Long-press to select calls, then text them all at once (each gets their own SMS). */
+    quickResponses: List<String> = emptyList(),
+    onSendBatchText: ((numbers: List<String>, message: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    var selectedKeys by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var showBatchTextDialog by rememberSaveable { mutableStateOf(false) }
+    val selectionActive = onSendBatchText != null && selectedKeys.isNotEmpty()
+    LaunchedEffect(activeFilter) { selectedKeys = emptyList() }
+    if (showBatchTextDialog && onSendBatchText != null) {
+        val numbers = groupedCalls.filter { it.key in selectedKeys }
+            .map { it.primaryEntry.number }
+            .distinctBy { PhoneNumberNormalizer.normalizeLookupKey(it, defaultCountryIso).ifEmpty { it } }
+        BatchTextDialog(
+            recipientCount = numbers.size,
+            quickResponses = quickResponses,
+            onSend = { message ->
+                showBatchTextDialog = false
+                selectedKeys = emptyList()
+                onSendBatchText(numbers, message)
+            },
+            onDismiss = { showBatchTextDialog = false },
+        )
+    }
+    fun canSelect(item: GroupedCallLogItem): Boolean =
+        item.primaryEntry.type != CallDirectionType.BLOCKED &&
+            PhoneNumberNormalizer.sanitizeIncomingHandle(item.primaryEntry.number).any { it.isDigit() }
+    fun toggleSelected(item: GroupedCallLogItem) {
+        if (!canSelect(item)) return
+        selectedKeys = if (item.key in selectedKeys) selectedKeys - item.key else selectedKeys + item.key
+    }
     var actionModalKey by remember { mutableStateOf<String?>(null) }
     var actedNoteKeys by remember { mutableStateOf(setOf<String>()) }
     var detailsGroup by remember { mutableStateOf<GroupedCallLogItem?>(null) }
@@ -310,7 +341,14 @@ fun RecentsScreen(
     val relativeTimeNow = remember(groupedCalls, recentsResumeTick) { System.currentTimeMillis() }
     CompositionLocalProvider(LocalRecentsNowMillis provides relativeTimeNow) {
         Column(modifier = modifier.fillMaxSize()) {
-            Row(
+            if (selectionActive) {
+                RecentsSelectionBar(
+                    selectedCount = selectedKeys.size,
+                    onTextSelected = { showBatchTextDialog = true },
+                    onSelectAll = { selectedKeys = groupedCalls.filter(::canSelect).map { it.key } },
+                    onClear = { selectedKeys = emptyList() },
+                )
+            } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
@@ -690,7 +728,15 @@ fun RecentsScreen(
                                     modifier = Modifier.animateItem(),
                                     shape = segmentedListShape(index, sectionItems.size),
                                     selected = actionModalKey == item.key,
-                                    onRowClick = { actionModalKey = item.key },
+                                    onRowClick = {
+                                        if (selectionActive) toggleSelected(item) else actionModalKey = item.key
+                                    },
+                                    isChecked = item.key in selectedKeys,
+                                    onLongPress = if (onSendBatchText != null && canSelect(item)) {
+                                        { toggleSelected(item) }
+                                    } else {
+                                        null
+                                    },
                                     onCall = { onCallNumber(item.primaryEntry.number) },
                                     rowVoiceNotes = rowVoiceNotes,
                                     playingVoiceNoteId = playingVoiceNoteId,
@@ -2027,6 +2073,8 @@ private fun RecentCallRow(
     item: GroupedCallLogItem,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    isChecked: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
     shape: Shape = RoundedCornerShape(SegmentedListOuterRadius),
     onRowClick: () -> Unit,
     onCall: () -> Unit,
@@ -2070,12 +2118,17 @@ private fun RecentCallRow(
                 .testTag("recent_row_${entry.id}")
                 .tactilePress(rowInteraction, pressedScale = 0.985f)
                 .clip(shape)
-                .clickable(
+                .combinedClickable(
                     interactionSource = rowInteraction,
                     indication = LocalIndication.current,
                     onClick = onRowClick,
+                    onLongClick = onLongPress,
                 ),
-            containerColor = if (selected) MaterialTheme.colorScheme.surfaceContainer else null,
+            containerColor = when {
+                isChecked -> MaterialTheme.colorScheme.secondaryContainer
+                selected -> MaterialTheme.colorScheme.surfaceContainer
+                else -> null
+            },
             border = if (selected) {
                 myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), width = 1.dp)
             } else {
@@ -2089,11 +2142,27 @@ private fun RecentCallRow(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ContactAvatar(
-                    displayName = entry.cachedName,
-                    number = entry.number,
-                    isBlocked = isBlocked,
-                )
+                if (isChecked) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                } else {
+                    ContactAvatar(
+                        displayName = entry.cachedName,
+                        number = entry.number,
+                        isBlocked = isBlocked,
+                    )
+                }
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

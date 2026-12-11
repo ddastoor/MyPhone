@@ -12,3 +12,8 @@ Choices made without asking, so they can be reviewed later. Each says what was c
 - **Meeting-end reminder** is set 2 minutes after the busy meeting ends when you decline with the "In a meeting until …" reply.
 - **Double-call guard is on by default** (Settings → Sounds & calling). It asks once when calling the same number again within 10 seconds, or a 4th time within 10 minutes with no answer. Emergency numbers and * / # codes are never held up.
 - **Auto-tidy Recents is off by default** (Settings → Call screening). When on, it hides numbers with at most 2 calls, 3+ days old, that aren't saved, starred, noted, blocked or spam, from "All" only; a footer shows them again. Android's call log is untouched.
+
+## v1.39.0 (backlog batch 2)
+- **"Usually around now" on Favorites** sits above the Favorites grid, only when your call history shows a pattern for this time of day (same engine as the dialpad row).
+- **Texting several missed calls**: long-press a call in Recents to start selecting; "Text" sends each person their own SMS (never a group MMS). Blocked numbers can't be selected. If SMS permission is missing MyPhone asks once; if refused, nothing is sent.
+- **Driving auto-reply is off by default.** "Driving" means Android Auto / car mode is on, or a Bluetooth audio device whose name looks like a car (brand names, "car", "Uconnect", "SYNC"…). Only saved, non-spam contacts get the fixed text "Driving right now. I'll call you back when I stop." (no custom message yet; can add one if wanted).

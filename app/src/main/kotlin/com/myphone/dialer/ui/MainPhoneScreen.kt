@@ -366,6 +366,57 @@ fun MainPhoneScreen(
     val defaultCountryIso = remember(settings.defaultCountryIsoOverride) {
         viewModel.resolveDefaultCountryIso()
     }
+    // "Usually around now" on Favorites: worked out in the background while that tab is open.
+    val favoritesSuggestions by produceState(
+        initialValue = emptyList<com.myphone.dialer.domain.calllog.CallSuggestion>(),
+        callLogs,
+        defaultCountryIso,
+        selectedTab,
+    ) {
+        value = if (selectedTab == PhoneTab.FAVORITES) {
+            withContext(Dispatchers.Default) {
+                com.myphone.dialer.domain.calllog.CallSuggestionEngine.suggest(
+                    entries = callLogs,
+                    defaultCountryIso = defaultCountryIso,
+                )
+            }
+        } else {
+            emptyList()
+        }
+    }
+
+    // Recents multi-select: text everyone selected (each gets their own SMS).
+    var pendingBatchText by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
+    fun sendBatchText(numbers: List<String>, message: String) {
+        val sent = numbers.count { number ->
+            com.myphone.dialer.domain.telecom.PreCallContextHelper.sendDirectSms(
+                context = context,
+                rawNumber = number,
+                message = message,
+                defaultCountryIso = defaultCountryIso,
+            )
+        }
+        val text = when {
+            sent == numbers.size && sent == 1 -> "Sending SMS…"
+            sent == numbers.size -> "Sending SMS to $sent people…"
+            sent > 0 -> "Sending to $sent of ${numbers.size}; the rest couldn't be sent"
+            else -> "Couldn't send. Check that MyPhone may send SMS."
+        }
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+    val batchSmsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val pending = pendingBatchText
+        pendingBatchText = null
+        if (pending != null) {
+            if (granted) {
+                sendBatchText(pending.first, pending.second)
+            } else {
+                Toast.makeText(context, "Allow SMS so MyPhone can text several people at once", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     // The user's voicemail number, or the one the carrier put on the SIM.
     val effectiveVoicemailNumber = remember(settings.voicemailNumber) {
@@ -1387,6 +1438,7 @@ fun MainPhoneScreen(
                     onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
                     onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
                     onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onSetDrivingAutoReplyEnabled = viewModel::setDrivingAutoReplyEnabled,
                     onSetAutoTidyRecentsEnabled = viewModel::setAutoTidyRecentsEnabled,
                     onSetDoubleCallGuardEnabled = viewModel::setDoubleCallGuardEnabled,
                     onSetLowBatteryCallHelperEnabled = viewModel::setLowBatteryCallHelperEnabled,
@@ -2815,6 +2867,7 @@ fun MainPhoneScreen(
                                 ) { tab ->
                                     when (tab) {
                                         PhoneTab.FAVORITES -> FavoritesScreen(
+                                            callSuggestions = favoritesSuggestions,
                                             contacts = contacts,
                                             frequentContacts = frequentContacts,
                                             onCallNumber = ::placeCallGuarded,
@@ -2829,6 +2882,19 @@ fun MainPhoneScreen(
 
                                         PhoneTab.RECENTS -> RecentsScreen(
                                             groupedCalls = groupedCalls,
+                                            quickResponses = settings.quickResponses,
+                                            onSendBatchText = { numbers, message ->
+                                                val canSend = androidx.core.content.ContextCompat.checkSelfPermission(
+                                                    context,
+                                                    Manifest.permission.SEND_SMS,
+                                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                                if (canSend) {
+                                                    sendBatchText(numbers, message)
+                                                } else {
+                                                    pendingBatchText = numbers to message
+                                                    batchSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                                                }
+                                            },
                                             tidiedHiddenCount = tidiedRecentsCount,
                                             showingTidied = showTidiedRecents,
                                             onToggleShowTidied = viewModel::setShowTidiedRecents,

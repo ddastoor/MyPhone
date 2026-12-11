@@ -95,6 +95,8 @@ fun FavoritesScreen(
     dismissedOccasionKeys: Set<String> = emptySet(),
     onDismissOccasion: ((String) -> Unit)? = null,
     onSendOccasionWish: ((PhoneContact, String) -> Unit)? = null,
+    /** "Usually around now": people you tend to call at this time, from your call history. */
+    callSuggestions: List<com.myphone.dialer.domain.calllog.CallSuggestion> = emptyList(),
 ) {
     val favorites = remember(contacts) { contacts.filter { it.isFavorite } }
     val upcomingOccasions = remember(contacts, occasionToday, dismissedOccasionKeys) {
@@ -188,6 +190,21 @@ fun FavoritesScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+            if (callSuggestions.isNotEmpty()) {
+                item(key = "usually_around_now") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SectionOverlineHeader(
+                            title = "Usually around now",
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                        com.myphone.dialer.ui.components.UsuallyAroundNowRow(
+                            suggestions = callSuggestions,
+                            defaultCountryIso = defaultCountryIso,
+                            onCall = onCallNumber,
+                        )
                     }
                 }
             }

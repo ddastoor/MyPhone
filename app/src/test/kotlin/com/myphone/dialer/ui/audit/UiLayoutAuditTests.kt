@@ -475,6 +475,36 @@ abstract class UiLayoutAuditTests {
     }
 
     @Test
+    fun recentsBatchTextDialog() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.tabs.BatchTextDialog(
+                    recipientCount = 12,
+                    quickResponses = listOf(longNote, "Can't talk now. What's up?", "I'll call you right back."),
+                    onSend = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        auditNow("Recents batch text dialog")
+    }
+
+    @Test
+    fun recentsSelectionBar() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.tabs.RecentsSelectionBar(
+                    selectedCount = 128,
+                    onTextSelected = {},
+                    onSelectAll = {},
+                    onClear = {},
+                )
+            }
+        }
+        auditNow("Recents selection bar")
+    }
+
+    @Test
     fun wrongNumberDialog() {
         composeRule.setContent {
             MyPhoneTheme(dynamicColor = false) {

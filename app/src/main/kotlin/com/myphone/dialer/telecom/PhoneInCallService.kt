@@ -191,6 +191,36 @@ class PhoneInCallService : InCallService() {
                 defaultCountryIso = defaultIso,
             )
         }
+        // Driving auto-reply: a saved contact you couldn't answer gets "Driving right now..." (once).
+        if (wasUnansweredRinging && app != null && settings != null &&
+            settings.drivingAutoReplyEnabled &&
+            !EmergencyCallGuard.shouldBypassBlocking(
+                this,
+                call.details,
+                removedSession?.number ?: call.details?.handle?.schemeSpecificPart,
+            ) &&
+            DrivingDetector.isDriving(this) &&
+            focusShieldNotifiedCallIds.add(callId)
+        ) {
+            val rawHandle = removedSession?.number?.takeIf { it.isNotBlank() }
+                ?: call.details?.handle?.schemeSpecificPart
+            val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
+            val matchedContact = app.container.contactsRepository.lookupContactByNumber(rawHandle)
+            val isSaved = matchedContact != null || app.container.contactsRepository.isSavedPhoneNumber(rawHandle)
+            val isSpam = removedSession?.spamAssessment?.isSpam == true || CallManager.isCallSpam(callId)
+            FocusShieldReplyHelper.handleShieldedSavedContactCall(
+                context = this,
+                rawNumber = rawHandle,
+                displayName = matchedContact?.displayName,
+                replyMessage = DrivingDetector.AUTO_REPLY_MESSAGE,
+                strictFocusShieldActive = true,
+                autoReplyEnabled = true,
+                isSavedContact = isSaved,
+                isSpam = isSpam,
+                isVipContact = false,
+                defaultCountryIso = defaultIso,
+            )
+        }
         if (CallManager.uiState.value.primaryCall?.id == callId) {
             headsetAutoAnswerController?.cancel("call_removed")
         }

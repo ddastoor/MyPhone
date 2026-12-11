@@ -151,6 +151,7 @@ data class AppSettings(
     val spamProtectionMode: SpamProtectionMode = SpamProtectionMode.WARN_ONLY,
     val strictTelemarketerScreening: Boolean = false,
     val hideBlockedAndSpamInAllRecents: Boolean = false,
+    val drivingAutoReplyEnabled: Boolean = false,
     val autoTidyRecentsEnabled: Boolean = false,
     val doubleCallGuardEnabled: Boolean = true,
     val lowBatteryCallHelperEnabled: Boolean = true,
@@ -423,6 +424,10 @@ class SettingsRepository(
 
     suspend fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) {
         updatePreference { it[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = enabled }
+    }
+
+    suspend fun setDrivingAutoReplyEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_DRIVING_AUTO_REPLY] = enabled }
     }
 
     suspend fun setAutoTidyRecentsEnabled(enabled: Boolean) {
@@ -739,6 +744,7 @@ class SettingsRepository(
             prefs[KEY_SPAM_PROTECTION_MODE] = spamMode.name
             prefs[KEY_STRICT_TELEMARKETER_SCREENING] = dto.strictTelemarketerScreening
             prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = dto.hideBlockedAndSpamInAllRecents
+            prefs[KEY_DRIVING_AUTO_REPLY] = dto.drivingAutoReplyEnabled
             prefs[KEY_AUTO_TIDY_RECENTS] = dto.autoTidyRecentsEnabled
             prefs[KEY_DOUBLE_CALL_GUARD] = dto.doubleCallGuardEnabled
             prefs[KEY_LOW_BATTERY_CALL_HELPER] = dto.lowBatteryCallHelperEnabled
@@ -893,6 +899,7 @@ class SettingsRepository(
             spamProtectionMode = spamMode,
             strictTelemarketerScreening = prefs[KEY_STRICT_TELEMARKETER_SCREENING] ?: false,
             hideBlockedAndSpamInAllRecents = prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] ?: false,
+            drivingAutoReplyEnabled = prefs[KEY_DRIVING_AUTO_REPLY] ?: false,
             autoTidyRecentsEnabled = prefs[KEY_AUTO_TIDY_RECENTS] ?: false,
             doubleCallGuardEnabled = prefs[KEY_DOUBLE_CALL_GUARD] ?: true,
             lowBatteryCallHelperEnabled = prefs[KEY_LOW_BATTERY_CALL_HELPER] ?: true,
@@ -995,6 +1002,7 @@ class SettingsRepository(
         private val KEY_SPAM_PROTECTION_MODE = stringPreferencesKey("spam_protection_mode")
         private val KEY_STRICT_TELEMARKETER_SCREENING = booleanPreferencesKey("strict_telemarketer_screening")
         private val KEY_HIDE_BLOCKED_SPAM_IN_ALL = booleanPreferencesKey("hide_blocked_and_spam_in_all_recents")
+        private val KEY_DRIVING_AUTO_REPLY = booleanPreferencesKey("driving_auto_reply_enabled")
         private val KEY_AUTO_TIDY_RECENTS = booleanPreferencesKey("auto_tidy_recents_enabled")
         private val KEY_DOUBLE_CALL_GUARD = booleanPreferencesKey("double_call_guard_enabled")
         private val KEY_LOW_BATTERY_CALL_HELPER = booleanPreferencesKey("low_battery_call_helper_enabled")

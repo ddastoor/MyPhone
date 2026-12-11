@@ -1219,6 +1219,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
     }
 
+    fun setDrivingAutoReplyEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setDrivingAutoReplyEnabled(enabled)
+    }
+
     fun setAutoTidyRecentsEnabled(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setAutoTidyRecentsEnabled(enabled)
     }

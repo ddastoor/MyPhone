@@ -195,6 +195,7 @@ fun SettingsScreen(
     onSetSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
     onSetStrictTelemarketerScreening: (Boolean) -> Unit = {},
     onSetHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
+    onSetDrivingAutoReplyEnabled: (Boolean) -> Unit = {},
     onSetAutoTidyRecentsEnabled: (Boolean) -> Unit = {},
     onSetDoubleCallGuardEnabled: (Boolean) -> Unit = {},
     onSetLowBatteryCallHelperEnabled: (Boolean) -> Unit = {},
@@ -934,6 +935,18 @@ fun SettingsScreen(
                         checked = settings.lowBatteryCallHelperEnabled,
                         onCheckedChange = onSetLowBatteryCallHelperEnabled,
                         switchModifier = Modifier.testTag("settings_low_battery_call_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Driving auto-reply",
+                        subtitle = "While Android Auto is on or your car's Bluetooth is connected, text saved contacts you miss: \"Driving right now. I'll call you back when I stop.\"",
+                        checked = settings.drivingAutoReplyEnabled,
+                        onCheckedChange = onSetDrivingAutoReplyEnabled,
+                        switchModifier = Modifier.testTag("settings_driving_auto_reply_switch"),
                     )
                     SettingsRowDivider()
                     SettingsNavRow(
@@ -3019,7 +3032,7 @@ internal object SettingsSearchKeywords {
     const val DISPLAY =
         "theme dark light system dynamic color material you wallpaper sort contacts first last name sync google contacts phone account migrate local choose match palette tools"
     const val SOUNDS =
-        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation voice message voice note audio clip recording auto tidy recents one-off clean declutter wrong number did you mean typo double call guard twice again repeat abroad roaming travel country code assisted dialing on hold reminder low battery dying"
+        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation voice message voice note audio clip recording driving car android auto bluetooth auto-reply auto tidy recents one-off clean declutter wrong number did you mean typo double call guard twice again repeat abroad roaming travel country code assisted dialing on hold reminder low battery dying"
     const val DEVICE =
         "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo exact alarm alarms autostart auto-start doze redial reminder reminders safe exit oem protection"
     const val INSIGHTS_VAULT =

@@ -189,7 +189,10 @@ class ContactsRepository(
     }
 
     private fun ensureObserverRegistered() {
-        if (!syncEnabled || observerRegistered || !hasReadContactsPermission()) return
+        // Runs on a background thread when settings change; a failed permission lookup (e.g. while
+        // the app is shutting down) must not crash it.
+        val canRead = runCatchingLogged { hasReadContactsPermission() }.getOrDefault(false)
+        if (!syncEnabled || observerRegistered || !canRead) return
         runCatchingLogged {
             context.contentResolver.registerContentObserver(
                 ContactsContract.Contacts.CONTENT_URI,
