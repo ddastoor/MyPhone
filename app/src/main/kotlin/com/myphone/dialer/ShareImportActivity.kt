@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import com.myphone.dialer.domain.telecom.BusinessCardOcrParser
 import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import java.io.ByteArrayOutputStream
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Exported trampoline Activity accepting shared OCR text (Google Lens / Circle-to-Search)
@@ -88,7 +89,7 @@ class ShareImportActivity : ComponentActivity() {
         }
 
         private fun readStreamUri(intent: Intent): Uri? {
-            return runCatching {
+            return runCatchingLogged {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
@@ -111,7 +112,7 @@ class ShareImportActivity : ComponentActivity() {
 
         private fun readBoundedText(context: Context, uri: Uri): String? {
             if (!isAllowedImportUri(context, uri)) return null
-            return runCatching {
+            return runCatchingLogged {
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     val buffer = ByteArray(8192)
                     val out = ByteArrayOutputStream()

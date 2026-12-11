@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Pure-sensor raise-to-ear detector using [Sensor.TYPE_PROXIMITY] and [Sensor.TYPE_ACCELEROMETER]
@@ -116,16 +117,16 @@ class RaiseToEarDetector(private val context: Context) {
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
 
-        val registeredProx = runCatching {
+        val registeredProx = runCatchingLogged {
             manager.registerListener(listener, proximity, SensorManager.SENSOR_DELAY_UI)
         }.getOrDefault(false)
         if (!registeredProx) return false
 
-        val registeredAccel = runCatching {
+        val registeredAccel = runCatchingLogged {
             manager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
         }.getOrDefault(false)
         if (!registeredAccel) {
-            runCatching { manager.unregisterListener(listener) }
+            runCatchingLogged { manager.unregisterListener(listener) }
             return false
         }
 
@@ -139,7 +140,7 @@ class RaiseToEarDetector(private val context: Context) {
         val manager = sensorManager
         val listener = sensorListener
         if (manager != null && listener != null) {
-            runCatching { manager.unregisterListener(listener) }
+            runCatchingLogged { manager.unregisterListener(listener) }
         }
         sensorManager = null
         sensorListener = null

@@ -167,6 +167,7 @@ import com.myphone.dialer.ui.theme.spamBadgeColors
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import java.time.ZoneId
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 @Composable
 fun ContactsScreen(
@@ -1016,7 +1017,7 @@ fun ContactDetailSheet(
                                         putExtra(android.content.Intent.EXTRA_TEXT, pinText)
                                         addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
-                                    runCatching {
+                                    runCatchingLogged {
                                         context.startActivity(
                                             android.content.Intent.createChooser(sendIntent, "Send Map Pin")
                                                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1772,14 +1773,14 @@ fun ContactDetailSheet(
                 email = contact.email,
                 notes = contact.notes,
             )
-            runCatching { QrCodeGenerator.encode(fullVCard) }.getOrElse {
+            runCatchingLogged { QrCodeGenerator.encode(fullVCard) }.getOrElse {
                 val compactVCard = QrCodeGenerator.buildVCard30(
                     displayName = contact.displayName.take(80),
                     phones = contact.phones.take(3).map { it.number.take(32) to it.label.take(16) },
                     email = contact.email.take(80),
                     notes = "",
                 )
-                runCatching { QrCodeGenerator.encode(compactVCard) }.getOrNull()
+                runCatchingLogged { QrCodeGenerator.encode(compactVCard) }.getOrNull()
             }
         }
         AlertDialog(
@@ -2073,7 +2074,7 @@ fun ContactDetailSheet(
                     }
                     OutlinedButton(
                         onClick = {
-                            runCatching {
+                            runCatchingLogged {
                                 saveDossierLauncher.launch(CallDossierFormatter.suggestedMarkdownFileName(contact))
                             }
                         },

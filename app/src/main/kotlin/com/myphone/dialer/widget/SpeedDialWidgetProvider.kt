@@ -12,6 +12,7 @@ import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
 import com.myphone.dialer.domain.telecom.DialUriBuilder
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Home screen widget displaying Speed-Dial / top Favorite contacts for 1-tap dialing.
@@ -25,7 +26,7 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
     ) {
         for (appWidgetId in appWidgetIds) {
             val views = buildRemoteViews(context)
-            runCatching { appWidgetManager.updateAppWidget(appWidgetId, views) }
+            runCatchingLogged { appWidgetManager.updateAppWidget(appWidgetId, views) }
         }
     }
 
@@ -37,7 +38,7 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
                 ?.guestDialerModeEnabled == true
 
             val entries = if (app != null && !isGuestMode) {
-                val speedDials = runCatching {
+                val speedDials = runCatchingLogged {
                     app.container.speedDialRepository.getSpeedDialsSnapshot().values
                         .sortedBy { it.digit }
                         .map { entry ->
@@ -45,7 +46,7 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
                             "${entry.digit} • $name" to entry.phoneNumber
                         }
                 }.getOrDefault(emptyList())
-                val favorites = runCatching {
+                val favorites = runCatchingLogged {
                     app.container.contactsRepository.contactsFlow.value
                         .filter { it.isFavorite && it.primaryNumber.isNotBlank() }
                         .map { it.displayName to it.primaryNumber }
@@ -112,7 +113,7 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
         }
 
         fun updateAll(context: Context) {
-            runCatching {
+            runCatchingLogged {
                 val manager = AppWidgetManager.getInstance(context) ?: return
                 val ids = manager.getAppWidgetIds(ComponentName(context, SpeedDialWidgetProvider::class.java))
                 if (ids.isEmpty()) return

@@ -8,6 +8,7 @@ import com.myphone.dialer.MyPhoneApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Re-schedules pending callback reminders and catches up recently overdue alerts after device boot,
@@ -37,7 +38,7 @@ class CallbackReminderBootReceiver : BroadcastReceiver() {
             SafeExitCallScheduler.resyncIfScheduled(app)
             com.myphone.dialer.domain.telecom.AutoRedialController.restorePendingIfNeeded(app)
         }
-        val pendingResult = runCatching { goAsync() }.getOrNull()
+        val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
         if (pendingResult == null) {
             work()
         } else {

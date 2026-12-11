@@ -11,6 +11,7 @@ import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Feature #2: "Just Came Out of a Meeting" Missed-Call Batch Triage evaluator.
@@ -124,7 +125,7 @@ object PolitePingHelper {
         if (launchedWa) return true
 
         val smsIntent = buildSmsPingIntent(cleanNumber, body)
-        return runCatching {
+        return runCatchingLogged {
             context.startActivity(smsIntent)
             true
         }.getOrDefault(false)
@@ -185,7 +186,7 @@ object SmartCopyFormatter {
     }
 
     fun copyToClipboard(context: Context, label: String, value: String): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             val cm = context.getSystemService(ClipboardManager::class.java) ?: return false
             cm.setPrimaryClip(ClipData.newPlainText(label, value))
             true

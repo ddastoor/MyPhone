@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Handles secure FileProvider exports to Google Docs / Google Sheets (with chooser fallbacks)
@@ -40,12 +41,12 @@ object DocumentShareHelper {
         fileName: String,
         bytes: ByteArray,
     ): Uri? {
-        return runCatching {
+        return runCatchingLogged {
             val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val pruneCutoff = System.currentTimeMillis() - EXPORT_CACHE_TTL_MS
             exportsDir.listFiles()?.forEach { file ->
                 if (file.isFile && file.lastModified() < pruneCutoff) {
-                    runCatching { file.delete() }
+                    runCatchingLogged { file.delete() }
                 }
             }
             val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -103,7 +104,7 @@ object DocumentShareHelper {
 
         val viewDocs = buildOpenInDocsIntent(uri, effectiveMime, title, GOOGLE_DOCS_PACKAGE)
         if (isResolvable(context, viewDocs)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(viewDocs)
                 true
             }.getOrDefault(false)
@@ -117,7 +118,7 @@ object DocumentShareHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (isResolvable(context, editDocs)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(editDocs)
                 true
             }.getOrDefault(false)
@@ -133,7 +134,7 @@ object DocumentShareHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (isResolvable(context, sendDocs)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(sendDocs)
                 true
             }.getOrDefault(false)
@@ -147,7 +148,7 @@ object DocumentShareHelper {
             clipData = ClipData.newRawUri(title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val startedChooser = runCatching {
+        val startedChooser = runCatchingLogged {
             val chooser = Intent.createChooser(genericSend, "Open brief in Google Docs").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -181,7 +182,7 @@ object DocumentShareHelper {
 
     fun getVoiceNoteUri(context: Context, file: File): Uri? {
         if (!file.exists() || file.length() <= 0L) return null
-        return runCatching {
+        return runCatchingLogged {
             val authority = "${context.packageName}.fileprovider"
             try {
                 FileProvider.getUriForFile(context, authority, file)
@@ -214,14 +215,14 @@ object DocumentShareHelper {
         val subject = "Voice memo - $who (${note.durationSeconds}s)"
         val driveIntent = buildSaveToDriveIntent(uri, "audio/mp4", subject, GOOGLE_DRIVE_PACKAGE)
         if (isResolvable(context, driveIntent)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(driveIntent)
                 true
             }.getOrDefault(false)
             if (started) return true
         }
         val fallback = buildSaveToDriveIntent(uri, "audio/mp4", subject, packageName = null)
-        val chooserOk = runCatching {
+        val chooserOk = runCatchingLogged {
             val chooser = Intent.createChooser(fallback, "Save voice memo to Drive").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -257,14 +258,14 @@ object DocumentShareHelper {
         val title = if (isEncrypted) "MyPhone Encrypted Vault Backup" else "MyPhone Vault Backup"
         val driveIntent = buildSaveToDriveIntent(uri, mimeType, title, GOOGLE_DRIVE_PACKAGE)
         if (isResolvable(context, driveIntent)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(driveIntent)
                 true
             }.getOrDefault(false)
             if (started) return true
         }
         val fallback = buildSaveToDriveIntent(uri, mimeType, title, packageName = null)
-        val chooserOk = runCatching {
+        val chooserOk = runCatchingLogged {
             val chooser = Intent.createChooser(fallback, "Save Vault backup to Drive").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -309,7 +310,7 @@ object DocumentShareHelper {
 
         val viewSheets = buildOpenInSheetsIntent(uri, title, GOOGLE_SHEETS_PACKAGE)
         if (isResolvable(context, viewSheets)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(viewSheets)
                 true
             }.getOrDefault(false)
@@ -325,7 +326,7 @@ object DocumentShareHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (isResolvable(context, sendSheets)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(sendSheets)
                 true
             }.getOrDefault(false)
@@ -339,7 +340,7 @@ object DocumentShareHelper {
             clipData = ClipData.newRawUri(title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val startedChooser = runCatching {
+        val startedChooser = runCatchingLogged {
             val chooser = Intent.createChooser(genericSend, "Open CSV in Google Sheets").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -378,7 +379,7 @@ object DocumentShareHelper {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (isResolvable(context, targeted)) {
-                val started = runCatching {
+                val started = runCatchingLogged {
                     context.startActivity(targeted)
                     true
                 }.getOrDefault(false)
@@ -393,7 +394,7 @@ object DocumentShareHelper {
             clipData = ClipData.newRawUri(contact.displayName, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val startedChooser = runCatching {
+        val startedChooser = runCatchingLogged {
             val chooser = Intent.createChooser(genericSend, "Share contact (.vcf)").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -421,7 +422,7 @@ object DocumentShareHelper {
         }
 
         val authority = "${context.packageName}.fileprovider"
-        val uri = runCatching {
+        val uri = runCatchingLogged {
             try {
                 FileProvider.getUriForFile(context, authority, file)
             } catch (_: IllegalArgumentException) {
@@ -450,7 +451,7 @@ object DocumentShareHelper {
             clipData = ClipData.newRawUri(subject, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val startedChooser = runCatching {
+        val startedChooser = runCatchingLogged {
             val chooser = Intent.createChooser(sendIntent, "Share or save voice memo (.m4a)").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -471,7 +472,7 @@ object DocumentShareHelper {
     ): Result<Unit> {
         if (uri.scheme == ContentResolver.SCHEME_FILE) {
             val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
-            return runCatching {
+            return runCatchingLogged {
                 val target = File(path)
                 target.parentFile?.mkdirs()
                 FileOutputStream(target, false).use { stream ->
@@ -480,8 +481,8 @@ object DocumentShareHelper {
                 }
             }
         }
-        return runCatching {
-            val stream = runCatching { contentResolver.openOutputStream(uri, "wt") }
+        return runCatchingLogged {
+            val stream = runCatchingLogged { contentResolver.openOutputStream(uri, "wt") }
                 .recoverCatching { contentResolver.openOutputStream(uri, "w") }
                 .recoverCatching { contentResolver.openOutputStream(uri) }
                 .getOrNull()
@@ -494,7 +495,7 @@ object DocumentShareHelper {
     }
 
     private fun evictFileProviderCache(authority: String) {
-        runCatching {
+        runCatchingLogged {
             val cacheField = FileProvider::class.java.getDeclaredField("sCache").apply {
                 isAccessible = true
             }
@@ -506,7 +507,7 @@ object DocumentShareHelper {
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
         }.getOrDefault(false)
     }

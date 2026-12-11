@@ -96,6 +96,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * 100% offline GitHub Issues composer (zero `INTERNET` permission): lets the user compose a bug
@@ -268,7 +269,7 @@ fun ReportGitHubIssueDialog(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            runCatching {
+                            runCatchingLogged {
                                 dictateLauncher.launch(
                                     WorkspaceActionsHelper.buildDictateNoteIntent(
                                         prompt = "Describe the issue",
@@ -336,14 +337,14 @@ fun ReportGitHubIssueDialog(
                             ).show()
                             return@FilledTonalButton
                         }
-                        val launched = runCatching {
+                        val launched = runCatchingLogged {
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                             )
                             true
                         }.getOrDefault(false)
                         if (!launched) {
-                            runCatching {
+                            runCatchingLogged {
                                 fallbackDocPickerLauncher.launch(arrayOf("image/*"))
                             }.onFailure {
                                 Toast.makeText(context, "No gallery picker available", Toast.LENGTH_SHORT).show()

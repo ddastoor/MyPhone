@@ -45,7 +45,7 @@ class DeliveryPassTileService : TileService() {
                     )
                     val appContext = applicationContext
                     app.container.appScope.launch {
-                        runCatching {
+                        runCatchingLogged {
                             app.container.settingsRepository.setDeliveryPass(
                                 enabled = nextActive,
                                 durationMillis = DEFAULT_PASS_DURATION_MILLIS,
@@ -66,7 +66,7 @@ class DeliveryPassTileService : TileService() {
     }
 
     override fun onDestroy() {
-        runCatching { super.onDestroy() }
+        runCatchingLogged { super.onDestroy() }
     }
 
     companion object {
@@ -89,7 +89,7 @@ class DeliveryPassTileService : TileService() {
                     "30m pass"
                 }
             }
-            runCatching { tile.updateTile() }
+            runCatchingLogged { tile.updateTile() }
         }
     }
 }

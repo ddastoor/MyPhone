@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class AudioRouteOption(val label: String) {
     EARPIECE("Phone"),
@@ -226,9 +227,9 @@ object CallManager {
                 }
                 val call = findPrimaryCall() ?: continue
                 if (ch in VALID_DTMF_CHARS) {
-                    runCatching { call.playDtmfTone(ch) }
+                    runCatchingLogged { call.playDtmfTone(ch) }
                     delay(150L)
-                    runCatching { call.stopDtmfTone() }
+                    runCatchingLogged { call.stopDtmfTone() }
                     delay(65L)
                 }
             }
@@ -266,7 +267,7 @@ object CallManager {
         // went through onCallRemoved); recording them now would log a live call as finished and, after
         // a rebind, log it a second time.
         trackedCalls.forEach { (id, call) ->
-            callCallbacks[id]?.let { cb -> runCatching { call.unregisterCallback(cb) } }
+            callCallbacks[id]?.let { cb -> runCatchingLogged { call.unregisterCallback(cb) } }
         }
         trackedCalls.clear()
         callCallbacks.clear()
@@ -423,7 +424,7 @@ object CallManager {
             // Not a hang-up: skip call-log recording, follow-up cards, "no answer" note prompts,
             // auto-redial and Focus Shield auto-replies. The call is re-added if Telecom rebinds.
             callSessions.remove(id)
-            callCallbacks.remove(id)?.let { cb -> runCatching { call.unregisterCallback(cb) } }
+            callCallbacks.remove(id)?.let { cb -> runCatchingLogged { call.unregisterCallback(cb) } }
             trackedCalls.remove(id)
             callAddedTimes.remove(id)
             refreshState(context)
@@ -446,7 +447,7 @@ object CallManager {
                 context = context.applicationContext,
             )
         }
-        callCallbacks.remove(id)?.let { cb -> runCatching { call.unregisterCallback(cb) } }
+        callCallbacks.remove(id)?.let { cb -> runCatchingLogged { call.unregisterCallback(cb) } }
         trackedCalls.remove(id)
         callAddedTimes.remove(id)
         refreshState(context)
@@ -700,7 +701,7 @@ object CallManager {
         val key = primaryUi.id + "|" + primaryUi.number
         if (!callerContextInFlight.add(key)) return
         callerContextScope.launch {
-            val snapshot = runCatching { computeCallerContext(appContext, primaryUi) }.getOrNull()
+            val snapshot = runCatchingLogged { computeCallerContext(appContext, primaryUi) }.getOrNull()
                 ?: CallerContextSnapshot(primaryUi.number, null, null, null)
             withContext(Dispatchers.Main) {
                 callerContextInFlight.remove(key)
@@ -725,7 +726,7 @@ object CallManager {
     private fun computeCallerContext(appContext: Context, primaryUi: ManagedCallUi): CallerContextSnapshot {
         val app = appContext as? MyPhoneApplication
         val matchedContact = if (app != null) {
-            runCatching { app.container.contactsRepository.lookupContactByNumber(primaryUi.number) }.getOrNull()
+            runCatchingLogged { app.container.contactsRepository.lookupContactByNumber(primaryUi.number) }.getOrNull()
         } else {
             null
         }
@@ -736,7 +737,7 @@ object CallManager {
         var busyDeclineMessage: String? = null
         var nextMeetingWarning: String? = null
         if (app != null && app.container.calendarRepository.hasReadCalendarPermission()) {
-            val events = runCatching {
+            val events = runCatchingLogged {
                 app.container.calendarRepository.queryTodayAndUpcomingEvents()
             }.getOrDefault(emptyList())
             if (events.isNotEmpty()) {
@@ -757,7 +758,7 @@ object CallManager {
         }
 
         val callContext = if (app != null) {
-            val baseSummary = runCatching {
+            val baseSummary = runCatchingLogged {
                 CallContextSummarizer.summarize(
                     rawNumber = primaryUi.number,
                     callLogs = app.container.callLogRepository.callLogsFlow.value,
@@ -889,7 +890,7 @@ object CallManager {
         val telecomManager = context.getSystemService(TelecomManager::class.java)
         val extras = primary.details?.intentExtras
         val fromExtras = if (extras != null) {
-            runCatching {
+            runCatchingLogged {
                 BundleCompat.getParcelableArrayList(
                     extras,
                     Call.AVAILABLE_PHONE_ACCOUNTS,
@@ -939,7 +940,7 @@ object CallManager {
         }
 
         val simOptionsList = handles.mapIndexed { idx, handle ->
-            val account = runCatching { telecomManager?.getPhoneAccount(handle) }.getOrNull()
+            val account = runCatchingLogged { telecomManager?.getPhoneAccount(handle) }.getOrNull()
             val label = account?.label?.toString()?.takeIf { it.isNotBlank() } ?: "SIM ${idx + 1}"
             val desc = account?.shortDescription?.toString()?.takeIf { it.isNotBlank() }
                 ?: account?.address?.schemeSpecificPart?.takeIf { it.isNotBlank() }
@@ -1158,7 +1159,7 @@ object CallManager {
             null
         }
         if (privateMarkedAt != null) {
-            runCatching {
+            runCatchingLogged {
                 app.container.callLogRepository.schedulePrivateCallPurge(
                     rawNumber = session.number,
                     sinceMillis = minOf(privateMarkedAt, session.startedAtMillis),
@@ -1168,7 +1169,7 @@ object CallManager {
             return
         }
 
-        runCatching {
+        runCatchingLogged {
             app.container.callLogRepository.recordCompletedCall(
                 number = session.number,
                 type = directionType,
@@ -1180,11 +1181,11 @@ object CallManager {
         }
 
         if (session.number.isNotBlank() && session.number != "Unknown") {
-            val matchedContact = runCatching {
+            val matchedContact = runCatchingLogged {
                 app.container.contactsRepository.lookupContactByNumber(session.number)
             }.getOrNull()
             val isSpamCall = session.spamAssessment?.isSpam == true ||
-                (session.wasIncoming && runCatching {
+                (session.wasIncoming && runCatchingLogged {
                     app.container.blockedNumbersRepository.evaluateIncomingWithSpam(
                         rawNumber = session.number,
                         isSavedContact = matchedContact != null,
@@ -1194,7 +1195,7 @@ object CallManager {
                 directionType != CallDirectionType.BLOCKED &&
                 directionType != CallDirectionType.REJECTED
             ) {
-                val latestNote = runCatching {
+                val latestNote = runCatchingLogged {
                     app.container.callNotesRepository.getNotesSnapshot()
                         .firstOrNull { it.sessionKey == session.id }
                         ?.noteText
@@ -1246,8 +1247,8 @@ object CallManager {
         if (handle == null) return null
         val rawId = handle.id?.trim().orEmpty()
         rawId.toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
-        return runCatching {
-            val sm = context.getSystemService(SubscriptionManager::class.java) ?: return@runCatching null
+        return runCatchingLogged {
+            val sm = context.getSystemService(SubscriptionManager::class.java) ?: return@runCatchingLogged null
             @Suppress("MissingPermission")
             val activeSubs = sm.activeSubscriptionInfoList.orEmpty()
             activeSubs.firstOrNull { sub ->
@@ -1281,7 +1282,7 @@ object CallManager {
 
     private fun resolveSimLabel(handle: PhoneAccountHandle?, context: Context): String? {
         if (handle == null) return null
-        return runCatching {
+        return runCatchingLogged {
             context.getSystemService(TelecomManager::class.java)
                 ?.getPhoneAccount(handle)
                 ?.label

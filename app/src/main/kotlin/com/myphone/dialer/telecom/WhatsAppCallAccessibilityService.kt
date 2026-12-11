@@ -20,6 +20,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class AutoCallStage {
     CLICK_TOP_BAR,
@@ -848,11 +849,11 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
         }
 
         val liveSnapshots = mutableListOf<LiveWindowSnapshot>()
-        val windowList = runCatching { windows }.getOrNull().orEmpty()
+        val windowList = runCatchingLogged { windows }.getOrNull().orEmpty()
         if (windowList.isNotEmpty()) {
             var nextNodeId = 1
             for (winInfo in windowList) {
-                val root = runCatching { winInfo.root }.getOrNull() ?: continue
+                val root = runCatchingLogged { winInfo.root }.getOrNull() ?: continue
                 val pkg = root.packageName?.toString().orEmpty()
                 if (pkg.isNotEmpty() && pkg !in WhatsAppAutoCallEngine.WHATSAPP_PACKAGES) {
                     recycleSafe(root)
@@ -876,7 +877,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
                 )
             }
         } else {
-            val root = runCatching { rootInActiveWindow }.getOrNull()
+            val root = runCatchingLogged { rootInActiveWindow }.getOrNull()
             if (root != null) {
                 val pkg = root.packageName?.toString().orEmpty()
                 if (pkg.isEmpty() || pkg in WhatsAppAutoCallEngine.WHATSAPP_PACKAGES) {
@@ -976,7 +977,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
                 ) {
                     return true
                 }
-                val parent = runCatching { current.parent }.getOrNull()
+                val parent = runCatchingLogged { current.parent }.getOrNull()
                 if (parent != null) {
                     visited += parent
                 }
@@ -998,7 +999,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+        return runCatchingLogged { dispatchGesture(gesture, null, null) }.getOrDefault(false)
     }
 
     private fun scheduleRetry(delayMs: Long) {
@@ -1051,7 +1052,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
         if (depth < 24 && outNodes.size < 350) {
             val childCount = node.childCount
             for (i in 0 until childCount) {
-                val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                val child = runCatchingLogged { node.getChild(i) }.getOrNull() ?: continue
                 nextId = collectSubtree(child, parentId = myId, nextIdStart = nextId, outNodes = outNodes, outRefs = outRefs, depth = depth + 1)
             }
         }
@@ -1064,7 +1065,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
     private fun recycleSafe(node: AccessibilityNodeInfo) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             @Suppress("DEPRECATION")
-            runCatching { node.recycle() }
+            runCatchingLogged { node.recycle() }
         }
     }
 
@@ -1087,10 +1088,10 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
             val shortFlat = expectedComponent.flattenToShortString()
             val clsName = WhatsAppCallAccessibilityService::class.java.name
 
-            val am = runCatching {
+            val am = runCatchingLogged {
                 context.getSystemService(AccessibilityManager::class.java)
             }.getOrNull()
-            val enabledByManager = am != null && runCatching {
+            val enabledByManager = am != null && runCatchingLogged {
                 am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
                     .any { info ->
                         val si = info.resolveInfo?.serviceInfo
@@ -1104,7 +1105,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
             }.getOrDefault(false)
             if (enabledByManager) return true
 
-            val enabledSetting = runCatching {
+            val enabledSetting = runCatchingLogged {
                 Settings.Secure.getString(
                     context.contentResolver,
                     Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
@@ -1134,11 +1135,11 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
 
         fun openAccessibilitySettings(context: Context): Boolean {
             val targeted = buildAccessibilitySettingsIntent(context)
-            val launched = runCatching {
+            val launched = runCatchingLogged {
                 context.startActivity(targeted)
                 true
             }.getOrElse {
-                runCatching {
+                runCatchingLogged {
                     context.startActivity(
                         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -1160,7 +1161,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", context.packageName, null),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val launched = runCatching {
+            val launched = runCatchingLogged {
                 context.startActivity(intent)
                 true
             }.getOrDefault(false)

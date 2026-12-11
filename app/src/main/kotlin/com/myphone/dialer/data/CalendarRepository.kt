@@ -13,6 +13,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import com.myphone.dialer.system.runCatchingLogged
 
 data class CalendarEventSnapshot(
     val eventId: Long,
@@ -48,7 +49,7 @@ class CalendarRepository(
 
     fun queryTodayAndUpcomingEvents(nowMillis: Long = System.currentTimeMillis()): List<CalendarEventSnapshot> {
         if (!hasReadCalendarPermission()) return emptyList()
-        return runCatching {
+        return runCatchingLogged {
             val zone = ZoneId.systemDefault()
             val startOfToday = Instant.ofEpochMilli(nowMillis)
                 .atZone(zone)
@@ -106,7 +107,7 @@ class CalendarRepository(
                 }
             }
 
-            if (rawEvents.isEmpty()) return@runCatching emptyList()
+            if (rawEvents.isEmpty()) return@runCatchingLogged emptyList()
 
             rawEvents.map { event ->
                 val (names, emails) = queryAttendeesForEvent(event.eventId)
@@ -117,7 +118,7 @@ class CalendarRepository(
 
     private fun queryAttendeesForEvent(eventId: Long): Pair<List<String>, List<String>> {
         if (eventId <= 0L) return emptyList<String>() to emptyList()
-        return runCatching {
+        return runCatchingLogged {
             val names = mutableListOf<String>()
             val emails = mutableListOf<String>()
             val projection = arrayOf(

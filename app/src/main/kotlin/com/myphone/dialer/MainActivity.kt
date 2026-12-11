@@ -27,6 +27,7 @@ import com.myphone.dialer.ui.MainViewModel
 import com.myphone.dialer.ui.PhoneTab
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.myphone.dialer.system.runCatchingLogged
 
 class MainActivity : ComponentActivity() {
 
@@ -78,7 +79,7 @@ class MainActivity : ComponentActivity() {
             fun launchDefaultDialerChooser() {
                 val intent = DefaultDialerHelper.createDefaultDialerRequestIntent(this@MainActivity)
                 if (intent != null) {
-                    runCatching { defaultDialerLauncher.launch(intent) }
+                    runCatchingLogged { defaultDialerLauncher.launch(intent) }
                 } else {
                     mainViewModel.refreshAll()
                 }
@@ -87,7 +88,7 @@ class MainActivity : ComponentActivity() {
             fun launchCallScreeningChooser() {
                 val intent = DefaultDialerHelper.createCallScreeningRoleIntent(this@MainActivity)
                 if (intent != null) {
-                    runCatching { callScreeningLauncher.launch(intent) }
+                    runCatchingLogged { callScreeningLauncher.launch(intent) }
                 } else {
                     mainViewModel.refreshAll()
                 }
@@ -286,7 +287,7 @@ class MainActivity : ComponentActivity() {
 
         fun hasValidInternalToken(context: android.content.Context, intent: Intent?): Boolean {
             if (intent == null) return false
-            val provided = runCatching { intent.getStringExtra(EXTRA_INTERNAL_AUTH_TOKEN) }.getOrNull()
+            val provided = runCatchingLogged { intent.getStringExtra(EXTRA_INTERNAL_AUTH_TOKEN) }.getOrNull()
                 ?: return false
             val expected = getOrCreateInternalToken(context)
             return java.security.MessageDigest.isEqual(

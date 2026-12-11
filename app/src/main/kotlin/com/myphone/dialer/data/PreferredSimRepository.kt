@@ -12,6 +12,7 @@ import com.myphone.dialer.telecom.SimAccountOption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.myphone.dialer.system.runCatchingLogged
 
 data class PreferredSimRecord(
     val phoneKey: String,
@@ -143,7 +144,7 @@ class PreferredSimRepository(
             emptyList()
         }
         return handles.mapIndexed { idx, handle ->
-            val account = runCatching { telecomManager.getPhoneAccount(handle) }.getOrNull()
+            val account = runCatchingLogged { telecomManager.getPhoneAccount(handle) }.getOrNull()
             val label = account?.label?.toString()?.takeIf { it.isNotBlank() } ?: "SIM ${idx + 1}"
             val desc = account?.shortDescription?.toString()?.takeIf { it.isNotBlank() }
                 ?: account?.address?.schemeSpecificPart?.takeIf { it.isNotBlank() }

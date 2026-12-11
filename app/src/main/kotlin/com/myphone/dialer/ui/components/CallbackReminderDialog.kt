@@ -53,6 +53,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class CallbackPreset {
     FIFTEEN_MIN,
@@ -156,7 +157,7 @@ object CallbackPresetCalculator {
             remindAtMillis = remindAtMillis,
             recurrence = recurrence,
         )
-        return runCatching {
+        return runCatchingLogged {
             context.startActivity(intent)
             true
         }.getOrDefault(false)

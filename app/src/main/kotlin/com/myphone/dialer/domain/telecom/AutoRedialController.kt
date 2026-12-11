@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.myphone.dialer.system.runCatchingLogged
 
 data class AutoRedialState(
     val targetNumber: String,
@@ -81,7 +82,7 @@ object AutoRedialController {
             AutoRedialAlarmScheduler.persistState(resolvedCtx, initial)
             AutoRedialAlarmScheduler.showStatusNotification(resolvedCtx, initial)
         }
-        runCatching { onDial(clean) }
+        runCatchingLogged { onDial(clean) }
         return true
     }
 
@@ -263,9 +264,9 @@ object AutoRedialController {
         }
         val invoker = dialInvoker
         if (invoker != null) {
-            runCatching { invoker.invoke(dialingState.targetNumber) }
+            runCatchingLogged { invoker.invoke(dialingState.targetNumber) }
         } else if (resolvedCtx != null) {
-            val placed = runCatching {
+            val placed = runCatchingLogged {
                 DialerCallController.placeCall(resolvedCtx, dialingState.targetNumber)
             }.getOrDefault(false)
             if (!placed) {

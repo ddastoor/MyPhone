@@ -110,6 +110,7 @@ import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import java.time.ZoneId
+import com.myphone.dialer.system.runCatchingLogged
 
 private data class DialKey(
     val digit: Char,
@@ -186,7 +187,7 @@ fun DialpadSheet(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val clipText = remember(clipboardRefreshTick, input) {
-        runCatching { clipboard.getText()?.text.orEmpty() }.getOrDefault("")
+        runCatchingLogged { clipboard.getText()?.text.orEmpty() }.getOrDefault("")
     }
     val parsedClip = remember(clipText) { SmartDialClipParser.parse(clipText) }
     val parsedClips = remember(clipText) { SmartDialClipParser.parseAll(clipText) }
@@ -207,11 +208,11 @@ fun DialpadSheet(
         )
     }
     val toneGenerator = remember {
-        runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 65) }.getOrNull()
+        runCatchingLogged { ToneGenerator(AudioManager.STREAM_DTMF, 65) }.getOrNull()
     }
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { toneGenerator?.release() }
+            runCatchingLogged { toneGenerator?.release() }
         }
     }
 
@@ -236,7 +237,7 @@ fun DialpadSheet(
                 else -> -1
             }
             if (tone >= 0) {
-                runCatching { toneGenerator.startTone(tone, 110) }
+                runCatchingLogged { toneGenerator.startTone(tone, 110) }
             }
         }
     }

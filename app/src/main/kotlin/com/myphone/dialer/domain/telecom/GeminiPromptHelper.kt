@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.Toast
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * 100% offline prompt builder and safe Intent handoff to the Google Gemini app
@@ -144,7 +145,7 @@ object GeminiPromptHelper {
 
         val targeted = buildGeminiIntent(prompt, GEMINI_PACKAGE)
         if (isResolvable(context, targeted)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(targeted)
                 true
             }.getOrDefault(false)
@@ -156,7 +157,7 @@ object GeminiPromptHelper {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (isResolvable(context, assistIntent)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(assistIntent)
                 true
             }.getOrDefault(false)
@@ -168,7 +169,7 @@ object GeminiPromptHelper {
         }
 
         val genericSend = buildGeminiIntent(prompt, packageName = null)
-        val startedChooser = runCatching {
+        val startedChooser = runCatchingLogged {
             val chooser = Intent.createChooser(genericSend, chooserTitle).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -200,7 +201,7 @@ object GeminiPromptHelper {
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
         }.getOrDefault(false)
     }

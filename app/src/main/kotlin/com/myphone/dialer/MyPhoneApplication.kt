@@ -37,6 +37,7 @@ import com.myphone.dialer.telecom.DailyDigestScheduler
 import kotlinx.coroutines.launch
 import com.myphone.dialer.telecom.QuickAliasReminderScheduler
 import com.myphone.dialer.telecom.SafeExitCallScheduler
+import com.myphone.dialer.system.runCatchingLogged
 
 class AppContainer(application: Application) {
     /** Outlives tiles/receivers that must not block the main thread on DataStore writes. */
@@ -137,7 +138,7 @@ class MyPhoneApplication : Application() {
         AutoRedialController.restorePendingIfNeeded(this)
         AppShortcutsPublisher.publish(this)
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            runCatching {
+            runCatchingLogged {
                 val settings = container.settingsRepository.readSnapshotBlocking()
                 DailyDigestScheduler.syncSchedule(
                     context = this@MyPhoneApplication,

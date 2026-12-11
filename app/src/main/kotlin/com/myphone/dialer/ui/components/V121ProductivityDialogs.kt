@@ -92,6 +92,7 @@ import com.myphone.dialer.domain.notes.ExtractedNoteActions
 import com.myphone.dialer.domain.telecom.CallQueueState
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.system.runCatchingLogged
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -678,7 +679,7 @@ fun ContactCallPrefsDialog(
         if (ringtoneUri.isBlank()) {
             "System default"
         } else {
-            runCatching {
+            runCatchingLogged {
                 RingtoneManager.getRingtone(context, Uri.parse(ringtoneUri))?.getTitle(context)
             }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Custom ringtone"
         }
@@ -770,7 +771,7 @@ fun ContactCallPrefsDialog(
                                     putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(ringtoneUri))
                                 }
                             }
-                            runCatching { ringtonePickerLauncher.launch(intent) }
+                            runCatchingLogged { ringtonePickerLauncher.launch(intent) }
                                 .onFailure {
                                     Toast.makeText(context, "Ringtone picker unavailable", Toast.LENGTH_SHORT).show()
                                 }

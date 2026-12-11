@@ -24,6 +24,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import com.myphone.dialer.system.runCatchingLogged
 
 @Serializable
 data class VaultAppSettingsDto(
@@ -397,50 +398,50 @@ class VaultBackupRepository(
     fun readLocalInventory(nowMillis: Long = System.currentTimeMillis()): VaultInventorySnapshot {
         val unavailable = mutableSetOf<VaultBackupCategory>()
 
-        val blockRulesRes = runCatching { blockedNumbersRepository.getRulesSnapshot().size }
-        val spamRes = runCatching { spamReputationRepository.getAllRecordsSnapshot().size }
-        val tempAllowRes = runCatching { tempAllowlistRepository?.getAllActiveSnapshot(nowMillis)?.size ?: 0 }
+        val blockRulesRes = runCatchingLogged { blockedNumbersRepository.getRulesSnapshot().size }
+        val spamRes = runCatchingLogged { spamReputationRepository.getAllRecordsSnapshot().size }
+        val tempAllowRes = runCatchingLogged { tempAllowlistRepository?.getAllActiveSnapshot(nowMillis)?.size ?: 0 }
         if (blockRulesRes.isFailure && spamRes.isFailure) {
             unavailable.add(VaultBackupCategory.BLOCKING_AND_SPAM)
         }
         val blockingCount = blockRulesRes.getOrDefault(0) + spamRes.getOrDefault(0) + tempAllowRes.getOrDefault(0)
 
-        val tagsRes = runCatching { contactTagsRepository?.snapshot()?.size ?: 0 }
-        val speedDialsRes = runCatching { speedDialRepository.getSpeedDialsSnapshot().size }
-        val simsRes = runCatching { preferredSimRepository.getAllRecordsSnapshot().size }
-        val callPrefsRes = runCatching { contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0 }
-        val sitRes = runCatching { stayInTouchRepository.getAllRecordsSnapshot().size }
-        val localContactsRes = runCatching {
+        val tagsRes = runCatchingLogged { contactTagsRepository?.snapshot()?.size ?: 0 }
+        val speedDialsRes = runCatchingLogged { speedDialRepository.getSpeedDialsSnapshot().size }
+        val simsRes = runCatchingLogged { preferredSimRepository.getAllRecordsSnapshot().size }
+        val callPrefsRes = runCatchingLogged { contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0 }
+        val sitRes = runCatchingLogged { stayInTouchRepository.getAllRecordsSnapshot().size }
+        val localContactsRes = runCatchingLogged {
             contactsRepository.getLocalContactsSnapshot(includeExpired = false, nowMillis = nowMillis).size
         }
-        val quickAliasesRes = runCatching { quickAliasesRepository?.getAllAliasesSnapshot()?.size ?: 0 }
+        val quickAliasesRes = runCatchingLogged { quickAliasesRepository?.getAllAliasesSnapshot()?.size ?: 0 }
         val contactsResults = listOf(tagsRes, speedDialsRes, simsRes, callPrefsRes, sitRes, localContactsRes, quickAliasesRes)
         if (contactsResults.all { it.isFailure }) {
             unavailable.add(VaultBackupCategory.CONTACTS_AND_ORGANIZATION)
         }
         val contactsCount = contactsResults.sumOf { it.getOrDefault(0) }
 
-        val notesRes = runCatching { callNotesRepository.getNotesSnapshot().size }
-        val starredRes = runCatching { starredCallsRepository?.readAll()?.size ?: 0 }
-        val talkingRes = runCatching { talkingPointsRepository?.getAllSnapshot()?.size ?: 0 }
-        val remindersRes = runCatching { callbackRemindersRepository.getAllRemindersSnapshot().size }
+        val notesRes = runCatchingLogged { callNotesRepository.getNotesSnapshot().size }
+        val starredRes = runCatchingLogged { starredCallsRepository?.readAll()?.size ?: 0 }
+        val talkingRes = runCatchingLogged { talkingPointsRepository?.getAllSnapshot()?.size ?: 0 }
+        val remindersRes = runCatchingLogged { callbackRemindersRepository.getAllRemindersSnapshot().size }
         val memoryResults = listOf(notesRes, starredRes, talkingRes, remindersRes)
         if (memoryResults.all { it.isFailure }) {
             unavailable.add(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS)
         }
         val memoryCount = memoryResults.sumOf { it.getOrDefault(0) }
 
-        val ledgerRes = runCatching { paymentLedgerRepository?.readAll()?.size ?: 0 }
-        val upiRes = runCatching { contactUpiRepository?.snapshot()?.size ?: 0 }
-        val snippetsRes = runCatching { quickSnippetsRepository?.getAllSnapshot()?.size ?: 0 }
-        val ivrRes = runCatching { ivrShortcutsRepository.getShortcutsSnapshot().size }
+        val ledgerRes = runCatchingLogged { paymentLedgerRepository?.readAll()?.size ?: 0 }
+        val upiRes = runCatchingLogged { contactUpiRepository?.snapshot()?.size ?: 0 }
+        val snippetsRes = runCatchingLogged { quickSnippetsRepository?.getAllSnapshot()?.size ?: 0 }
+        val ivrRes = runCatchingLogged { ivrShortcutsRepository.getShortcutsSnapshot().size }
         val prodResults = listOf(ledgerRes, upiRes, snippetsRes, ivrRes)
         if (prodResults.all { it.isFailure }) {
             unavailable.add(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS)
         }
         val prodCount = prodResults.sumOf { it.getOrDefault(0) }
 
-        val settingsOk = runCatching { settingsRepository.readSnapshotBlocking() }.isSuccess
+        val settingsOk = runCatchingLogged { settingsRepository.readSnapshotBlocking() }.isSuccess
         if (!settingsOk) {
             unavailable.add(VaultBackupCategory.APP_SETTINGS)
         }
@@ -467,14 +468,14 @@ class VaultBackupRepository(
         val includeProd = VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS in selectedCategories
         val includeSettings = VaultBackupCategory.APP_SETTINGS in selectedCategories
 
-        val currentSettings = runCatching { settingsRepository.readSnapshotBlocking() }
+        val currentSettings = runCatchingLogged { settingsRepository.readSnapshotBlocking() }
             .getOrDefault(AppSettings())
         val payload = MyPhoneVaultPayload(
             version = CURRENT_VAULT_VERSION,
             exportedAtMillis = nowMillis,
             settings = if (includeSettings) currentSettings.toVaultDto() else VaultAppSettingsDto(),
             blockRules = if (includeBlocking) {
-                runCatching {
+                runCatchingLogged {
                     blockedNumbersRepository.getRulesSnapshot().map { rule ->
                         VaultBlockRuleDto(
                             rawPattern = rule.rawPattern,
@@ -489,7 +490,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             ivrShortcuts = if (includeProd) {
-                runCatching {
+                runCatchingLogged {
                     ivrShortcutsRepository.getShortcutsSnapshot().map { shortcut ->
                         VaultIvrShortcutDto(
                             phoneNumber = shortcut.phoneNumber,
@@ -503,7 +504,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             callNotes = if (includeMemory) {
-                runCatching {
+                runCatchingLogged {
                     callNotesRepository.getNotesSnapshot().map { note ->
                         VaultCallNoteDto(
                             callLogId = note.callLogId,
@@ -519,7 +520,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             speedDials = if (includeContacts) {
-                runCatching {
+                runCatchingLogged {
                     speedDialRepository.getSpeedDialsSnapshot().values.map { sd ->
                         VaultSpeedDialDto(
                             digit = sd.digit,
@@ -533,7 +534,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             preferredSims = if (includeContacts) {
-                runCatching {
+                runCatchingLogged {
                     preferredSimRepository.getAllRecordsSnapshot().map { pref ->
                         VaultPreferredSimDto(
                             phoneKey = pref.phoneKey,
@@ -549,7 +550,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             spamReputations = if (includeBlocking) {
-                runCatching {
+                runCatchingLogged {
                     spamReputationRepository.getAllRecordsSnapshot().map { rep ->
                         VaultSpamReputationDto(
                             phoneKey = rep.phoneKey,
@@ -566,7 +567,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             stayInTouchCadences = if (includeContacts) {
-                runCatching {
+                runCatchingLogged {
                     stayInTouchRepository.getAllRecordsSnapshot().map { sit ->
                         VaultStayInTouchDto(
                             contactKey = sit.contactKey,
@@ -581,7 +582,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             callbackReminders = if (includeMemory) {
-                runCatching {
+                runCatchingLogged {
                     callbackRemindersRepository.getAllRemindersSnapshot().map { rem ->
                         VaultCallbackReminderDto(
                             phoneKey = rem.phoneKey,
@@ -600,7 +601,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             localContacts = if (includeContacts) {
-                runCatching {
+                runCatchingLogged {
                     contactsRepository.getLocalContactsSnapshot(
                         includeExpired = false,
                         nowMillis = nowMillis,
@@ -623,7 +624,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             contactUpiIds = if (includeProd) {
-                runCatching {
+                runCatchingLogged {
                     contactUpiRepository?.snapshot().orEmpty().map { rec ->
                         VaultContactUpiDto(
                             phoneKey = rec.phoneKey,
@@ -637,7 +638,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             contactTags = if (includeContacts) {
-                runCatching {
+                runCatchingLogged {
                     contactTagsRepository?.snapshot().orEmpty().map { rec ->
                         VaultContactTagDto(
                             phoneKey = rec.phoneKey,
@@ -651,7 +652,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             starredCalls = if (includeMemory) {
-                runCatching {
+                runCatchingLogged {
                     starredCallsRepository?.readAll().orEmpty().map { rec ->
                         VaultStarredCallDto(
                             callLogId = rec.callLogId,
@@ -665,7 +666,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             paymentLedger = if (includeProd) {
-                runCatching {
+                runCatchingLogged {
                     paymentLedgerRepository?.readAll().orEmpty().map { rec ->
                         VaultPaymentLedgerDto(
                             phoneKey = rec.phoneKey,
@@ -683,7 +684,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             quickSnippets = if (includeProd) {
-                runCatching {
+                runCatchingLogged {
                     quickSnippetsRepository?.getAllSnapshot().orEmpty().map { snippet ->
                         VaultQuickSnippetDto(
                             label = snippet.label,
@@ -702,7 +703,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             talkingPoints = if (includeMemory) {
-                runCatching {
+                runCatchingLogged {
                     talkingPointsRepository?.getAllSnapshot().orEmpty().map { item ->
                         VaultTalkingPointDto(
                             phoneKey = item.phoneKey,
@@ -717,7 +718,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             contactCallPrefs = if (includeContacts) {
-                runCatching {
+                runCatchingLogged {
                     contactCallPrefsRepository?.getAllSnapshot().orEmpty().map { pref ->
                         VaultContactCallPrefDto(
                             targetKey = pref.targetKey,
@@ -732,7 +733,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             quickAliases = if (includeContacts) {
-                runCatching {
+                runCatchingLogged {
                     quickAliasesRepository?.getAllAliasesSnapshot().orEmpty().map { alias ->
                         VaultQuickAliasDto(
                             phoneKey = alias.phoneKey,
@@ -749,7 +750,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             tempAllowlist = if (includeBlocking) {
-                runCatching {
+                runCatchingLogged {
                     tempAllowlistRepository?.getAllActiveSnapshot(nowMillis).orEmpty().map { entry ->
                         VaultTempAllowlistDto(
                             rawPattern = entry.rawPattern,
@@ -791,7 +792,7 @@ class VaultBackupRepository(
         val encoded = payloadText.toByteArray(Charsets.UTF_8)
         outputStream.write(encoded)
         outputStream.flush()
-        runCatching {
+        runCatchingLogged {
             runBlocking(Dispatchers.IO) {
                 settingsRepository.markVaultBackedUp(nowMillis)
             }
@@ -801,16 +802,16 @@ class VaultBackupRepository(
         val includeMemory = VaultBackupCategory.CALL_MEMORY_AND_REMINDERS in selectedCategories
         val includeProd = VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS in selectedCategories
         return VaultExportSummary(
-            blockRulesCount = if (includeBlocking) runCatching { blockedNumbersRepository.getRulesSnapshot().size }.getOrDefault(0) else 0,
-            ivrShortcutsCount = if (includeProd) runCatching { ivrShortcutsRepository.getShortcutsSnapshot().size }.getOrDefault(0) else 0,
-            callNotesCount = if (includeMemory) runCatching { callNotesRepository.getNotesSnapshot().size }.getOrDefault(0) else 0,
-            speedDialsCount = if (includeContacts) runCatching { speedDialRepository.getSpeedDialsSnapshot().size }.getOrDefault(0) else 0,
-            preferredSimsCount = if (includeContacts) runCatching { preferredSimRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
-            spamReputationsCount = if (includeBlocking) runCatching { spamReputationRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
-            stayInTouchCount = if (includeContacts) runCatching { stayInTouchRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
-            callbackRemindersCount = if (includeMemory) runCatching { callbackRemindersRepository.getAllRemindersSnapshot().size }.getOrDefault(0) else 0,
+            blockRulesCount = if (includeBlocking) runCatchingLogged { blockedNumbersRepository.getRulesSnapshot().size }.getOrDefault(0) else 0,
+            ivrShortcutsCount = if (includeProd) runCatchingLogged { ivrShortcutsRepository.getShortcutsSnapshot().size }.getOrDefault(0) else 0,
+            callNotesCount = if (includeMemory) runCatchingLogged { callNotesRepository.getNotesSnapshot().size }.getOrDefault(0) else 0,
+            speedDialsCount = if (includeContacts) runCatchingLogged { speedDialRepository.getSpeedDialsSnapshot().size }.getOrDefault(0) else 0,
+            preferredSimsCount = if (includeContacts) runCatchingLogged { preferredSimRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
+            spamReputationsCount = if (includeBlocking) runCatchingLogged { spamReputationRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
+            stayInTouchCount = if (includeContacts) runCatchingLogged { stayInTouchRepository.getAllRecordsSnapshot().size }.getOrDefault(0) else 0,
+            callbackRemindersCount = if (includeMemory) runCatchingLogged { callbackRemindersRepository.getAllRemindersSnapshot().size }.getOrDefault(0) else 0,
             localContactsCount = if (includeContacts) {
-                runCatching {
+                runCatchingLogged {
                     contactsRepository.getLocalContactsSnapshot(
                         includeExpired = false,
                         nowMillis = nowMillis,
@@ -819,15 +820,15 @@ class VaultBackupRepository(
             } else {
                 0
             },
-            contactUpiIdsCount = if (includeProd) runCatching { contactUpiRepository?.snapshot()?.size ?: 0 }.getOrDefault(0) else 0,
-            contactTagsCount = if (includeContacts) runCatching { contactTagsRepository?.snapshot()?.size ?: 0 }.getOrDefault(0) else 0,
-            starredCallsCount = if (includeMemory) runCatching { starredCallsRepository?.readAll()?.size ?: 0 }.getOrDefault(0) else 0,
-            paymentLedgerCount = if (includeProd) runCatching { paymentLedgerRepository?.readAll()?.size ?: 0 }.getOrDefault(0) else 0,
-            quickSnippetsCount = if (includeProd) runCatching { quickSnippetsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
-            talkingPointsCount = if (includeMemory) runCatching { talkingPointsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
-            contactCallPrefsCount = if (includeContacts) runCatching { contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
-            quickAliasesCount = if (includeContacts) runCatching { quickAliasesRepository?.getAllAliasesSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
-            tempAllowlistCount = if (includeBlocking) runCatching { tempAllowlistRepository?.getAllActiveSnapshot(nowMillis)?.size ?: 0 }.getOrDefault(0) else 0,
+            contactUpiIdsCount = if (includeProd) runCatchingLogged { contactUpiRepository?.snapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            contactTagsCount = if (includeContacts) runCatchingLogged { contactTagsRepository?.snapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            starredCallsCount = if (includeMemory) runCatchingLogged { starredCallsRepository?.readAll()?.size ?: 0 }.getOrDefault(0) else 0,
+            paymentLedgerCount = if (includeProd) runCatchingLogged { paymentLedgerRepository?.readAll()?.size ?: 0 }.getOrDefault(0) else 0,
+            quickSnippetsCount = if (includeProd) runCatchingLogged { quickSnippetsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            talkingPointsCount = if (includeMemory) runCatchingLogged { talkingPointsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            contactCallPrefsCount = if (includeContacts) runCatchingLogged { contactCallPrefsRepository?.getAllSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            quickAliasesCount = if (includeContacts) runCatchingLogged { quickAliasesRepository?.getAllAliasesSnapshot()?.size ?: 0 }.getOrDefault(0) else 0,
+            tempAllowlistCount = if (includeBlocking) runCatchingLogged { tempAllowlistRepository?.getAllActiveSnapshot(nowMillis)?.size ?: 0 }.getOrDefault(0) else 0,
         )
     }
 
@@ -835,7 +836,7 @@ class VaultBackupRepository(
         file: File,
         passphrase: String? = null,
         selectedCategories: Set<VaultBackupCategory> = VaultBackupCategory.entries.toSet(),
-    ): Result<VaultExportSummary> = runCatching {
+    ): Result<VaultExportSummary> = runCatchingLogged {
         file.parentFile?.mkdirs()
         FileOutputStream(file, false).use { stream ->
             exportVaultToStream(stream, passphrase, selectedCategories)
@@ -852,8 +853,8 @@ class VaultBackupRepository(
             val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
             return exportVaultToFile(File(path), passphrase, selectedCategories)
         }
-        return runCatching {
-            val stream = runCatching { contentResolver.openOutputStream(uri, "wt") }
+        return runCatchingLogged {
+            val stream = runCatchingLogged { contentResolver.openOutputStream(uri, "wt") }
                 .recoverCatching { contentResolver.openOutputStream(uri, "w") }
                 .recoverCatching { contentResolver.openOutputStream(uri) }
                 .getOrNull()
@@ -882,7 +883,7 @@ class VaultBackupRepository(
         } else {
             rawCleaned
         }
-        val payload = runCatching {
+        val payload = runCatchingLogged {
             json.decodeFromString<MyPhoneVaultPayload>(cleaned)
         }.getOrElse { e ->
             return Result.failure(IllegalArgumentException("Invalid MyPhone Vault JSON format", e))
@@ -946,7 +947,7 @@ class VaultBackupRepository(
         selectedCategories: Set<VaultBackupCategory> = preview.availableCategories,
         replaceExisting: Boolean = false,
         deviceCapabilities: VaultDeviceCapabilities = VaultDeviceCapabilities(),
-    ): Result<VaultImportSummary> = runCatching {
+    ): Result<VaultImportSummary> = runCatchingLogged {
         val payload = preview.payload
         val nowMillis = System.currentTimeMillis()
         val skipped = mutableListOf<String>()
@@ -954,7 +955,7 @@ class VaultBackupRepository(
 
         var settingsRestored = false
         if (VaultBackupCategory.APP_SETTINGS in selectedCategories) {
-            runCatching {
+            runCatchingLogged {
                 val (adaptedSettings, notes) = VaultBackupCapabilityAdapter.adaptSettingsForDevice(
                     settings = payload.settings,
                     capabilities = deviceCapabilities,
@@ -974,7 +975,7 @@ class VaultBackupRepository(
         var tempAllowlistRestored = 0
         if (VaultBackupCategory.BLOCKING_AND_SPAM in selectedCategories) {
             if (replaceExisting) {
-                runCatching {
+                runCatchingLogged {
                     blockedNumbersRepository.getRulesSnapshot().forEach { rule ->
                         blockedNumbersRepository.deleteRule(rule.id)
                     }
@@ -985,12 +986,12 @@ class VaultBackupRepository(
                     AppDatabaseHelper.TABLE_TEMP_ALLOWLIST,
                 )
             }
-            runCatching {
+            runCatchingLogged {
                 blockRulesRestored = blockedNumbersRepository.restoreRulesFromVault(payload.blockRules, nowMillis).imported
             }.onFailure {
                 skipped.add("Blocked rules")
             }
-            runCatching {
+            runCatchingLogged {
                 spamReputationsRestored = spamReputationRepository.restoreReputations(
                     payload.spamReputations.map { dto ->
                         val verdict = SpamVerdict.entries.firstOrNull { it.name == dto.verdict } ?: SpamVerdict.NONE
@@ -1009,7 +1010,7 @@ class VaultBackupRepository(
             }.onFailure {
                 skipped.add("Spam reputation")
             }
-            runCatching {
+            runCatchingLogged {
                 val repo = tempAllowlistRepository
                 if (repo != null && payload.tempAllowlist.isNotEmpty()) {
                     tempAllowlistRestored = repo.restoreEntries(
@@ -1030,9 +1031,9 @@ class VaultBackupRepository(
             }.onFailure {
                 skipped.add("Temporary VIP allowlist")
             }
-            runCatching { blockedNumbersRepository.refresh() }
-            runCatching { spamReputationRepository.refresh() }
-            runCatching { tempAllowlistRepository?.refresh(nowMillis) }
+            runCatchingLogged { blockedNumbersRepository.refresh() }
+            runCatchingLogged { spamReputationRepository.refresh() }
+            runCatchingLogged { tempAllowlistRepository?.refresh(nowMillis) }
         }
 
         var speedDialsRestored = 0
@@ -1054,7 +1055,7 @@ class VaultBackupRepository(
                     AppDatabaseHelper.TABLE_QUICK_ALIASES,
                 )
             }
-            runCatching {
+            runCatchingLogged {
                 speedDialsRestored = speedDialRepository.restoreSpeedDials(
                     payload.speedDials.map {
                         SpeedDialEntry(
@@ -1066,7 +1067,7 @@ class VaultBackupRepository(
                     }
                 )
             }.onFailure { skipped.add("Speed dials") }
-            runCatching {
+            runCatchingLogged {
                 preferredSimsRestored = preferredSimRepository.restorePreferredSims(
                     payload.preferredSims.map {
                         PreferredSimRecord(
@@ -1083,7 +1084,7 @@ class VaultBackupRepository(
                     capabilityNotes.add("Single-SIM device: $preferredSimsRestored preferred SIM mapping(s) stored safely as fallback.")
                 }
             }.onFailure { skipped.add("Preferred SIMs") }
-            runCatching {
+            runCatchingLogged {
                 val sitRecords = payload.stayInTouchCadences.map {
                     StayInTouchRecord(
                         contactKey = it.contactKey,
@@ -1096,7 +1097,7 @@ class VaultBackupRepository(
                 stayInTouchRepository.restoreRecords(sitRecords)
                 stayInTouchRestored = sitRecords.count { it.contactKey.isNotBlank() && it.cadenceDays > 0 }
             }.onFailure { skipped.add("Stay-in-Touch cadences") }
-            runCatching {
+            runCatchingLogged {
                 localContactsRestored = contactsRepository.restoreLocalContacts(
                     payload.localContacts.map { dto ->
                         PhoneContact(
@@ -1116,7 +1117,7 @@ class VaultBackupRepository(
                     nowMillis = nowMillis,
                 )
             }.onFailure { skipped.add("Local contacts") }
-            runCatching {
+            runCatchingLogged {
                 contactTagsRestored = contactTagsRepository?.restoreRecords(
                     payload.contactTags.map { dto ->
                         ContactTagRecord(
@@ -1128,7 +1129,7 @@ class VaultBackupRepository(
                     }
                 ) ?: 0
             }.onFailure { skipped.add("VIP & contact tags") }
-            runCatching {
+            runCatchingLogged {
                 contactCallPrefsRestored = contactCallPrefsRepository?.importPrefs(
                     payload.contactCallPrefs.map { dto ->
                         val pattern = VibrationPatternType.entries.firstOrNull { it.name == dto.vibrationPattern }
@@ -1143,7 +1144,7 @@ class VaultBackupRepository(
                     },
                 ) ?: 0
             }.onFailure { skipped.add("Contact call prefs") }
-            runCatching {
+            runCatchingLogged {
                 val repo = quickAliasesRepository
                 if (repo != null && payload.quickAliases.isNotEmpty()) {
                     quickAliasesRestored = repo.restoreAliases(
@@ -1163,13 +1164,13 @@ class VaultBackupRepository(
                     )
                 }
             }.onFailure { skipped.add("Quick aliases") }
-            runCatching { speedDialRepository.refresh() }
-            runCatching { preferredSimRepository.refresh() }
-            runCatching { stayInTouchRepository.refresh() }
-            runCatching { contactsRepository.refresh() }
-            runCatching { contactTagsRepository?.refresh() }
-            runCatching { contactCallPrefsRepository?.refresh() }
-            runCatching { quickAliasesRepository?.refresh() }
+            runCatchingLogged { speedDialRepository.refresh() }
+            runCatchingLogged { preferredSimRepository.refresh() }
+            runCatchingLogged { stayInTouchRepository.refresh() }
+            runCatchingLogged { contactsRepository.refresh() }
+            runCatchingLogged { contactTagsRepository?.refresh() }
+            runCatchingLogged { contactCallPrefsRepository?.refresh() }
+            runCatchingLogged { quickAliasesRepository?.refresh() }
         }
 
         var callNotesRestored = 0
@@ -1184,7 +1185,7 @@ class VaultBackupRepository(
                     AppDatabaseHelper.TABLE_TALKING_POINTS,
                 )
             }
-            runCatching {
+            runCatchingLogged {
                 callNotesRestored = callNotesRepository.restoreNotes(
                     payload.callNotes.map {
                         CallNote(
@@ -1200,7 +1201,7 @@ class VaultBackupRepository(
                     }
                 )
             }.onFailure { skipped.add("Call notes") }
-            runCatching {
+            runCatchingLogged {
                 val remModels = payload.callbackReminders.map { dto ->
                     val status = CallbackReminderStatus.entries
                         .firstOrNull { it.name == dto.status } ?: CallbackReminderStatus.PENDING
@@ -1224,7 +1225,7 @@ class VaultBackupRepository(
                 val afterCount = callbackRemindersRepository.getAllRemindersSnapshot().size
                 callbackRemindersRestored = (afterCount - beforeCount).coerceAtLeast(0)
             }.onFailure { skipped.add("Callback reminders") }
-            runCatching {
+            runCatchingLogged {
                 starredCallsRestored = starredCallsRepository?.restoreRecords(
                     records = payload.starredCalls.mapNotNull { dto ->
                         if (dto.normalizedNumber.isBlank()) {
@@ -1242,7 +1243,7 @@ class VaultBackupRepository(
                     replaceExisting = replaceExisting,
                 ) ?: 0
             }.onFailure { skipped.add("Starred calls") }
-            runCatching {
+            runCatchingLogged {
                 talkingPointsRestored = talkingPointsRepository?.importItems(
                     payload.talkingPoints.map { dto ->
                         TalkingPointItem(
@@ -1257,10 +1258,10 @@ class VaultBackupRepository(
                     replaceExisting = replaceExisting,
                 ) ?: 0
             }.onFailure { skipped.add("Talking points") }
-            runCatching { callNotesRepository.refresh() }
-            runCatching { callbackRemindersRepository.refresh() }
-            runCatching { starredCallsRepository?.refresh() }
-            runCatching { talkingPointsRepository?.refresh() }
+            runCatchingLogged { callNotesRepository.refresh() }
+            runCatchingLogged { callbackRemindersRepository.refresh() }
+            runCatchingLogged { starredCallsRepository?.refresh() }
+            runCatchingLogged { talkingPointsRepository?.refresh() }
         }
 
         var ivrShortcutsRestored = 0
@@ -1275,7 +1276,7 @@ class VaultBackupRepository(
                     AppDatabaseHelper.TABLE_QUICK_SNIPPETS,
                 )
             }
-            runCatching {
+            runCatchingLogged {
                 ivrShortcutsRestored = ivrShortcutsRepository.restoreShortcuts(
                     payload.ivrShortcuts.map {
                         IvrShortcut(
@@ -1288,7 +1289,7 @@ class VaultBackupRepository(
                     }
                 )
             }.onFailure { skipped.add("IVR shortcuts") }
-            runCatching {
+            runCatchingLogged {
                 contactUpiIdsRestored = contactUpiRepository?.restoreRecords(
                     payload.contactUpiIds.map { dto ->
                         ContactUpiRecord(
@@ -1300,7 +1301,7 @@ class VaultBackupRepository(
                     }
                 ) ?: 0
             }.onFailure { skipped.add("Contact UPI IDs") }
-            runCatching {
+            runCatchingLogged {
                 paymentLedgerRepository?.let { repo ->
                     val defaultIso = settingsRepository.resolveDefaultCountryIso()
                     paymentLedgerRestored = repo.restorePayments(
@@ -1323,7 +1324,7 @@ class VaultBackupRepository(
                     )
                 }
             }.onFailure { skipped.add("Payment ledger") }
-            runCatching {
+            runCatchingLogged {
                 quickSnippetsRestored = quickSnippetsRepository?.importSnippets(
                     payload.quickSnippets.map { dto ->
                         QuickSnippet(
@@ -1338,10 +1339,10 @@ class VaultBackupRepository(
                     replaceExisting = replaceExisting,
                 ) ?: 0
             }.onFailure { skipped.add("Quick snippets") }
-            runCatching { ivrShortcutsRepository.refresh() }
-            runCatching { contactUpiRepository?.refresh() }
-            runCatching { paymentLedgerRepository?.refresh() }
-            runCatching { quickSnippetsRepository?.refresh() }
+            runCatchingLogged { ivrShortcutsRepository.refresh() }
+            runCatchingLogged { contactUpiRepository?.refresh() }
+            runCatchingLogged { paymentLedgerRepository?.refresh() }
+            runCatchingLogged { quickSnippetsRepository?.refresh() }
         }
 
         VaultImportSummary(
@@ -1371,9 +1372,9 @@ class VaultBackupRepository(
 
     private fun clearTablesSafely(vararg tableNames: String) {
         val helper = dbHelper ?: return
-        val db = runCatching { helper.writableDatabase }.getOrNull() ?: return
+        val db = runCatchingLogged { helper.writableDatabase }.getOrNull() ?: return
         tableNames.forEach { table ->
-            runCatching { db.delete(table, null, null) }
+            runCatchingLogged { db.delete(table, null, null) }
         }
     }
 
@@ -1414,15 +1415,15 @@ class VaultBackupRepository(
             if (!file.exists() || !file.isFile) {
                 return Result.failure(FileNotFoundException("Vault backup file not found"))
             }
-            return runCatching {
+            return runCatchingLogged {
                 FileInputStream(file).use { readRawVaultFromStream(it) }
             }.fold(onSuccess = { it }, onFailure = { Result.failure(it) })
         }
-        val stream = runCatching { contentResolver.openInputStream(uri) }.getOrElse {
+        val stream = runCatchingLogged { contentResolver.openInputStream(uri) }.getOrElse {
             return Result.failure(it)
         } ?: return Result.failure(IOException("Unable to open selected Vault file"))
 
-        return runCatching {
+        return runCatchingLogged {
             stream.use { readRawVaultFromStream(it) }
         }.fold(onSuccess = { it }, onFailure = { Result.failure(it) })
     }
@@ -1452,7 +1453,7 @@ class VaultBackupRepository(
         if (!file.exists() || !file.isFile) {
             return Result.failure(FileNotFoundException("Vault backup file not found"))
         }
-        return runCatching {
+        return runCatchingLogged {
             FileInputStream(file).use { stream ->
                 importVaultFromStream(stream, passphrase)
             }
@@ -1471,11 +1472,11 @@ class VaultBackupRepository(
             val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
             return importVaultFromFile(File(path), passphrase)
         }
-        val stream = runCatching { contentResolver.openInputStream(uri) }.getOrElse {
+        val stream = runCatchingLogged { contentResolver.openInputStream(uri) }.getOrElse {
             return Result.failure(it)
         } ?: return Result.failure(IOException("Unable to open selected Vault file"))
 
-        return runCatching {
+        return runCatchingLogged {
             stream.use { importVaultFromStream(it, passphrase) }
         }.fold(
             onSuccess = { it },

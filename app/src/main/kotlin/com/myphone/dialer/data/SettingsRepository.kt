@@ -27,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 private val Context.myPhoneDataStore: DataStore<Preferences> by preferencesDataStore(name = "myphone_settings")
 
@@ -284,7 +285,7 @@ class SettingsRepository(
         // After the first DataStore emission the in-memory copy is authoritative (every write goes
         // through updatePreference), so system callbacks never block the main thread again.
         if (loadedFromDisk) return _settings.value
-        return runCatching {
+        return runCatchingLogged {
             runBlocking(Dispatchers.IO) {
                 mapPreferences(dataStore.data.first()).also { _settings.value = it }
             }
@@ -764,7 +765,7 @@ class SettingsRepository(
 
     private fun mapPreferences(prefs: Preferences): AppSettings {
         val quickResponses = prefs[KEY_QUICK_RESPONSES]?.let { raw ->
-            runCatching { json.decodeFromString<List<String>>(raw) }.getOrNull()
+            runCatchingLogged { json.decodeFromString<List<String>>(raw) }.getOrNull()
         }?.takeIf { it.isNotEmpty() } ?: AppSettings.DEFAULT_QUICK_RESPONSES
 
         val themeMode = prefs[KEY_THEME_MODE]?.let { name ->
@@ -796,7 +797,7 @@ class SettingsRepository(
         } ?: HeadsetAutoAnswerMode.OFF
 
         val simRules = prefs[KEY_SIM_ROUTING_RULES]?.let { raw ->
-            runCatching { json.decodeFromString<List<SimRoutingRule>>(raw) }.getOrNull()
+            runCatchingLogged { json.decodeFromString<List<SimRoutingRule>>(raw) }.getOrNull()
         } ?: emptyList()
 
         val vipUrgentMode = prefs[KEY_VIP_URGENT_RING_MODE]?.let { name ->

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.domain.qr.QrCodeGenerator
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
+import com.myphone.dialer.system.runCatchingLogged
 
 @Composable
 fun ReceiveUpiQrDialog(
@@ -59,7 +60,7 @@ fun ReceiveUpiQrDialog(
     }
     val qrMatrix = remember(receiveUri) {
         receiveUri?.toString()?.let { uriStr ->
-            runCatching { QrCodeGenerator.encode(uriStr) }.getOrNull()
+            runCatchingLogged { QrCodeGenerator.encode(uriStr) }.getOrNull()
         }
     }
 

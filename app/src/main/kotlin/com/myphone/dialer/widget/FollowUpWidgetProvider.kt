@@ -11,6 +11,7 @@ import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
 import com.myphone.dialer.ui.PhoneTab
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Home screen widget showing pending Callback Reminders and overdue Stay-in-Touch contacts.
@@ -24,7 +25,7 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
     ) {
         for (appWidgetId in appWidgetIds) {
             val views = buildRemoteViews(context)
-            runCatching { appWidgetManager.updateAppWidget(appWidgetId, views) }
+            runCatchingLogged { appWidgetManager.updateAppWidget(appWidgetId, views) }
         }
     }
 
@@ -56,7 +57,7 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
             var detailLine = "All caught up — tap to open MyPhone"
 
             if (app != null) {
-                val reminders = runCatching {
+                val reminders = runCatchingLogged {
                     app.container.callbackRemindersRepository.getActiveRemindersSnapshot()
                 }.getOrDefault(emptyList())
                 pendingCount = reminders.size
@@ -64,7 +65,7 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
                 val contacts = app.container.contactsRepository.contactsFlow.value
                 val callLogs = app.container.callLogRepository.callLogsFlow.value
                 val iso = app.container.settingsRepository.resolveDefaultCountryIso()
-                overdueCount = runCatching {
+                overdueCount = runCatchingLogged {
                     contacts.count { contact ->
                         app.container.stayInTouchRepository.computeStatusForContact(
                             contact = contact,
@@ -104,7 +105,7 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
         }
 
         fun updateAll(context: Context) {
-            runCatching {
+            runCatchingLogged {
                 val manager = AppWidgetManager.getInstance(context) ?: return
                 val ids = manager.getAppWidgetIds(ComponentName(context, FollowUpWidgetProvider::class.java))
                 if (ids.isEmpty()) return

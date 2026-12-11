@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.myphone.dialer.data.ContactsRepository
 import com.myphone.dialer.data.ContactsSyncStatus
 import com.myphone.dialer.data.LocalContactsMigrationResult
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Dialog managing optional bidirectional sync between MyPhone's Contacts section and the phone's
@@ -339,13 +340,13 @@ fun openGoogleContactsApp(context: Context): Boolean {
     val googleContactsLaunch = context.packageManager
         .getLaunchIntentForPackage("com.google.android.contacts")
         ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-    if (googleContactsLaunch != null && runCatching { context.startActivity(googleContactsLaunch); true }.getOrDefault(false)) {
+    if (googleContactsLaunch != null && runCatchingLogged { context.startActivity(googleContactsLaunch); true }.getOrDefault(false)) {
         return true
     }
     val fallback = Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    return runCatching {
+    return runCatchingLogged {
         context.startActivity(fallback)
         true
     }.getOrElse {

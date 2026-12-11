@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import kotlin.math.abs
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Detects a deliberate face-up/tilted -> flat face-down flip using [Sensor.TYPE_ACCELEROMETER]
@@ -82,7 +83,7 @@ class FlipToSilenceDetector(private val context: Context) {
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
 
-        val registered = runCatching {
+        val registered = runCatchingLogged {
             manager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
         }.getOrDefault(false)
 
@@ -101,7 +102,7 @@ class FlipToSilenceDetector(private val context: Context) {
         sensorManager = null
         listening = false
         if (listener != null && manager != null) {
-            runCatching { manager.unregisterListener(listener) }
+            runCatchingLogged { manager.unregisterListener(listener) }
         }
     }
 

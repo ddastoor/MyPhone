@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Copies the full phone number (with country code) or explicit UPI ID to the
@@ -401,7 +402,7 @@ object PaymentLaunchHelper {
         onFeedback: ((String) -> Unit)? = null,
     ): Boolean {
         val label = target.displayName.takeIf { it.isNotBlank() } ?: "UPI app"
-        val launched = runCatching {
+        val launched = runCatchingLogged {
             context.startActivity(Intent(target.launchIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         }.getOrDefault(false)
@@ -453,7 +454,7 @@ object PaymentLaunchHelper {
     }
 
     private fun copyToClipboard(context: Context, label: String, text: String) {
-        runCatching {
+        runCatchingLogged {
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
         }
@@ -478,7 +479,7 @@ object PaymentLaunchHelper {
         val extraIntents = targets.drop(1)
             .map { Intent(it.launchIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             .toTypedArray()
-        val chooserLaunched = runCatching {
+        val chooserLaunched = runCatchingLogged {
             val chooser = Intent.createChooser(primaryIntent, "Open a UPI app").apply {
                 putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -546,7 +547,7 @@ object PaymentLaunchHelper {
     }
 
     private fun resolveLauncherIntent(pm: PackageManager, packageName: String): Intent? {
-        val direct = runCatching { pm.getLaunchIntentForPackage(packageName) }.getOrNull()
+        val direct = runCatchingLogged { pm.getLaunchIntentForPackage(packageName) }.getOrNull()
         if (direct != null) {
             return Intent(direct).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -587,7 +588,7 @@ object PaymentLaunchHelper {
         packageName: String,
         resolveInfo: ResolveInfo?,
     ): String {
-        val resolveLabel = runCatching {
+        val resolveLabel = runCatchingLogged {
             resolveInfo?.loadLabel(pm)?.toString()?.trim().orEmpty()
         }.getOrDefault("")
         if (resolveLabel.isNotBlank() && resolveLabel != packageName) {
@@ -595,7 +596,7 @@ object PaymentLaunchHelper {
         }
         val appInfo = getApplicationInfoCompat(pm, packageName)
         if (appInfo != null) {
-            val appLabel = runCatching { pm.getApplicationLabel(appInfo).toString().trim() }.getOrDefault("")
+            val appLabel = runCatchingLogged { pm.getApplicationLabel(appInfo).toString().trim() }.getOrDefault("")
             if (appLabel.isNotBlank() && appLabel != packageName) {
                 return appLabel
             }
@@ -612,14 +613,14 @@ object PaymentLaunchHelper {
     }
 
     private fun queryIntentActivitiesSafe(pm: PackageManager, intent: Intent): List<ResolveInfo> {
-        return runCatching {
+        return runCatchingLogged {
             @Suppress("DEPRECATION")
             pm.queryIntentActivities(intent, 0)
         }.getOrDefault(emptyList())
     }
 
     private fun getApplicationInfoCompat(pm: PackageManager, packageName: String): ApplicationInfo? {
-        return runCatching {
+        return runCatchingLogged {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
             } else {
@@ -630,7 +631,7 @@ object PaymentLaunchHelper {
     }
 
     private fun getPackageInfoCompat(pm: PackageManager, packageName: String, flags: Int): PackageInfo? {
-        return runCatching {
+        return runCatchingLogged {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {

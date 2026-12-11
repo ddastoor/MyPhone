@@ -13,6 +13,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class SmartSmsEncoding(val label: String) {
     GSM_7("GSM-7"),
@@ -392,8 +393,8 @@ object UnansweredCallNoteDispatcher {
         if (hasSendSmsPermission(context)) {
             val smsManager = resolveSmsManager(context, subscriptionId)
             if (smsManager != null) {
-                val directParts = runCatching {
-                    val divided = runCatching { smsManager.divideMessage(finalText) }.getOrNull()
+                val directParts = runCatchingLogged {
+                    val divided = runCatchingLogged { smsManager.divideMessage(finalText) }.getOrNull()
                         ?.takeIf { it.isNotEmpty() }
                         ?: SmartSmsLengthAnalyzer.fallbackSplitForSms(finalText)
                     if (divided.size > 1) {
@@ -419,7 +420,7 @@ object UnansweredCallNoteDispatcher {
             message = finalText,
             defaultCountryIso = defaultCountryIso,
         )
-        val launchedFallback = composer != null && runCatching {
+        val launchedFallback = composer != null && runCatchingLogged {
             context.startActivity(composer)
             true
         }.getOrDefault(false)
@@ -447,7 +448,7 @@ object UnansweredCallNoteDispatcher {
             message = cleanMsg,
             defaultCountryIso = defaultCountryIso,
         ) ?: return false
-        return runCatching {
+        return runCatchingLogged {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
@@ -457,7 +458,7 @@ object UnansweredCallNoteDispatcher {
         context: Context,
         subscriptionId: Int?,
     ): SmsManager? {
-        return runCatching {
+        return runCatchingLogged {
             if (subscriptionId != null && subscriptionId >= 0) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     context.getSystemService(SmsManager::class.java)

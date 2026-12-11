@@ -12,6 +12,7 @@ import com.myphone.dialer.data.VaultAppSettingsDto
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class VaultBackupCategory(
     val title: String,
@@ -48,12 +49,12 @@ data class VaultDeviceCapabilities(
 ) {
     companion object {
         fun detect(context: Context): VaultDeviceCapabilities {
-            val hasLock = runCatching {
+            val hasLock = runCatchingLogged {
                 val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                 km?.isDeviceSecure == true
             }.getOrDefault(false)
 
-            val hasFlash = runCatching {
+            val hasFlash = runCatchingLogged {
                 context.packageManager?.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH) == true
             }.getOrDefault(false)
 

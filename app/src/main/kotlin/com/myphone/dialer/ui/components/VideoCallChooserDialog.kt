@@ -55,6 +55,7 @@ import com.myphone.dialer.ui.theme.InCallOnBackground
 import com.myphone.dialer.ui.theme.InCallOnBackgroundSecondary
 import com.myphone.dialer.ui.theme.InCallStatusAccent
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.system.runCatchingLogged
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -298,7 +299,7 @@ fun rememberVideoCallUiLauncher(): VideoCallUiLauncher {
     return remember(context, permissionLauncher) {
         VideoCallUiLauncher(context) { perms, target ->
             pendingTarget = target
-            val launched = runCatching {
+            val launched = runCatchingLogged {
                 permissionLauncher.launch(perms)
                 true
             }.getOrDefault(false)

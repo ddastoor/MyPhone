@@ -23,6 +23,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.telecom.WhatsAppAutoCallEngine
 import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class VideoCallProvider(
     val label: String,
@@ -140,7 +141,7 @@ object VideoCallIntegrationHelper {
         context: Context,
         contactId: Long,
     ): Pair<Uri, String>? {
-        return runCatching {
+        return runCatchingLogged {
             val projection = arrayOf(
                 ContactsContract.Data._ID,
                 ContactsContract.Data.MIMETYPE,
@@ -295,9 +296,9 @@ object VideoCallIntegrationHelper {
                 ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
                 Uri.encode(q),
             )
-            val cursor = runCatching {
+            val cursor = runCatchingLogged {
                 context.contentResolver.query(lookupUri, richProjection, null, null, null)
-            }.getOrNull() ?: runCatching {
+            }.getOrNull() ?: runCatchingLogged {
                 context.contentResolver.query(lookupUri, fallbackProjection, null, null, null)
             }.getOrNull()
 
@@ -315,7 +316,7 @@ object VideoCallIntegrationHelper {
                         val lookupKey = c.getString(keyIdx)?.trim().orEmpty()
                         val baseId = contactIdVal.takeIf { it > 0L } ?: rowIdVal
                         if (lookupKey.isNotEmpty() && baseId > 0L) {
-                            runCatching {
+                            runCatchingLogged {
                                 val lookupContactUri = ContactsContract.Contacts.getLookupUri(baseId, lookupKey)
                                 ContactsContract.Contacts.lookupContact(context.contentResolver, lookupContactUri)
                                     ?.let { resolved -> ContentUris.parseId(resolved) }
@@ -331,7 +332,7 @@ object VideoCallIntegrationHelper {
         }
 
         // Also check CommonDataKinds.Phone rows in case PhoneLookup missed formatting variants
-        runCatching {
+        runCatchingLogged {
             val phoneProjection = arrayOf(
                 ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
                 ContactsContract.CommonDataKinds.Phone.NUMBER,
@@ -392,9 +393,9 @@ object VideoCallIntegrationHelper {
         val selection = "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?"
         val args = arrayOf(contactId.toString(), expectedMime)
 
-        val cursor = runCatching {
+        val cursor = runCatchingLogged {
             context.contentResolver.query(ContactsContract.Data.CONTENT_URI, richProjection, selection, args, null)
-        }.getOrNull() ?: runCatching {
+        }.getOrNull() ?: runCatchingLogged {
             context.contentResolver.query(ContactsContract.Data.CONTENT_URI, fallbackProjection, selection, args, null)
         }.getOrNull() ?: return null
 
@@ -478,11 +479,11 @@ object VideoCallIntegrationHelper {
             ContactsContract.Data.DATA1,
             ContactsContract.Data.DATA3,
         )
-        val cursor = runCatching {
+        val cursor = runCatchingLogged {
             context.contentResolver.query(ContactsContract.Data.CONTENT_URI, richProjection, selection, args, null)
-        }.getOrNull() ?: runCatching {
+        }.getOrNull() ?: runCatchingLogged {
             context.contentResolver.query(ContactsContract.Data.CONTENT_URI, midProjection, selection, args, null)
-        }.getOrNull() ?: runCatching {
+        }.getOrNull() ?: runCatchingLogged {
             context.contentResolver.query(ContactsContract.Data.CONTENT_URI, minProjection, selection, args, null)
         }.getOrNull() ?: return emptyList()
 
@@ -558,7 +559,7 @@ object VideoCallIntegrationHelper {
             ContactsContract.Data.DATA3,
             ContactsContract.Data.DATA4,
         )
-        val cursor = runCatching {
+        val cursor = runCatchingLogged {
             context.contentResolver.query(
                 ContactsContract.Data.CONTENT_URI,
                 projection,
@@ -850,7 +851,7 @@ object VideoCallIntegrationHelper {
                         rawNumber = digitsOnly,
                     )
                 }
-                val started = runCatching {
+                val started = runCatchingLogged {
                     context.startActivity(candidate)
                     true
                 }.getOrDefault(false)
@@ -871,7 +872,7 @@ object VideoCallIntegrationHelper {
             null
         }
         if (launcherIntent != null) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(launcherIntent)
                 true
             }.getOrDefault(false)
@@ -916,7 +917,7 @@ object VideoCallIntegrationHelper {
             cleanedUp = true
             mainHandler.removeCallbacks(sameFrameAbortCheck)
             mainHandler.removeCallbacks(cleanupTimeout)
-            runCatching { lifecycleOwner.lifecycle.removeObserver(observer) }
+            runCatchingLogged { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
         fun triggerFallbackOnce() {
@@ -933,7 +934,7 @@ object VideoCallIntegrationHelper {
 
         sameFrameAbortCheck = Runnable {
             val isResumed = lifecycleOwner.lifecycle.currentState == Lifecycle.State.RESUMED
-            val hasFocus = runCatching { hostActivity.window?.decorView?.hasWindowFocus() == true }.getOrDefault(false)
+            val hasFocus = runCatchingLogged { hostActivity.window?.decorView?.hasWindowFocus() == true }.getOrDefault(false)
             if (!cleanedUp && !sawPause && !sawStop && !hostActivity.isFinishing && !hostActivity.isDestroyed && isResumed && hasFocus) {
                 triggerFallbackOnce()
             }
@@ -1035,7 +1036,7 @@ object VideoCallIntegrationHelper {
 
         val isWhatsAppContactsRow = isWhatsApp && effectiveIntent.data?.authority == ContactsContract.AUTHORITY
 
-        val launchAttempt = runCatching {
+        val launchAttempt = runCatchingLogged {
             if (isWhatsAppContactsRow) {
                 startWhatsAppContactsDataIntentWithWatchdog(
                     context = context,
@@ -1079,7 +1080,7 @@ object VideoCallIntegrationHelper {
                 if (numberForClipboard.isNotBlank()) {
                     copyNumberToClipboard(context, numberForClipboard)
                 }
-                val fallbackLaunched = runCatching {
+                val fallbackLaunched = runCatchingLogged {
                     startVideoIntent(context, launcherIntent)
                     true
                 }.getOrDefault(false)
@@ -1089,7 +1090,7 @@ object VideoCallIntegrationHelper {
             if (digitsOnly.isNotEmpty() && effectiveIntent.data?.scheme != "whatsapp") {
                 val whatsappChatIntent = buildWhatsAppSchemeIntent(digitsOnly, target.packageName)
                 if (isResolvable(context, whatsappChatIntent) &&
-                    runCatching {
+                    runCatchingLogged {
                         startVideoIntent(context, whatsappChatIntent)
                         true
                     }.getOrDefault(false)
@@ -1100,7 +1101,7 @@ object VideoCallIntegrationHelper {
             if (digitsOnly.isNotEmpty() && effectiveIntent.data?.host != "wa.me") {
                 val waMeFallback = buildWhatsAppWaMeIntent(digitsOnly, target.packageName)
                 if (isResolvable(context, waMeFallback) &&
-                    runCatching {
+                    runCatchingLogged {
                         startVideoIntent(context, waMeFallback)
                         true
                     }.getOrDefault(false)
@@ -1113,7 +1114,7 @@ object VideoCallIntegrationHelper {
                 if (norm.isNotBlank()) {
                     copyNumberToClipboard(context, norm)
                 }
-                if (runCatching {
+                if (runCatchingLogged {
                         startVideoIntent(context, launcherIntent)
                         true
                     }.getOrDefault(false)
@@ -1348,7 +1349,7 @@ object VideoCallIntegrationHelper {
     ): Intent? {
         if (isPackageDisabled(pm, packageName)) return null
 
-        val direct = runCatching { pm.getLaunchIntentForPackage(packageName) }.getOrNull()
+        val direct = runCatchingLogged { pm.getLaunchIntentForPackage(packageName) }.getOrNull()
         if (direct != null) {
             return Intent(direct).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -1358,7 +1359,7 @@ object VideoCallIntegrationHelper {
                 addCategory(category)
                 setPackage(packageName)
             }
-            val match = runCatching { pm.queryIntentActivities(query, 0) }
+            val match = runCatchingLogged { pm.queryIntentActivities(query, 0) }
                 .getOrDefault(emptyList())
                 .firstOrNull { !it.activityInfo?.name.isNullOrBlank() }
             if (match != null) {
@@ -1382,7 +1383,7 @@ object VideoCallIntegrationHelper {
         pm: PackageManager,
         packageName: String,
     ): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             !pm.getApplicationInfo(packageName, 0).enabled
         }.getOrDefault(false)
     }
@@ -1398,7 +1399,7 @@ object VideoCallIntegrationHelper {
         context: Context,
         normalizedNumber: String,
     ) {
-        runCatching {
+        runCatchingLogged {
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText("Video call number", normalizedNumber))
         }
@@ -1416,7 +1417,7 @@ object VideoCallIntegrationHelper {
         context: Context,
         intent: Intent,
     ): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
         }.getOrDefault(false)
     }

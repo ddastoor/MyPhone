@@ -11,6 +11,7 @@ import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Screens incoming calls against exact numbers, `*` and `?` wildcard rules,
@@ -25,10 +26,10 @@ class PhoneCallScreeningService : CallScreeningService() {
             respondToCall(callDetails, allowResponse())
             return
         }
-        val accountHandle = runCatching { callDetails.accountHandle }.getOrNull()
+        val accountHandle = runCatchingLogged { callDetails.accountHandle }.getOrNull()
         val accountId = accountHandle?.id
         val incomingSimLabel = if (accountHandle != null) {
-            runCatching {
+            runCatchingLogged {
                 getSystemService(TelecomManager::class.java)
                     ?.getPhoneAccount(accountHandle)
                     ?.label

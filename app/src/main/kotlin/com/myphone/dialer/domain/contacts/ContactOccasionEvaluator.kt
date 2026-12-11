@@ -7,6 +7,7 @@ import java.time.MonthDay
 import java.time.Year
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class OccasionKind {
     BIRTHDAY,
@@ -41,25 +42,25 @@ object ContactOccasionEvaluator {
         if (fullMatch != null) {
             val month = fullMatch.groupValues[2].toIntOrNull() ?: return null
             val day = fullMatch.groupValues[3].toIntOrNull() ?: return null
-            return runCatching { MonthDay.of(month, day) }.getOrNull()
+            return runCatchingLogged { MonthDay.of(month, day) }.getOrNull()
         }
         val mdMatch = MONTH_DAY_ONLY_REGEX.matchEntire(trimmed)
         if (mdMatch != null) {
             val month = mdMatch.groupValues[1].toIntOrNull() ?: return null
             val day = mdMatch.groupValues[2].toIntOrNull() ?: return null
-            return runCatching { MonthDay.of(month, day) }.getOrNull()
+            return runCatchingLogged { MonthDay.of(month, day) }.getOrNull()
         }
         val dayMonthNameMatch = DAY_MONTH_NAME_REGEX.matchEntire(trimmed)
         if (dayMonthNameMatch != null) {
             val day = dayMonthNameMatch.groupValues[1].toIntOrNull() ?: return null
             val month = parseMonthToken(dayMonthNameMatch.groupValues[2]) ?: return null
-            return runCatching { MonthDay.of(month, day) }.getOrNull()
+            return runCatchingLogged { MonthDay.of(month, day) }.getOrNull()
         }
         val monthNameDayMatch = MONTH_NAME_DAY_REGEX.matchEntire(trimmed)
         if (monthNameDayMatch != null) {
             val month = parseMonthToken(monthNameDayMatch.groupValues[1]) ?: return null
             val day = monthNameDayMatch.groupValues[2].toIntOrNull() ?: return null
-            return runCatching { MonthDay.of(month, day) }.getOrNull()
+            return runCatchingLogged { MonthDay.of(month, day) }.getOrNull()
         }
         return null
     }

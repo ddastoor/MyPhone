@@ -18,6 +18,7 @@ import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.telecom.DialUriBuilder
 import com.myphone.dialer.domain.telecom.PrivateDialSessionTracker
 import com.myphone.dialer.domain.telecom.SimRoutingEvaluator
+import com.myphone.dialer.system.runCatchingLogged
 
 object DialerCallController {
 
@@ -59,7 +60,7 @@ object DialerCallController {
             ) ?: resolveRoutedPhoneAccountHandle(context, telecomManager, app, number, defaultIso)
         }
         val preferredSimLabel = if (preferredHandle != null && telecomManager != null) {
-            runCatching {
+            runCatchingLogged {
                 telecomManager.getPhoneAccount(preferredHandle)?.label?.toString()?.takeIf { it.isNotBlank() }
             }.getOrNull()
         } else {
@@ -72,7 +73,7 @@ object DialerCallController {
                     putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, preferredHandle)
                 }
             }
-            val placed = runCatching {
+            val placed = runCatchingLogged {
                 telecomManager.placeCall(uri, extras)
                 true
             }.getOrDefault(false)
@@ -112,7 +113,7 @@ object DialerCallController {
             val emergencyIntent = Intent("android.intent.action.CALL_EMERGENCY", uri).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            val emergencyLaunched = runCatching {
+            val emergencyLaunched = runCatchingLogged {
                 context.startActivity(emergencyIntent)
                 true
             }.getOrDefault(false)
@@ -122,7 +123,7 @@ object DialerCallController {
         val dialIntent = Intent(Intent.ACTION_DIAL, uri).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
-        return runCatching {
+        return runCatchingLogged {
             context.startActivity(dialIntent)
             true
         }.getOrElse {
@@ -134,8 +135,8 @@ object DialerCallController {
     internal fun isEmergencyDialNumber(context: Context, number: String): Boolean {
         if (PhoneNumberNormalizer.isEmergencyNumber(number)) return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val tm = runCatching { context.getSystemService(TelephonyManager::class.java) }.getOrNull()
-            if (tm != null && runCatching { tm.isEmergencyNumber(number) }.getOrDefault(false)) {
+            val tm = runCatchingLogged { context.getSystemService(TelephonyManager::class.java) }.getOrNull()
+            if (tm != null && runCatchingLogged { tm.isEmergencyNumber(number) }.getOrDefault(false)) {
                 return true
             }
         }
@@ -148,7 +149,7 @@ object DialerCallController {
         val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", clean, null)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
-        runCatching {
+        runCatchingLogged {
             context.startActivity(smsIntent)
         }.onFailure {
             Toast.makeText(context, "No messaging app available", Toast.LENGTH_SHORT).show()

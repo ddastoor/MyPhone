@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.TelecomManager
+import com.myphone.dialer.system.runCatchingLogged
 
 data class BackgroundReliabilityStatus(
     val batteryUnrestricted: Boolean,
@@ -99,13 +100,13 @@ object DefaultDialerHelper {
 
     fun isBackgroundRestricted(context: Context): Boolean {
         val am = context.getSystemService(ActivityManager::class.java) ?: return false
-        return runCatching { am.isBackgroundRestricted }.getOrDefault(false)
+        return runCatchingLogged { am.isBackgroundRestricted }.getOrDefault(false)
     }
 
     fun canScheduleExactAlarms(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
         val am = context.getSystemService(AlarmManager::class.java) ?: return true
-        return runCatching { am.canScheduleExactAlarms() }.getOrDefault(true)
+        return runCatchingLogged { am.canScheduleExactAlarms() }.getOrDefault(true)
     }
 
     fun readBackgroundReliabilityStatus(context: Context): BackgroundReliabilityStatus =
@@ -237,7 +238,7 @@ object DefaultDialerHelper {
     fun hasDedicatedOemAutoStartScreen(context: Context): Boolean {
         val pm = context.packageManager ?: return false
         return buildOemAutoStartIntents(context).any { intent ->
-            runCatching { pm.resolveActivity(intent, 0) != null }.getOrDefault(false)
+            runCatchingLogged { pm.resolveActivity(intent, 0) != null }.getOrDefault(false)
         }
     }
 
@@ -245,7 +246,7 @@ object DefaultDialerHelper {
         val pm = context.packageManager
         val resolvedOem = if (pm != null) {
             buildOemAutoStartIntents(context).filter { intent ->
-                runCatching { pm.resolveActivity(intent, 0) != null }.getOrDefault(false)
+                runCatchingLogged { pm.resolveActivity(intent, 0) != null }.getOrDefault(false)
             }
         } else {
             emptyList()
@@ -293,7 +294,7 @@ object DefaultDialerHelper {
     private fun launchFirstResolvable(context: Context, candidates: List<Intent>): Boolean {
         for (intent in candidates) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(intent)
                 true
             }.getOrDefault(false)

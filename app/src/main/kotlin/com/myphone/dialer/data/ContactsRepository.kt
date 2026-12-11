@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 data class SyncContactAccount(
     val accountName: String,
@@ -127,7 +128,7 @@ class ContactsRepository(
                 observerRefreshJob?.cancel()
                 observerRefreshJob = syncScope.launch {
                     kotlinx.coroutines.delay(250L)
-                    runCatching { refresh() }
+                    runCatchingLogged { refresh() }
                 }
             }
         }
@@ -175,7 +176,7 @@ class ContactsRepository(
     private fun syncObserverRegistration() {
         if (!syncEnabled) {
             if (observerRegistered) {
-                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+                runCatchingLogged { context.contentResolver.unregisterContentObserver(observer) }
                 observerRegistered = false
             }
             return
@@ -185,7 +186,7 @@ class ContactsRepository(
 
     private fun ensureObserverRegistered() {
         if (!syncEnabled || observerRegistered || !hasReadContactsPermission()) return
-        runCatching {
+        runCatchingLogged {
             context.contentResolver.registerContentObserver(
                 ContactsContract.Contacts.CONTENT_URI,
                 true,
@@ -205,7 +206,7 @@ class ContactsRepository(
 
     fun discoverSystemContactAccounts(): List<SyncContactAccount> {
         if (!hasReadContactsPermission()) return emptyList()
-        return runCatching {
+        return runCatchingLogged {
             val counts = linkedMapOf<Pair<String, String>, Int>()
             context.contentResolver.query(
                 ContactsContract.RawContacts.CONTENT_URI,
@@ -286,7 +287,7 @@ class ContactsRepository(
         if (discoveredAccounts.any { it.accountName == name && it.accountType == type }) return true
         // Accounts with no contacts yet are not "discovered"; READ_CONTACTS makes contact-syncing
         // account types visible to AccountManager, so confirm the account still exists there.
-        return runCatching {
+        return runCatchingLogged {
             android.accounts.AccountManager.get(context).getAccountsByType(type).any { it.name == name }
         }.getOrDefault(false)
     }
@@ -423,7 +424,7 @@ class ContactsRepository(
 
         // 2. Check Android ContactsContract PhoneLookup (only when sync is enabled)
         if (!syncEnabled || !hasReadContactsPermission()) return false
-        return runCatching {
+        return runCatchingLogged {
             val lookupUri = Uri.withAppendedPath(
                 ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
                 Uri.encode(sanitized),
@@ -472,7 +473,7 @@ class ContactsRepository(
         if (cachedMatch != null) return cachedMatch.displayName
 
         if (!syncEnabled || !hasReadContactsPermission()) return null
-        return runCatching {
+        return runCatchingLogged {
             val lookupUri = Uri.withAppendedPath(
                 ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
                 Uri.encode(sanitized),
@@ -527,7 +528,7 @@ class ContactsRepository(
         data object Unavailable : PhoneLookupResult
     }
 
-    private fun phoneLookupContactId(sanitized: String): PhoneLookupResult = runCatching {
+    private fun phoneLookupContactId(sanitized: String): PhoneLookupResult = runCatchingLogged {
         val lookupUri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(sanitized))
         val cursor = context.contentResolver.query(
             lookupUri,
@@ -535,7 +536,7 @@ class ContactsRepository(
             null,
             null,
             null,
-        ) ?: return@runCatching PhoneLookupResult.Unavailable
+        ) ?: return@runCatchingLogged PhoneLookupResult.Unavailable
         cursor.use { c ->
             if (c.moveToFirst() && !c.isNull(0)) PhoneLookupResult.Found(c.getLong(0)) else PhoneLookupResult.NotFound
         }
@@ -741,7 +742,7 @@ class ContactsRepository(
                 arrayOf(localId.toString()),
             )
         } else if (hasWriteContactsPermission()) {
-            runCatching {
+            runCatchingLogged {
                 val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)
                 val values = ContentValues().apply {
                     put(ContactsContract.Contacts.STARRED, if (targetFav) 1 else 0)
@@ -761,7 +762,7 @@ class ContactsRepository(
                 arrayOf(localId.toString()),
             )
         } else if (hasWriteContactsPermission()) {
-            runCatching {
+            runCatchingLogged {
                 val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)
                 context.contentResolver.delete(uri, null, null)
             }
@@ -896,7 +897,7 @@ class ContactsRepository(
         return true
     }
 
-    private fun rawContactIdsFor(contactId: Long): List<Long> = runCatching {
+    private fun rawContactIdsFor(contactId: Long): List<Long> = runCatchingLogged {
         val ids = mutableListOf<Long>()
         context.contentResolver.query(
             ContactsContract.RawContacts.CONTENT_URI,
@@ -925,7 +926,7 @@ class ContactsRepository(
                 put(ContactsContract.AggregationExceptions.RAW_CONTACT_ID1, primaryRaw)
                 put(ContactsContract.AggregationExceptions.RAW_CONTACT_ID2, raw)
             }
-            linked += runCatching {
+            linked += runCatchingLogged {
                 context.contentResolver.update(ContactsContract.AggregationExceptions.CONTENT_URI, values, null, null)
             }.getOrDefault(0)
         }
@@ -947,7 +948,7 @@ class ContactsRepository(
                 )
                 if (rows > 0) updatedCount++
             } else if (hasWriteContactsPermission()) {
-                val rows = runCatching {
+                val rows = runCatchingLogged {
                     context.contentResolver.update(
                         ContactsContract.Data.CONTENT_URI,
                         ContentValues().apply { put(ContactsContract.CommonDataKinds.Phone.NUMBER, item.e164Number) },
@@ -974,7 +975,7 @@ class ContactsRepository(
      */
     private fun querySystemContacts(onlyContactId: Long? = null): List<PhoneContact> {
         val idArgs = onlyContactId?.let { arrayOf(it.toString()) }
-        return runCatching {
+        return runCatchingLogged {
             val map = LinkedHashMap<Long, MutableContactBuilder>()
             val projection = arrayOf(
                 ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
@@ -1026,7 +1027,7 @@ class ContactsRepository(
                 }
             }
             if (map.isNotEmpty()) {
-                runCatching {
+                runCatchingLogged {
                     val emailProjection = arrayOf(
                         ContactsContract.CommonDataKinds.Email.CONTACT_ID,
                         ContactsContract.CommonDataKinds.Email.ADDRESS,
@@ -1048,7 +1049,7 @@ class ContactsRepository(
                         }
                     }
                 }
-                runCatching {
+                runCatchingLogged {
                     val noteProjection = arrayOf(
                         ContactsContract.CommonDataKinds.Note.CONTACT_ID,
                         ContactsContract.CommonDataKinds.Note.NOTE,
@@ -1071,7 +1072,7 @@ class ContactsRepository(
                         }
                     }
                 }
-                runCatching {
+                runCatchingLogged {
                     val postalProjection = arrayOf(
                         ContactsContract.CommonDataKinds.StructuredPostal.CONTACT_ID,
                         ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
@@ -1094,7 +1095,7 @@ class ContactsRepository(
                         }
                     }
                 }
-                runCatching {
+                runCatchingLogged {
                     val eventProjection = arrayOf(
                         ContactsContract.CommonDataKinds.Event.CONTACT_ID,
                         ContactsContract.CommonDataKinds.Event.START_DATE,
@@ -1141,7 +1142,7 @@ class ContactsRepository(
         accountType: String? = null,
     ): Boolean {
         val (phoneTypeInt, phoneCustomLabel) = mapPhoneTypeAndLabel(numberType)
-        return runCatching {
+        return runCatchingLogged {
             val ops = ArrayList<ContentProviderOperation>()
             ops.add(
                 ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
@@ -1266,7 +1267,7 @@ class ContactsRepository(
         anniversary: String? = null,
     ): Boolean {
         val (phoneTypeInt, phoneCustomLabel) = mapPhoneTypeAndLabel(numberType)
-        return runCatching {
+        return runCatchingLogged {
             val contactUri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
             context.contentResolver.update(
                 contactUri,
@@ -1362,7 +1363,7 @@ class ContactsRepository(
         extraPhones: List<ContactPhone>,
     ): Boolean {
         if (extraPhones.isEmpty()) return true
-        val rawContactId = runCatching {
+        val rawContactId = runCatchingLogged {
             context.contentResolver.query(
                 ContactsContract.RawContacts.CONTENT_URI,
                 arrayOf(ContactsContract.RawContacts._ID),
@@ -1372,7 +1373,7 @@ class ContactsRepository(
             )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
         }.getOrNull() ?: return false
 
-        return runCatching {
+        return runCatchingLogged {
             for (extra in extraPhones) {
                 val (typeInt, customLabel) = mapPhoneTypeAndLabel(extra.label)
                 val inserted = context.contentResolver.insert(
@@ -1416,10 +1417,10 @@ class ContactsRepository(
         val where = "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?"
         val args = arrayOf(contactId.toString(), mimeType)
         if (clean.isEmpty()) {
-            runCatching { context.contentResolver.delete(ContactsContract.Data.CONTENT_URI, where, args) }
+            runCatchingLogged { context.contentResolver.delete(ContactsContract.Data.CONTENT_URI, where, args) }
             return
         }
-        val updatedRows = runCatching {
+        val updatedRows = runCatchingLogged {
             context.contentResolver.update(
                 ContactsContract.Data.CONTENT_URI,
                 ContentValues().apply { put(valueColumn, clean) },
@@ -1429,7 +1430,7 @@ class ContactsRepository(
         }.getOrDefault(0)
         if (updatedRows > 0) return
 
-        val rawContactId = runCatching {
+        val rawContactId = runCatchingLogged {
             context.contentResolver.query(
                 ContactsContract.RawContacts.CONTENT_URI,
                 arrayOf(ContactsContract.RawContacts._ID),
@@ -1439,7 +1440,7 @@ class ContactsRepository(
             )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
         }.getOrNull() ?: return
 
-        runCatching {
+        runCatchingLogged {
             context.contentResolver.insert(
                 ContactsContract.Data.CONTENT_URI,
                 ContentValues().apply {
@@ -1465,10 +1466,10 @@ class ContactsRepository(
             eventType.toString(),
         )
         if (clean.isEmpty()) {
-            runCatching { context.contentResolver.delete(ContactsContract.Data.CONTENT_URI, where, args) }
+            runCatchingLogged { context.contentResolver.delete(ContactsContract.Data.CONTENT_URI, where, args) }
             return
         }
-        val updatedRows = runCatching {
+        val updatedRows = runCatchingLogged {
             context.contentResolver.update(
                 ContactsContract.Data.CONTENT_URI,
                 ContentValues().apply {
@@ -1480,7 +1481,7 @@ class ContactsRepository(
         }.getOrDefault(0)
         if (updatedRows > 0) return
 
-        val rawContactId = runCatching {
+        val rawContactId = runCatchingLogged {
             context.contentResolver.query(
                 ContactsContract.RawContacts.CONTENT_URI,
                 arrayOf(ContactsContract.RawContacts._ID),
@@ -1490,7 +1491,7 @@ class ContactsRepository(
             )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
         }.getOrNull() ?: return
 
-        runCatching {
+        runCatchingLogged {
             context.contentResolver.insert(
                 ContactsContract.Data.CONTENT_URI,
                 ContentValues().apply {

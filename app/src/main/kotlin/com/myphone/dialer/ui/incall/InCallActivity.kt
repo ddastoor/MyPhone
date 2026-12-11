@@ -43,6 +43,7 @@ import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.telecom.UnansweredOutgoingNotePrompt
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.myphone.dialer.system.runCatchingLogged
 
 class InCallActivity : ComponentActivity() {
 
@@ -98,7 +99,7 @@ class InCallActivity : ComponentActivity() {
                     }
                 }
                 val filter = android.content.IntentFilter(Intent.ACTION_USER_PRESENT)
-                runCatching {
+                runCatchingLogged {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         registerReceiver(unlockReceiver, filter, RECEIVER_NOT_EXPORTED)
                     } else {
@@ -108,7 +109,7 @@ class InCallActivity : ComponentActivity() {
                 }
                 onDispose {
                     activityLifecycleOwner.lifecycle.removeObserver(observer)
-                    runCatching { unregisterReceiver(unlockReceiver) }
+                    runCatchingLogged { unregisterReceiver(unlockReceiver) }
                 }
             }
             val redactPrivateContext = settings.guestDialerModeEnabled || isKeyguardLocked
@@ -128,7 +129,7 @@ class InCallActivity : ComponentActivity() {
             }
             val matchedContact = remember(primaryCall) {
                 val p = primaryCall ?: return@remember null
-                runCatching {
+                runCatchingLogged {
                     app.container.contactsRepository.lookupContactByNumber(p.number)
                 }.getOrNull()
             }
@@ -199,7 +200,7 @@ class InCallActivity : ComponentActivity() {
                 }
             }
             val calendarSuggestions = remember(primaryCall?.id) {
-                runCatching {
+                runCatchingLogged {
                     if (app.container.calendarRepository.hasReadCalendarPermission()) {
                         val events = app.container.calendarRepository.queryTodayAndUpcomingEvents()
                         CalendarFreeSlotResolver.resolveSuggestions(events)
@@ -259,7 +260,7 @@ class InCallActivity : ComponentActivity() {
                 }
 
                 // Log note cleanly in MyPhone's Call Notes for this call
-                runCatching {
+                runCatchingLogged {
                     app.container.callNotesRepository.saveInCallNote(
                         sessionKey = prompt.sessionId,
                         rawNumber = prompt.number,
@@ -325,7 +326,7 @@ class InCallActivity : ComponentActivity() {
                     prompt = "Dictate note for $targetName",
                     languageTag = settings.voiceDictationLanguageTag,
                 )
-                val launched = runCatching {
+                val launched = runCatchingLogged {
                     voiceDictationLauncher.launch(speechIntent)
                     true
                 }.getOrDefault(false)

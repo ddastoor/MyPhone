@@ -20,6 +20,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Intent builders and safe launchers for Google Tasks, Google Keep, Maps (`geo:`),
@@ -61,7 +62,7 @@ object WorkspaceActionsHelper {
     ): Boolean {
         val targeted = buildGoogleTasksIntent(title, notes, GOOGLE_TASKS_PACKAGE)
         if (isResolvable(context, targeted)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(targeted)
                 true
             }.getOrDefault(false)
@@ -102,7 +103,7 @@ object WorkspaceActionsHelper {
         for (pkg in GOOGLE_KEEP_PACKAGES) {
             val targeted = buildGoogleKeepIntent(subject, body, packageName = pkg)
             if (isResolvable(context, targeted)) {
-                val started = runCatching {
+                val started = runCatchingLogged {
                     context.startActivity(targeted)
                     true
                 }.getOrDefault(false)
@@ -135,7 +136,7 @@ object WorkspaceActionsHelper {
         val clean = address.trim()
         if (clean.isEmpty()) return false
         val intent = buildMapsIntent(clean)
-        val started = runCatching {
+        val started = runCatchingLogged {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
@@ -192,7 +193,7 @@ object WorkspaceActionsHelper {
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             return false
         }
-        val started = runCatching {
+        val started = runCatchingLogged {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
@@ -224,7 +225,7 @@ object WorkspaceActionsHelper {
         onFeedback: ((String) -> Unit)? = null,
     ): Boolean {
         val intent = buildSetTimerIntent(minutes, callerLabel)
-        val started = runCatching {
+        val started = runCatchingLogged {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
@@ -271,7 +272,7 @@ object WorkspaceActionsHelper {
             vibrate = vibrate,
             skipUi = skipUi,
         )
-        val started = runCatching {
+        val started = runCatchingLogged {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
@@ -396,7 +397,7 @@ object WorkspaceActionsHelper {
     ): Boolean {
         val targeted = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!targeted.`package`.isNullOrBlank() && isResolvable(context, targeted)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(targeted)
                 true
             }.getOrDefault(false)
@@ -406,7 +407,7 @@ object WorkspaceActionsHelper {
             setPackage(null)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val started = runCatching {
+        val started = runCatchingLogged {
             context.startActivity(generic)
             true
         }.getOrDefault(false)
@@ -532,7 +533,7 @@ object WorkspaceActionsHelper {
         val chromeIntent = buildGoogleNumberSearchIntent(rawNumber, defaultCountryIso, CHROME_PACKAGE)
             ?: return false
         if (isResolvable(context, chromeIntent)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(chromeIntent)
                 true
             }.getOrDefault(false)
@@ -540,7 +541,7 @@ object WorkspaceActionsHelper {
         }
         val genericIntent = buildGoogleNumberSearchIntent(rawNumber, defaultCountryIso, packageName = null)
             ?: return false
-        val started = runCatching {
+        val started = runCatchingLogged {
             context.startActivity(genericIntent)
             true
         }.getOrDefault(false)
@@ -638,7 +639,7 @@ object WorkspaceActionsHelper {
                 }
                 val gmailIntent = buildSendIntent(GMAIL_PACKAGE)
                 if (isResolvable(context, gmailIntent)) {
-                    val started = runCatching {
+                    val started = runCatchingLogged {
                         context.startActivity(gmailIntent)
                         true
                     }.getOrDefault(false)
@@ -665,7 +666,7 @@ object WorkspaceActionsHelper {
                 putExtra(Intent.EXTRA_TEXT, body)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(intent)
                 true
             }.getOrDefault(false)
@@ -683,7 +684,7 @@ object WorkspaceActionsHelper {
         }
         val gmailText = Intent(textSend).setPackage(GMAIL_PACKAGE)
         if (isResolvable(context, gmailText)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(gmailText)
                 true
             }.getOrDefault(false)
@@ -719,14 +720,14 @@ object WorkspaceActionsHelper {
     ): Boolean {
         val targeted = buildOpenInGoogleContactsIntent(contactId, GOOGLE_CONTACTS_PACKAGE) ?: return false
         if (isResolvable(context, targeted)) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(targeted)
                 true
             }.getOrDefault(false)
             if (started) return true
         }
         val generic = buildOpenInGoogleContactsIntent(contactId, packageName = null) ?: return false
-        val started = runCatching {
+        val started = runCatchingLogged {
             context.startActivity(generic)
             true
         }.getOrDefault(false)
@@ -766,7 +767,7 @@ object WorkspaceActionsHelper {
         unavailableMessage: String,
         onFeedback: ((String) -> Unit)?,
     ): Boolean {
-        val started = runCatching {
+        val started = runCatchingLogged {
             val chooser = Intent.createChooser(intent, chooserTitle).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if ((intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
@@ -784,7 +785,7 @@ object WorkspaceActionsHelper {
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
         }.getOrDefault(false)
     }

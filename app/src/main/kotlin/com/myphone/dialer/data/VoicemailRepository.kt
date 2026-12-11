@@ -11,6 +11,7 @@ import com.myphone.dialer.data.db.AppDatabaseHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.myphone.dialer.system.runCatchingLogged
 
 data class VoicemailItem(
     val id: Long,
@@ -52,7 +53,7 @@ class VoicemailRepository(
                 arrayOf(localId.toString()),
             )
         } else {
-            runCatching {
+            runCatchingLogged {
                 val uri = ContentUris.withAppendedId(VoicemailContract.Voicemails.CONTENT_URI, item.id)
                 context.contentResolver.update(
                     uri,
@@ -74,7 +75,7 @@ class VoicemailRepository(
                 arrayOf(localId.toString()),
             )
         } else {
-            runCatching {
+            runCatchingLogged {
                 val uri = ContentUris.withAppendedId(VoicemailContract.Voicemails.CONTENT_URI, item.id)
                 context.contentResolver.delete(uri, null, null)
             }
@@ -89,7 +90,7 @@ class VoicemailRepository(
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasRead) return emptyList()
 
-        return runCatching {
+        return runCatchingLogged {
             val list = mutableListOf<VoicemailItem>()
             val projection = arrayOf(
                 VoicemailContract.Voicemails._ID,

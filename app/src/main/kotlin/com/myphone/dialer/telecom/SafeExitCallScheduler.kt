@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.myphone.dialer.R
 import com.myphone.dialer.ui.incall.FakeIncomingCallActivity
+import com.myphone.dialer.system.runCatchingLogged
 
 data class SafeExitScheduleState(
     val callerName: String,
@@ -61,9 +62,9 @@ object SafeExitCallScheduler {
             flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         ) ?: return null
 
-        val scheduled = runCatching {
+        val scheduled = runCatchingLogged {
             val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
+                runCatchingLogged { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
             } else {
                 true
             }
@@ -74,13 +75,13 @@ object SafeExitCallScheduler {
                     FakeIncomingCallActivity.createIntent(context, cleanName, cleanSubtitle),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-                runCatching {
+                runCatchingLogged {
                     alarmManager.setAlarmClock(
                         AlarmManager.AlarmClockInfo(triggerAt, showIntent),
                         pi,
                     )
                 }.onFailure {
-                    runCatching {
+                    runCatchingLogged {
                         alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
                     }.onFailure {
                         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
@@ -144,7 +145,7 @@ object SafeExitCallScheduler {
             flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )
         if (alarmManager != null && pi != null) {
-            runCatching { alarmManager.cancel(pi) }
+            runCatchingLogged { alarmManager.cancel(pi) }
             pi.cancel()
         }
         clearState(context)
@@ -160,7 +161,7 @@ object SafeExitCallScheduler {
 
     fun dismissNotification(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        runCatching { nm.cancel(NOTIFICATION_ID_SAFE_EXIT) }
+        runCatchingLogged { nm.cancel(NOTIFICATION_ID_SAFE_EXIT) }
     }
 
     fun launchFakeIncomingCall(
@@ -199,10 +200,10 @@ object SafeExitCallScheduler {
                 .setContentIntent(fullScreenPendingIntent)
                 .setAutoCancel(true)
                 .build()
-            runCatching { nm.notify(NOTIFICATION_ID_SAFE_EXIT, notification) }
+            runCatchingLogged { nm.notify(NOTIFICATION_ID_SAFE_EXIT, notification) }
         }
 
-        runCatching {
+        runCatchingLogged {
             context.startActivity(activityIntent)
         }
     }

@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import com.myphone.dialer.domain.telecom.SmartDialClipParser
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Floating text selection ("Dial / Chat") activity for ACTION_PROCESS_TEXT.
@@ -16,7 +17,7 @@ class ProcessTextDialActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
-            val selectedText = runCatching {
+            val selectedText = runCatchingLogged {
                 intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             }.getOrNull()
             val parsed = SmartDialClipParser.parse(selectedText)

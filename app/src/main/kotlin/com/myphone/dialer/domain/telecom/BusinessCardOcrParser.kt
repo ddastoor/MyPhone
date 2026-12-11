@@ -2,6 +2,7 @@ package com.myphone.dialer.domain.telecom
 
 import com.myphone.dialer.domain.export.VCardCodec
 import java.net.URLDecoder
+import com.myphone.dialer.system.runCatchingLogged
 
 data class ParsedBusinessCard(
     val displayName: String = "",
@@ -217,7 +218,7 @@ object BusinessCardOcrParser {
     }
 
     private fun decodeQueryComponent(raw: String): String {
-        return runCatching {
+        return runCatchingLogged {
             URLDecoder.decode(raw, Charsets.UTF_8.name())
         }.getOrDefault(raw)
     }

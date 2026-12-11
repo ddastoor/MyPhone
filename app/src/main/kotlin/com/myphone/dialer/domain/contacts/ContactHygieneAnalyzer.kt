@@ -4,6 +4,7 @@ import android.telephony.PhoneNumberUtils
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 data class DuplicateContactGroup(
     val matchKey: String,
@@ -57,7 +58,7 @@ object ContactHygieneAnalyzer {
         // These numbers are written back into the user's contacts, so only accept a result that the
         // platform's libphonenumber validates for that country (keeps Italian leading zeros, handles
         // trunk prefixes such as Russia's 8 and international 011/00 dialing, rejects guesses).
-        val normalized = runCatching {
+        val normalized = runCatchingLogged {
             PhoneNumberUtils.formatNumberToE164(trimmed, defaultCountryIso.trim().uppercase(Locale.ROOT))
         }.getOrNull() ?: return null
         return if (normalized.startsWith("+") && normalized.drop(1).length in 7..15) {

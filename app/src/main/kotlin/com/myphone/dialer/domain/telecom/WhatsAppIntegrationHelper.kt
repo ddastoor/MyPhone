@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.myphone.dialer.telecom.WhatsAppAutoCallEngine
 import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Inspects ContactsContract for WhatsApp / WhatsApp Business VoIP & Video MIME rows
@@ -99,7 +100,7 @@ object WhatsAppIntegrationHelper {
         contactId: Long,
         mimeOrder: List<String>,
     ): Pair<Uri, String>? {
-        return runCatching {
+        return runCatchingLogged {
             val projection = arrayOf(
                 ContactsContract.Data._ID,
                 ContactsContract.Data.MIMETYPE,
@@ -123,7 +124,7 @@ object WhatsAppIntegrationHelper {
                 }
             }
             for (preferred in mimeOrder) {
-                matches.firstOrNull { it.second == preferred }?.let { return@runCatching it }
+                matches.firstOrNull { it.second == preferred }?.let { return@runCatchingLogged it }
             }
             matches.firstOrNull()
         }.getOrNull()
@@ -194,7 +195,7 @@ object WhatsAppIntegrationHelper {
                         rawNumber = rawNumber,
                         contactName = contactName,
                     )
-                    val launched = runCatching {
+                    val launched = runCatchingLogged {
                         VideoCallIntegrationHelper.startVideoIntent(context, chatIntent)
                         true
                     }.getOrDefault(false)
@@ -228,7 +229,7 @@ object WhatsAppIntegrationHelper {
                             contactName = contactName,
                         )
                     }
-                    val launched = runCatching {
+                    val launched = runCatchingLogged {
                         VideoCallIntegrationHelper.startWhatsAppContactsDataIntentWithWatchdog(
                             context = context,
                             dataIntent = targeted,
@@ -263,7 +264,7 @@ object WhatsAppIntegrationHelper {
                         contactName = contactName,
                     )
                 }
-                val launched = runCatching {
+                val launched = runCatchingLogged {
                     VideoCallIntegrationHelper.startVideoIntent(context, chatIntent)
                     true
                 }.getOrDefault(false)
@@ -289,7 +290,7 @@ object WhatsAppIntegrationHelper {
                     contactName = contactName,
                 )
             }
-            val launched = runCatching {
+            val launched = runCatchingLogged {
                 VideoCallIntegrationHelper.startVideoIntent(context, genericChat)
                 true
             }.getOrDefault(false)
@@ -303,7 +304,7 @@ object WhatsAppIntegrationHelper {
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
         }.getOrDefault(false)
     }

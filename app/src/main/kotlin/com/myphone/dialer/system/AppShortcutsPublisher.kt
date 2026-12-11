@@ -65,7 +65,7 @@ object AppShortcutsPublisher {
         )
 
         if (app != null) {
-            val speedDials = runCatching {
+            val speedDials = runCatchingLogged {
                 app.container.speedDialRepository.getSpeedDialsSnapshot().values
                     .sortedBy { it.digit }
                     .map { entry ->
@@ -74,7 +74,7 @@ object AppShortcutsPublisher {
                     }
             }.getOrDefault(emptyList())
 
-            val favorites = runCatching {
+            val favorites = runCatchingLogged {
                 app.container.contactsRepository.contactsFlow.value
                     .filter { it.isFavorite && it.primaryNumber.isNotBlank() }
                     .map { contact ->
@@ -108,7 +108,7 @@ object AppShortcutsPublisher {
     }
 
     fun publish(context: Context, guestModeOverride: Boolean? = null): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             val shortcuts = buildShortcuts(context, guestModeOverride)
             ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
             refreshPinnedVoiceMemosShortcut(context)
@@ -121,7 +121,7 @@ object AppShortcutsPublisher {
      * restore that token changes, so re-issue the pinned shortcut with the current one (no-op if not pinned).
      */
     fun refreshPinnedVoiceMemosShortcut(context: Context) {
-        runCatching {
+        runCatchingLogged {
             val pinned = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
             if (pinned.any { it.id == VOICE_MEMOS_SHORTCUT_ID }) {
                 ShortcutManagerCompat.updateShortcuts(context, listOf(buildPinnedVoiceMemosShortcut(context)))
@@ -201,7 +201,7 @@ object AppShortcutsPublisher {
         successMessage: String,
         onFeedback: ((String) -> Unit)?,
     ): Boolean {
-        val supported = runCatching {
+        val supported = runCatchingLogged {
             ShortcutManagerCompat.isRequestPinShortcutSupported(context)
         }.getOrDefault(false)
         if (!supported) {
@@ -209,7 +209,7 @@ object AppShortcutsPublisher {
             onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             return false
         }
-        val requested = runCatching {
+        val requested = runCatchingLogged {
             ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
         }.getOrDefault(false)
         val msg = if (requested) successMessage else "Unable to pin shortcut on this launcher"

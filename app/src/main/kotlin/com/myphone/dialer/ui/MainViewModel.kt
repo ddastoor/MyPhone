@@ -109,6 +109,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class PhoneTab(val label: String) {
     FAVORITES("Favorites"),
@@ -589,7 +590,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val events = runCatching {
+            val events = runCatchingLogged {
                 container.calendarRepository.queryTodayAndUpcomingEvents()
             }.getOrDefault(emptyList())
             _todayCalendarEvents.value = events
@@ -1196,7 +1197,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedCategories = selectedCategories,
             ).map { encrypted -> fileName to encrypted }
         } else {
-            runCatching {
+            runCatchingLogged {
                 fileName to container.vaultBackupRepository.exportVaultJson(selectedCategories = selectedCategories)
             }
         }
@@ -1261,7 +1262,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             android.Manifest.permission.READ_PHONE_STATE,
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!hasPhoneState) return null
-        return runCatching {
+        return runCatchingLogged {
             val sm = app.getSystemService(android.telephony.SubscriptionManager::class.java)
             @Suppress("DEPRECATION")
             val subs = sm?.activeSubscriptionInfoList.orEmpty()

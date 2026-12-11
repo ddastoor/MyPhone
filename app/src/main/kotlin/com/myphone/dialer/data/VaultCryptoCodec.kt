@@ -12,6 +12,7 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import com.myphone.dialer.system.runCatchingLogged
 
 @Serializable
 internal data class EncryptedVaultEnvelope(
@@ -63,9 +64,9 @@ object VaultCryptoCodec {
     fun isEncryptedEnvelope(rawContent: String): Boolean {
         val cleaned = rawContent.removePrefix("\uFEFF").trim()
         if (!cleaned.startsWith("{")) return false
-        return runCatching {
+        return runCatchingLogged {
             val root = json.parseToJsonElement(cleaned)
-            val obj = root as? kotlinx.serialization.json.JsonObject ?: return@runCatching false
+            val obj = root as? kotlinx.serialization.json.JsonObject ?: return@runCatchingLogged false
             val fmt = (obj["format"] as? kotlinx.serialization.json.JsonPrimitive)?.content
             fmt == EncryptedVaultEnvelope.FORMAT_ID
         }.getOrDefault(false)
@@ -117,7 +118,7 @@ object VaultCryptoCodec {
             return Result.failure(IllegalArgumentException("Enter your Vault passphrase"))
         }
         val cleaned = encryptedEnvelopeJson.removePrefix("\uFEFF").trim()
-        val envelope = runCatching {
+        val envelope = runCatchingLogged {
             json.decodeFromString<EncryptedVaultEnvelope>(cleaned)
         }.getOrElse { e ->
             return Result.failure(IllegalArgumentException("Invalid encrypted Vault file", e))
@@ -182,5 +183,5 @@ object VaultCryptoCodec {
         Base64.encodeToString(bytes, Base64.NO_WRAP)
 
     private fun decodeBase64(encoded: String): ByteArray? =
-        runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
+        runCatchingLogged { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
 }

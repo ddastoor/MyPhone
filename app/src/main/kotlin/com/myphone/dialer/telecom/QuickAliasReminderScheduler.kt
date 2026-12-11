@@ -18,6 +18,7 @@ import com.myphone.dialer.data.QuickAlias
 import com.myphone.dialer.data.QuickAliasesRepository
 import com.myphone.dialer.ui.PhoneTab
 import kotlinx.coroutines.launch
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Schedules a single next-due alarm for Quick Alias promotion reminders (Weekly / Monthly)
@@ -42,7 +43,7 @@ object QuickAliasReminderScheduler {
         ) ?: return false
 
         if (nextMillis == null) {
-            runCatching { alarmManager.cancel(pendingIntent) }
+            runCatchingLogged { alarmManager.cancel(pendingIntent) }
             return false
         }
 
@@ -54,14 +55,14 @@ object QuickAliasReminderScheduler {
             nextMillis
         }
 
-        return runCatching {
+        return runCatchingLogged {
             val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
+                runCatchingLogged { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
             } else {
                 true
             }
             if (canExact) {
-                runCatching {
+                runCatchingLogged {
                     alarmManager.setExactAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP,
                         triggerAt,
@@ -140,7 +141,7 @@ object QuickAliasReminderScheduler {
     }
 
     fun cancelNotification(context: Context) {
-        runCatching {
+        runCatchingLogged {
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
         }
     }
@@ -174,7 +175,7 @@ class QuickAliasReminderReceiver : BroadcastReceiver() {
             }
             QuickAliasReminderScheduler.syncSchedule(app, repo)
         }
-        val pendingResult = runCatching { goAsync() }.getOrNull()
+        val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
         if (pendingResult == null) {
             work()
         } else {

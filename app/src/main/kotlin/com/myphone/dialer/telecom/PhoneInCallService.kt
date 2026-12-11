@@ -21,6 +21,7 @@ import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.domain.telecom.CallAudioAutomationEvaluator
 import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
 import com.myphone.dialer.ui.incall.InCallActivity
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Default Phone App [InCallService] implementation.
@@ -171,7 +172,7 @@ class PhoneInCallService : InCallService() {
             val isSaved = matchedContact != null || app.container.contactsRepository.isSavedPhoneNumber(rawHandle)
             val isVip = app.container.contactTagsRepository.isVipNumber(rawHandle, defaultIso)
             val isSpam = removedSession?.spamAssessment?.isSpam == true ||
-                CallManager.isCallSpam(callId) || runCatching {
+                CallManager.isCallSpam(callId) || runCatchingLogged {
                 app.container.blockedNumbersRepository.evaluateIncomingWithSpam(
                     rawNumber = rawHandle,
                     isSavedContact = isSaved,
@@ -361,7 +362,7 @@ class PhoneInCallService : InCallService() {
             !isEmergency &&
             app.container.calendarRepository.hasReadCalendarPermission()
         ) {
-            val events = runCatching {
+            val events = runCatchingLogged {
                 app.container.calendarRepository.queryTodayAndUpcomingEvents()
             }.getOrDefault(emptyList())
             com.myphone.dialer.data.CalendarRepository.shouldSilenceCallerForBusyMeeting(
@@ -401,7 +402,7 @@ class PhoneInCallService : InCallService() {
 
         // The in-call screen hides private notes while the phone is locked or in Guest Mode; the spoken
         // whisper must follow the same rule (whoever holds the phone could be wearing the headset).
-        val noteMayBeSpoken = !settings.guestDialerModeEnabled && runCatching {
+        val noteMayBeSpoken = !settings.guestDialerModeEnabled && runCatchingLogged {
             getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != true
         }.getOrDefault(false)
         // Announce once the caller context (pinned note) is ready; CallManager re-runs these helpers
@@ -448,12 +449,12 @@ class PhoneInCallService : InCallService() {
                 rawNumber = primaryCall.number,
                 defaultCountryIso = defaultIso,
             )
-            val ringerMode = runCatching {
+            val ringerMode = runCatchingLogged {
                 getSystemService(AudioManager::class.java)?.ringerMode
             }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
             // With Do Not Disturb filtering calls, Android decides whether this caller may ring; MyPhone's
             // own looping ringtone/vibration/flash must not override that decision.
-            val dndFiltering = runCatching {
+            val dndFiltering = runCatchingLogged {
                 getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter
             }.getOrNull().let { it != null && it != android.app.NotificationManager.INTERRUPTION_FILTER_ALL &&
                 it != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN }
@@ -540,7 +541,7 @@ class PhoneInCallService : InCallService() {
     }
 
     private fun acquireProximityWakeLock() {
-        runCatching {
+        runCatchingLogged {
             val pm = getSystemService(PowerManager::class.java) ?: return
             if (!pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
             val wl = proximityWakeLock ?: pm.newWakeLock(
@@ -557,7 +558,7 @@ class PhoneInCallService : InCallService() {
     }
 
     private fun releaseProximityWakeLock() {
-        runCatching {
+        runCatchingLogged {
             val wl = proximityWakeLock
             if (wl != null && wl.isHeld) {
                 wl.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
@@ -567,7 +568,7 @@ class PhoneInCallService : InCallService() {
 
     fun onCallStateUpdated(primaryCall: ManagedCallUi) {
         val notification = CallNotificationManager.buildCallNotification(this, primaryCall)
-        val startedForeground = runCatching {
+        val startedForeground = runCatchingLogged {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceCompat.startForeground(
                     this,
@@ -581,7 +582,7 @@ class PhoneInCallService : InCallService() {
         }.isSuccess
 
         if (!startedForeground) {
-            runCatching {
+            runCatchingLogged {
                 NotificationManagerCompat.from(this).notify(
                     CallNotificationManager.CALL_NOTIFICATION_ID,
                     notification,
@@ -624,7 +625,7 @@ class PhoneInCallService : InCallService() {
                 val currentRoute = CallManager.uiState.value.audioRoute
                 val hasHeadsetOrBt = currentRoute == AudioRouteOption.BLUETOOTH ||
                     currentRoute == AudioRouteOption.WIRED_HEADSET
-                val meetingBridges = runCatching {
+                val meetingBridges = runCatchingLogged {
                     val events = app.container.calendarRepository.queryTodayAndUpcomingEvents()
                     com.myphone.dialer.data.CalendarRepository.findNextMeetingDialIn(events)
                         ?.bridge?.phoneNumber?.let { setOf(it) }
@@ -691,7 +692,7 @@ class PhoneInCallService : InCallService() {
         raiseToEarDetector?.stop()
         focusShieldNotifiedCallIds.clear()
         releaseProximityWakeLock()
-        runCatching {
+        runCatchingLogged {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         }
         CallNotificationManager.cancelCallNotification(this)
@@ -731,6 +732,6 @@ class PhoneInCallService : InCallService() {
         val intent = Intent(this, InCallActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        runCatching { startActivity(intent) }
+        runCatchingLogged { startActivity(intent) }
     }
 }

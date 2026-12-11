@@ -15,6 +15,7 @@ import com.myphone.dialer.ui.PhoneTab
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Schedules, syncs, and dispatches callback reminder alerts reliably across Android 10–16+.
@@ -68,7 +69,7 @@ object CallbackReminderScheduler {
         }
         markAlerted(context, reminder.id, reminder.remindAtMillis)
         CallNotificationManager.showCallbackReminderNotification(context, reminder)
-        runCatching {
+        runCatchingLogged {
             val vibrator = context.getSystemService(Vibrator::class.java)
             if (vibrator?.hasVibrator() == true) {
                 vibrator.vibrate(
@@ -99,20 +100,20 @@ object CallbackReminderScheduler {
         )
 
         val triggerAt = reminder.remindAtMillis.coerceAtLeast(System.currentTimeMillis() + 1_000L)
-        return runCatching {
+        return runCatchingLogged {
             val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
+                runCatchingLogged { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
             } else {
                 true
             }
             if (canExact) {
-                runCatching {
+                runCatchingLogged {
                     alarmManager.setAlarmClock(
                         AlarmManager.AlarmClockInfo(triggerAt, showIntent),
                         pendingIntent,
                     )
                 }.onFailure {
-                    runCatching {
+                    runCatchingLogged {
                         alarmManager.setExactAndAllowWhileIdle(
                             AlarmManager.RTC_WAKEUP,
                             triggerAt,
@@ -177,8 +178,8 @@ object CallbackReminderScheduler {
             reminderId = reminderId,
             flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         ) ?: return
-        runCatching { alarmManager.cancel(pendingIntent) }
-        runCatching { pendingIntent.cancel() }
+        runCatchingLogged { alarmManager.cancel(pendingIntent) }
+        runCatchingLogged { pendingIntent.cancel() }
     }
 
     private fun alertKey(reminderId: Long): String = "alerted_$reminderId"

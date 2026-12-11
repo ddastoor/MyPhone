@@ -38,7 +38,7 @@ object BiometricPrivacyHelper {
 
     fun canUseBiometricPrompt(context: Context): Boolean {
         if (!hasBiometricPermission(context)) return false
-        return runCatching {
+        return runCatchingLogged {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val bm = context.getSystemService(BiometricManager::class.java)
                 bm?.canAuthenticate(
@@ -62,7 +62,7 @@ object BiometricPrivacyHelper {
     ): Intent? {
         val keyguard = context.getSystemService(KeyguardManager::class.java) ?: return null
         if (!keyguard.isDeviceSecure) return null
-        return runCatching {
+        return runCatchingLogged {
             keyguard.createConfirmDeviceCredentialIntent(title, subtitle)
         }.getOrNull()
     }
@@ -99,7 +99,7 @@ object BiometricPrivacyHelper {
             return
         }
 
-        runCatching {
+        runCatchingLogged {
             val builder = BiometricPrompt.Builder(context)
                 .setTitle(title)
                 .setSubtitle(subtitle)

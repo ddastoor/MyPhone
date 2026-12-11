@@ -26,6 +26,6 @@ object SensitiveClipboard {
             }
             putBoolean(key, true)
         }
-        return runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
+        return runCatchingLogged { clipboard.setPrimaryClip(clip) }.isSuccess
     }
 }

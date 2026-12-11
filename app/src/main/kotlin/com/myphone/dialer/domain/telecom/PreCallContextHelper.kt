@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.telecom.CallNotificationManager
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class PreCallContextChannel(val label: String) {
     SMS("SMS"),
@@ -59,10 +60,10 @@ object PreCallContextHelper {
         }
         val destination = PhoneNumberNormalizer.normalizeLookupKey(cleanNumber, defaultCountryIso)
             .ifEmpty { cleanNumber }
-        return runCatching {
+        return runCatchingLogged {
             val smsManager = context.getSystemService(SmsManager::class.java)
                 ?: @Suppress("DEPRECATION") SmsManager.getDefault()
-            val divided = runCatching { smsManager.divideMessage(cleanMessage) }.getOrNull()
+            val divided = runCatchingLogged { smsManager.divideMessage(cleanMessage) }.getOrNull()
                 ?.takeIf { it.isNotEmpty() }
             val parts = divided ?: if (cleanMessage.length > 160) {
                 ArrayList(cleanMessage.chunked(153))
@@ -145,7 +146,7 @@ object PreCallContextHelper {
                     if (smsIntent == null) {
                         false
                     } else {
-                        runCatching {
+                        runCatchingLogged {
                             context.startActivity(smsIntent)
                             true
                         }.getOrDefault(false)
@@ -189,5 +190,5 @@ object PreCallContextHelper {
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean =
-        runCatching { intent.resolveActivity(context.packageManager) != null }.getOrDefault(false)
+        runCatchingLogged { intent.resolveActivity(context.packageManager) != null }.getOrDefault(false)
 }

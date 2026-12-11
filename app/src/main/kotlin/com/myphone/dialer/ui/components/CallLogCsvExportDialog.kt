@@ -44,6 +44,7 @@ import com.myphone.dialer.domain.export.CsvDateRangeFilter
 import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
+import com.myphone.dialer.system.runCatchingLogged
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -171,7 +172,7 @@ fun CallLogCsvExportDialog(
                 }
                 OutlinedButton(
                     onClick = {
-                        runCatching {
+                        runCatchingLogged {
                             saveCsvLauncher.launch("myphone-call-log.csv")
                         }.onFailure {
                             onFeedback?.invoke("No file manager app available on this device")

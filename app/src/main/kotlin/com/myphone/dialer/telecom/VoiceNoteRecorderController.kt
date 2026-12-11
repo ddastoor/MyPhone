@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import com.myphone.dialer.system.runCatchingLogged
 
 interface VoiceRecorderBackend {
     fun start(outputFile: File): Boolean
@@ -79,12 +80,12 @@ class VoiceNoteRecorderController(
     ): Boolean {
         if (_isRecording.value) return false
         stopPlayback()
-        runCatching { outputFile.parentFile?.mkdirs() }
+        runCatchingLogged { outputFile.parentFile?.mkdirs() }
 
-        val backend = runCatching { recorderFactory() }.getOrNull() ?: return false
-        val started = runCatching { backend.start(outputFile) }.getOrDefault(false)
+        val backend = runCatchingLogged { recorderFactory() }.getOrNull() ?: return false
+        val started = runCatchingLogged { backend.start(outputFile) }.getOrDefault(false)
         if (!started) {
-            runCatching { backend.release() }
+            runCatchingLogged { backend.release() }
             return false
         }
 
@@ -141,15 +142,15 @@ class VoiceNoteRecorderController(
         _recordingSeconds.value = 0
 
         val stoppedOk = if (backend != null) {
-            runCatching { backend.stop() }.getOrDefault(false)
+            runCatchingLogged { backend.stop() }.getOrDefault(false)
         } else {
             true
         }
         if (backend != null) {
-            runCatching { backend.release() }
+            runCatchingLogged { backend.release() }
         }
         if (!stoppedOk || file == null || !file.exists() || file.length() <= 0L) {
-            runCatching { file?.delete() }
+            runCatchingLogged { file?.delete() }
             return null
         }
         return file to elapsed
@@ -164,18 +165,18 @@ class VoiceNoteRecorderController(
             return false
         }
         stopPlayback()
-        val backend = runCatching { playerFactory() }.getOrNull() ?: return false
-        val started = runCatching {
+        val backend = runCatchingLogged { playerFactory() }.getOrNull() ?: return false
+        val started = runCatchingLogged {
             backend.start(filePath) {
                 if (_playingNoteId.value == noteId) {
                     _playingNoteId.value = null
-                    runCatching { playerBackend?.release() }
+                    runCatchingLogged { playerBackend?.release() }
                     playerBackend = null
                 }
             }
         }.getOrDefault(false)
         if (!started) {
-            runCatching { backend.release() }
+            runCatchingLogged { backend.release() }
             return false
         }
         playerBackend = backend
@@ -188,8 +189,8 @@ class VoiceNoteRecorderController(
         val backend = playerBackend
         playerBackend = null
         if (backend != null) {
-            runCatching { backend.stop() }
-            runCatching { backend.release() }
+            runCatchingLogged { backend.stop() }
+            runCatchingLogged { backend.release() }
         }
     }
 
@@ -210,7 +211,7 @@ class VoiceNoteRecorderController(
 
         override fun start(outputFile: File): Boolean {
             var mr: MediaRecorder? = null
-            return runCatching {
+            return runCatchingLogged {
                 val created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     MediaRecorder(context)
                 } else {
@@ -221,7 +222,7 @@ class VoiceNoteRecorderController(
                 created.setAudioSource(MediaRecorder.AudioSource.MIC)
                 created.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 created.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                runCatching {
+                runCatchingLogged {
                     created.setAudioSamplingRate(44_100)
                     created.setAudioEncodingBitRate(96_000)
                 }
@@ -234,20 +235,20 @@ class VoiceNoteRecorderController(
                 recorder = created
                 true
             }.onFailure {
-                runCatching { mr?.release() }
-                runCatching { outputFile.delete() }
+                runCatchingLogged { mr?.release() }
+                runCatchingLogged { outputFile.delete() }
             }.getOrDefault(false)
         }
 
         override fun stop(): Boolean {
-            return runCatching {
+            return runCatchingLogged {
                 recorder?.stop()
                 true
             }.getOrDefault(false)
         }
 
         override fun release() {
-            runCatching { recorder?.release() }
+            runCatchingLogged { recorder?.release() }
             recorder = null
         }
     }
@@ -259,7 +260,7 @@ class VoiceNoteRecorderController(
             val file = File(filePath)
             if (!file.exists() || file.length() <= 0L) return false
             var createdMp: MediaPlayer? = null
-            return runCatching {
+            return runCatchingLogged {
                 val mp = MediaPlayer().also { createdMp = it }
                 mp.setAudioAttributes(
                     AudioAttributes.Builder()
@@ -274,16 +275,16 @@ class VoiceNoteRecorderController(
                 player = mp
                 true
             }.onFailure {
-                runCatching { createdMp?.release() }
+                runCatchingLogged { createdMp?.release() }
             }.getOrDefault(false)
         }
 
         override fun stop() {
-            runCatching { player?.stop() }
+            runCatchingLogged { player?.stop() }
         }
 
         override fun release() {
-            runCatching { player?.release() }
+            runCatchingLogged { player?.release() }
             player = null
         }
     }

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Safe wrapper around [MediaPlayer] for visual voicemail playback with Speaker/Earpiece routing
@@ -35,14 +36,14 @@ class VoicemailAudioPlayer(private val context: Context) {
             return
         }
 
-        val uri = runCatching { Uri.parse(contentUriString) }.getOrNull()
+        val uri = runCatchingLogged { Uri.parse(contentUriString) }.getOrNull()
         if (uri == null) {
             onFallbackToSimulated()
             return
         }
 
         var createdPlayer: MediaPlayer? = null
-        val started = runCatching {
+        val started = runCatchingLogged {
             val player = MediaPlayer().also { createdPlayer = it }.apply {
                 // Always use USAGE_VOICE_COMMUNICATION so live Speaker <-> Earpiece switching
                 // works smoothly mid-playback on Android 10–16 without restarting MediaPlayer.
@@ -67,12 +68,12 @@ class VoicemailAudioPlayer(private val context: Context) {
             val ticker = object : Runnable {
                 override fun run() {
                     val active = mediaPlayer ?: return
-                    val duration = runCatching { active.duration }.getOrDefault(0)
-                    val position = runCatching { active.currentPosition }.getOrDefault(0)
+                    val duration = runCatchingLogged { active.duration }.getOrDefault(0)
+                    val position = runCatchingLogged { active.currentPosition }.getOrDefault(0)
                     if (duration > 0) {
                         onProgress((position.toFloat() / duration.toFloat()).coerceIn(0f, 1f))
                     }
-                    if (runCatching { active.isPlaying }.getOrDefault(false)) {
+                    if (runCatchingLogged { active.isPlaying }.getOrDefault(false)) {
                         handler.postDelayed(this, 150L)
                     }
                 }
@@ -81,7 +82,7 @@ class VoicemailAudioPlayer(private val context: Context) {
             handler.post(ticker)
             true
         }.onFailure {
-            runCatching { createdPlayer?.release() }
+            runCatchingLogged { createdPlayer?.release() }
         }.getOrDefault(false)
 
         if (!started) {
@@ -92,7 +93,7 @@ class VoicemailAudioPlayer(private val context: Context) {
 
     @Suppress("DEPRECATION")
     fun setSpeakerEnabled(enabled: Boolean) {
-        runCatching {
+        runCatchingLogged {
             val am = context.getSystemService(AudioManager::class.java) ?: return
             am.mode = if (enabled) AudioManager.MODE_NORMAL else AudioManager.MODE_IN_COMMUNICATION
             audioModeModified = true
@@ -119,15 +120,15 @@ class VoicemailAudioPlayer(private val context: Context) {
         progressRunnable = null
         val hadActivePlayer = mediaPlayer != null
         mediaPlayer?.let { player ->
-            runCatching {
+            runCatchingLogged {
                 if (player.isPlaying) player.stop()
             }
-            runCatching { player.release() }
+            runCatchingLogged { player.release() }
         }
         mediaPlayer = null
         if (hadActivePlayer || audioModeModified) {
             audioModeModified = false
-            runCatching {
+            runCatchingLogged {
                 val am = context.getSystemService(AudioManager::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     am?.clearCommunicationDevice()

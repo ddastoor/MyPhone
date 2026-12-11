@@ -47,7 +47,7 @@ class WorkSimQuietTileService : TileService() {
                     } else {
                         val nextManual = !settings.workSimQuietManualEnabled
                         app.container.appScope.launch {
-                            runCatching { app.container.settingsRepository.setWorkSimQuietManualEnabled(nextManual) }
+                            runCatchingLogged { app.container.settingsRepository.setWorkSimQuietManualEnabled(nextManual) }
                         }
                         val updated = settings.copy(workSimQuietManualEnabled = nextManual)
                         updateTileStateForContext(
@@ -69,7 +69,7 @@ class WorkSimQuietTileService : TileService() {
     }
 
     override fun onDestroy() {
-        runCatching { super.onDestroy() }
+        runCatchingLogged { super.onDestroy() }
     }
 
     companion object {
@@ -92,7 +92,7 @@ class WorkSimQuietTileService : TileService() {
                     else -> "Select SIM"
                 }
             }
-            runCatching { tile.updateTile() }
+            runCatchingLogged { tile.updateTile() }
         }
     }
 }

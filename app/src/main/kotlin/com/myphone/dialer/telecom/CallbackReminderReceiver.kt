@@ -9,6 +9,7 @@ import com.myphone.dialer.data.CallbackReminderStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import com.myphone.dialer.system.runCatchingLogged
 
 class CallbackReminderReceiver : BroadcastReceiver() {
 
@@ -88,7 +89,7 @@ class CallbackReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        val pendingResult = runCatching { goAsync() }.getOrNull()
+        val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
         if (pendingResult == null) {
             work()
         } else {

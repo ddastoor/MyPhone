@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class DirectChatPlatform(
     val label: String,
@@ -143,7 +144,7 @@ object DirectChatHelper {
                 packageName = pkg,
             ) ?: continue
             if (isResolvable(context, targeted)) {
-                val started = runCatching {
+                val started = runCatchingLogged {
                     context.startActivity(targeted)
                     true
                 }.getOrDefault(false)
@@ -151,14 +152,14 @@ object DirectChatHelper {
             }
         }
 
-        val launchedGeneric = runCatching {
+        val launchedGeneric = runCatchingLogged {
             context.startActivity(genericIntent)
             true
         }.getOrDefault(false)
         if (launchedGeneric) return true
 
         val smsIntent = buildSmsWithBodyIntent(rawNumber, message, defaultCountryIso)
-        val fallbackLaunched = smsIntent != null && runCatching {
+        val fallbackLaunched = smsIntent != null && runCatchingLogged {
             context.startActivity(smsIntent)
             true
         }.getOrDefault(false)
@@ -198,7 +199,7 @@ object DirectChatHelper {
                     packageName = pkg,
                 ) ?: break
                 if (isResolvable(context, targeted)) {
-                    val started = runCatching {
+                    val started = runCatchingLogged {
                         context.startActivity(targeted)
                         true
                     }.getOrDefault(false)
@@ -218,7 +219,7 @@ object DirectChatHelper {
             return false
         }
 
-        val launched = runCatching {
+        val launched = runCatchingLogged {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
@@ -230,7 +231,7 @@ object DirectChatHelper {
             } else {
                 buildPlatformIntent(rawNumber, DirectChatPlatform.SMS, defaultCountryIso)
             }
-            val fallbackLaunched = smsIntent != null && runCatching {
+            val fallbackLaunched = smsIntent != null && runCatchingLogged {
                 context.startActivity(smsIntent)
                 true
             }.getOrDefault(false)
@@ -249,7 +250,7 @@ object DirectChatHelper {
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
         }.getOrDefault(false)
     }

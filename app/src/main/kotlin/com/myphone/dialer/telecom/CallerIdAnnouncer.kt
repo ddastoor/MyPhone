@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import com.myphone.dialer.data.CallerIdAnnouncerMode
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 interface TtsBackend {
     fun speak(text: String)
@@ -39,7 +40,7 @@ class CallerIdAnnouncer(
         if (announcedCallId == callId) return
 
         val audioManager = context.getSystemService(AudioManager::class.java)
-        val ringerMode = runCatching { audioManager?.ringerMode }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
+        val ringerMode = runCatchingLogged { audioManager?.ringerMode }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
         val hasHeadset = hasConnectedHeadset(audioManager, audioRoute)
 
         if (!shouldAnnounce(mode, ringerMode, audioRoute, hasHeadset)) {
@@ -58,7 +59,7 @@ class CallerIdAnnouncer(
         val currentBackend = backend
         if (currentBackend != null) {
             if (isReady) {
-                runCatching { currentBackend.speak(text) }
+                runCatchingLogged { currentBackend.speak(text) }
             } else {
                 pendingText = text
             }
@@ -67,14 +68,14 @@ class CallerIdAnnouncer(
 
         pendingText = text
         isReady = false
-        val created = runCatching {
+        val created = runCatchingLogged {
             val factory = backendFactory ?: { ctx, onReady -> AndroidTtsBackend(ctx, onReady) }
             factory(context) {
                 isReady = true
                 val queued = pendingText
                 pendingText = null
                 if (!queued.isNullOrBlank()) {
-                    runCatching { backend?.speak(queued) }
+                    runCatchingLogged { backend?.speak(queued) }
                 }
             }
         }.getOrNull()
@@ -84,7 +85,7 @@ class CallerIdAnnouncer(
             val queued = pendingText
             pendingText = null
             if (!queued.isNullOrBlank()) {
-                runCatching { created?.speak(queued) }
+                runCatchingLogged { created?.speak(queued) }
             }
         }
     }
@@ -96,8 +97,8 @@ class CallerIdAnnouncer(
         val current = backend
         backend = null
         if (current != null) {
-            runCatching { current.stop() }
-            runCatching { current.shutdown() }
+            runCatchingLogged { current.stop() }
+            runCatchingLogged { current.shutdown() }
         }
     }
 
@@ -108,7 +109,7 @@ class CallerIdAnnouncer(
         if (audioRoute == AudioRouteOption.BLUETOOTH || audioRoute == AudioRouteOption.WIRED_HEADSET) {
             return true
         }
-        val devices = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+        val devices = runCatchingLogged { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
             ?: return false
         return devices.any { info -> isHeadsetDeviceType(info.type) }
     }
@@ -120,7 +121,7 @@ class CallerIdAnnouncer(
         private var tts: TextToSpeech? = null
 
         init {
-            runCatching {
+            runCatchingLogged {
                 tts = TextToSpeech(context.applicationContext) { status ->
                     if (status == TextToSpeech.SUCCESS) {
                         configureOfflineLocale()
@@ -132,7 +133,7 @@ class CallerIdAnnouncer(
 
         private fun configureOfflineLocale() {
             val engine = tts ?: return
-            runCatching {
+            runCatchingLogged {
                 val indiaLocale = Locale("en", "IN")
                 val res = engine.setLanguage(indiaLocale)
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -149,17 +150,17 @@ class CallerIdAnnouncer(
             val params = Bundle().apply {
                 putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false")
             }
-            runCatching {
+            runCatchingLogged {
                 engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "caller_id_announce")
             }
         }
 
         override fun stop() {
-            runCatching { tts?.stop() }
+            runCatchingLogged { tts?.stop() }
         }
 
         override fun shutdown() {
-            runCatching { tts?.shutdown() }
+            runCatchingLogged { tts?.shutdown() }
             tts = null
         }
     }

@@ -226,6 +226,7 @@ import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.myphone.dialer.system.runCatchingLogged
 
 private data class PendingUndoDialState(
     val token: Long,
@@ -490,7 +491,7 @@ fun MainPhoneScreen(
             onLaunchDeviceCredentialFallback = { fallbackIntent ->
                 pendingLocalDeviceCredentialAction = onVerified
                 viewModel.pendingDeviceCredentialRequestId = requestId.ifBlank { null }
-                runCatching {
+                runCatchingLogged {
                     deviceCredentialFallbackLauncher.launch(fallbackIntent)
                 }.onFailure {
                     isAuthenticatingBiometric = false
@@ -562,7 +563,7 @@ fun MainPhoneScreen(
     val hostView = LocalView.current
 
     fun readCurrentClipboardText(): String {
-        return runCatching {
+        return runCatchingLogged {
             val cm = context.getSystemService(ClipboardManager::class.java)
             cm?.primaryClip?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)
@@ -751,7 +752,7 @@ fun MainPhoneScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            runCatching {
+            runCatchingLogged {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -798,7 +799,7 @@ fun MainPhoneScreen(
             }
         } else {
             pendingVoiceNoteTarget = Triple(rawNumber, callLogId, callTimestampMillis)
-            runCatching {
+            runCatchingLogged {
                 recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
@@ -884,7 +885,7 @@ fun MainPhoneScreen(
     fun startDictateForEntry(entry: com.myphone.dialer.domain.calllog.CallLogEntry) {
         pendingDictateFollowUp = null
         pendingDictateEntry = entry
-        runCatching {
+        runCatchingLogged {
             dictateNoteLauncher.launch(
                 WorkspaceActionsHelper.buildDictateNoteIntent(
                     prompt = "Speak your call note",
@@ -904,7 +905,7 @@ fun MainPhoneScreen(
     fun startDictateForFollowUp(followUp: com.myphone.dialer.telecom.CompletedCallFollowUp) {
         pendingDictateEntry = null
         pendingDictateFollowUp = followUp
-        runCatching {
+        runCatchingLogged {
             dictateNoteLauncher.launch(
                 WorkspaceActionsHelper.buildDictateNoteIntent(
                     prompt = "Speak your follow-up note",
@@ -1107,7 +1108,7 @@ fun MainPhoneScreen(
     ) {
         if (channel == PreCallContextChannel.SMS && !PreCallContextHelper.hasSendSmsPermission(context)) {
             pendingPreCallSms = Triple(number, displayName, message)
-            runCatching {
+            runCatchingLogged {
                 sendSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
             }.onFailure {
                 pendingPreCallSms = null
@@ -1299,7 +1300,7 @@ fun MainPhoneScreen(
                     onImportVaultFromUri = viewModel::importVaultFromUri,
                     hasCalendarPermission = hasCalendarPermission,
                     onRequestCalendarPermission = {
-                        runCatching {
+                        runCatchingLogged {
                             calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                         }
                     },
@@ -1321,7 +1322,7 @@ fun MainPhoneScreen(
                     onSetFocusShieldAutoReplyEnabled = { enabled ->
                         viewModel.setFocusShieldAutoReplyEnabled(enabled)
                         if (enabled && !PreCallContextHelper.hasSendSmsPermission(context)) {
-                            runCatching {
+                            runCatchingLogged {
                                 focusSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
                             }
                         }
@@ -1531,7 +1532,7 @@ fun MainPhoneScreen(
                     onSyncContactsNow = viewModel::syncContactsNow,
                     onMigrateLocalContacts = viewModel::migrateLocalContactsToSynced,
                     onRequestContactsPermission = {
-                        runCatching {
+                        runCatchingLogged {
                             contactsSyncPermissionLauncher.launch(
                                 arrayOf(
                                     Manifest.permission.READ_CONTACTS,
@@ -2845,7 +2846,7 @@ fun MainPhoneScreen(
                                             onSyncContactsNow = viewModel::syncContactsNow,
                                             onMigrateLocalContacts = viewModel::migrateLocalContactsToSynced,
                                             onRequestContactsPermission = {
-                                                runCatching {
+                                                runCatchingLogged {
                                                     contactsSyncPermissionLauncher.launch(
                                                         arrayOf(
                                                             Manifest.permission.READ_CONTACTS,
@@ -3552,7 +3553,7 @@ fun MainPhoneScreen(
             },
             onPickImageForLens = {
                 armLensReturnSession()
-                val launched = runCatching {
+                val launched = runCatchingLogged {
                     lensPickImageLauncher.launch("image/*")
                     true
                 }.getOrDefault(false)
@@ -3565,7 +3566,7 @@ fun MainPhoneScreen(
                 if (captureUri != null) {
                     pendingCameraScanUri = captureUri
                     armLensReturnSession()
-                    val launched = runCatching {
+                    val launched = runCatchingLogged {
                         lensTakePictureLauncher.launch(captureUri)
                         true
                     }.getOrDefault(false)
@@ -3714,7 +3715,7 @@ fun MainPhoneScreen(
                     putExtra(Intent.EXTRA_SUBJECT, "MyPhone Vendor Payment Ledger")
                     putExtra(Intent.EXTRA_TEXT, csv)
                 }
-                runCatching {
+                runCatchingLogged {
                     context.startActivity(Intent.createChooser(shareIntent, "Export Payment Ledger CSV"))
                 }
             },

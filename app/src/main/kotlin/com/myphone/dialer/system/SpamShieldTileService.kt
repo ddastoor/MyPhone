@@ -34,7 +34,7 @@ class SpamShieldTileService : TileService() {
                     applyTileState(qsTile, nextActive)
                     val appContext = applicationContext
                     app.container.appScope.launch {
-                        runCatching {
+                        runCatchingLogged {
                             app.container.settingsRepository.setStrictFocusShield(
                                 enabled = nextActive,
                                 durationMillis = STRICT_SHIELD_DURATION_MILLIS,
@@ -55,7 +55,7 @@ class SpamShieldTileService : TileService() {
     }
 
     override fun onDestroy() {
-        runCatching { super.onDestroy() }
+        runCatchingLogged { super.onDestroy() }
     }
 
     private fun applyTileState(tile: Tile?, active: Boolean) {
@@ -65,7 +65,7 @@ class SpamShieldTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (active) "Strict Focus ON" else "Off"
         }
-        runCatching { tile.updateTile() }
+        runCatchingLogged { tile.updateTile() }
     }
 
     companion object {
@@ -78,7 +78,7 @@ class SpamShieldTileService : TileService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 tile.subtitle = if (active) "Strict Focus ON" else "Off"
             }
-            runCatching { tile.updateTile() }
+            runCatchingLogged { tile.updateTile() }
         }
     }
 }

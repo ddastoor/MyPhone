@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Outbound launcher for Google Lens (`com.google.ar.lens` or `googleapp://lens`
@@ -27,7 +28,7 @@ object GoogleLensHelper {
 
     fun buildLensLaunchIntent(context: Context): Intent? {
         val pm = context.packageManager
-        val directLens = runCatching {
+        val directLens = runCatchingLogged {
             pm.getLaunchIntentForPackage(GOOGLE_LENS_PACKAGE)
         }.getOrNull()
         if (directLens != null) {
@@ -63,7 +64,7 @@ object GoogleLensHelper {
      * under `cacheDir/lens_scans/`, pruning stale temporary scans older than 1 hour.
      */
     fun createCameraCaptureUri(context: Context): Uri? {
-        return runCatching {
+        return runCatchingLogged {
             val dir = ensureLensScansDir(context)
             val file = File(dir, "lens_capture_${System.currentTimeMillis()}.jpg")
             getUriForFileSafe(context, "${context.packageName}.fileprovider", file)
@@ -76,7 +77,7 @@ object GoogleLensHelper {
      */
     fun prepareShareableImageUri(context: Context, sourceUri: Uri): Pair<Uri, String>? {
         val resolvedMime = context.contentResolver?.let { resolver ->
-            runCatching { resolver.getType(sourceUri) }.getOrNull()
+            runCatchingLogged { resolver.getType(sourceUri) }.getOrNull()
         }?.trim()?.takeIf { it.startsWith("image/", ignoreCase = true) } ?: "image/jpeg"
 
         val selfAuthority = "${context.packageName}.fileprovider"
@@ -84,7 +85,7 @@ object GoogleLensHelper {
             return sourceUri to resolvedMime
         }
 
-        val copiedUri = runCatching {
+        val copiedUri = runCatchingLogged {
             val dir = ensureLensScansDir(context)
             val ext = when {
                 resolvedMime.contains("png", ignoreCase = true) -> "png"
@@ -92,7 +93,7 @@ object GoogleLensHelper {
                 else -> "jpg"
             }
             val destFile = File(dir, "lens_pick_${System.currentTimeMillis()}.$ext")
-            val input = context.contentResolver?.openInputStream(sourceUri) ?: return@runCatching null
+            val input = context.contentResolver?.openInputStream(sourceUri) ?: return@runCatchingLogged null
             var totalBytes = 0
             input.use { stream ->
                 FileOutputStream(destFile).use { out ->
@@ -108,7 +109,7 @@ object GoogleLensHelper {
             }
             if (totalBytes <= 0) {
                 destFile.delete()
-                return@runCatching null
+                return@runCatchingLogged null
             }
             getUriForFileSafe(context, selfAuthority, destFile)
         }.getOrNull()
@@ -169,11 +170,11 @@ object GoogleLensHelper {
         val shareIntent = buildLensImageShareIntent(context, shareUri, mimeType)
         if (shareIntent != null) {
             shareIntent.`package`?.let { pkg ->
-                runCatching {
+                runCatchingLogged {
                     context.grantUriPermission(pkg, shareUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(shareIntent)
                 true
             }.getOrDefault(false)
@@ -182,7 +183,7 @@ object GoogleLensHelper {
 
         val lensIntent = buildLensLaunchIntent(context)
         if (lensIntent != null) {
-            val startedLens = runCatching {
+            val startedLens = runCatchingLogged {
                 context.startActivity(lensIntent)
                 true
             }.getOrDefault(false)
@@ -204,7 +205,7 @@ object GoogleLensHelper {
     ): Boolean {
         val lensIntent = buildLensLaunchIntent(context)
         if (lensIntent != null) {
-            val started = runCatching {
+            val started = runCatchingLogged {
                 context.startActivity(lensIntent)
                 true
             }.getOrDefault(false)
@@ -213,7 +214,7 @@ object GoogleLensHelper {
 
         val cameraIntent = buildCameraFallbackIntent()
         if (isResolvable(context, cameraIntent)) {
-            val startedCamera = runCatching {
+            val startedCamera = runCatchingLogged {
                 context.startActivity(cameraIntent)
                 true
             }.getOrDefault(false)
@@ -250,7 +251,7 @@ object GoogleLensHelper {
     }
 
     private fun evictFileProviderCache(authority: String) {
-        runCatching {
+        runCatchingLogged {
             val cacheField = FileProvider::class.java.getDeclaredField("sCache").apply {
                 isAccessible = true
             }
@@ -262,7 +263,7 @@ object GoogleLensHelper {
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
         }.getOrDefault(false)
     }

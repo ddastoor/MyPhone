@@ -19,6 +19,7 @@ import androidx.core.content.FileProvider
 import com.myphone.dialer.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class GitHubIssueType(
     val displayLabel: String,
@@ -150,6 +151,7 @@ object GitHubIssueHelper {
         diagnostics: SafeDeviceDiagnostics?,
         screenshotCount: Int = 0,
         redactedCount: Int = 0,
+        recentInternalErrors: List<String> = emptyList(),
     ): String {
         val cleanDesc = description.trim()
         return buildString {
@@ -186,6 +188,11 @@ object GitHubIssueHelper {
                     .append(if (diagnostics.isDefaultDialer) "Held" else "Not held").append(" |\n")
                 append("| Call Screening Role | ")
                     .append(if (diagnostics.isCallScreeningHeld) "Held" else "Not held").append(" |\n")
+                if (recentInternalErrors.isNotEmpty()) {
+                    // Exception types and MyPhone code locations only: no messages, numbers or names.
+                    append("\n#### Recent handled errors\n")
+                    recentInternalErrors.forEach { append("- `").append(it).append("`\n") }
+                }
             }
         }.trim()
     }
@@ -206,6 +213,7 @@ object GitHubIssueHelper {
             diagnostics = diagnostics,
             screenshotCount = screenshotCount,
             redactedCount = redactedCount,
+            recentInternalErrors = if (diagnostics != null) com.myphone.dialer.system.AppLog.recentForReport() else emptyList(),
         )
         val urlSafeBody = if (fullBody.length > MAX_URL_BODY_CHARS) {
             fullBody.take(MAX_URL_BODY_CHARS - 60).trimEnd() +
@@ -237,7 +245,7 @@ object GitHubIssueHelper {
         val browserProbe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
         }
-        val browserPkg = runCatching {
+        val browserPkg = runCatchingLogged {
             val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.queryIntentActivities(
                     browserProbe,
@@ -278,6 +286,7 @@ object GitHubIssueHelper {
             diagnostics = diagnostics,
             screenshotCount = screenshots.size,
             redactedCount = redactedCount,
+            recentInternalErrors = if (diagnostics != null) com.myphone.dialer.system.AppLog.recentForReport() else emptyList(),
         )
         val issueUri = buildNewIssueUri(
             repoUrl = repoUrl,
@@ -295,7 +304,7 @@ object GitHubIssueHelper {
         if (clipboard != null) {
             val firstScreenshot = screenshots.firstOrNull()
             if (firstScreenshot != null) {
-                copiedScreenshot = runCatching {
+                copiedScreenshot = runCatchingLogged {
                     val clip = ClipData.newUri(
                         context.contentResolver,
                         "MyPhone Issue Screenshot",
@@ -306,7 +315,7 @@ object GitHubIssueHelper {
                 }.getOrDefault(false)
             }
             if (!copiedScreenshot) {
-                copiedBody = runCatching {
+                copiedBody = runCatchingLogged {
                     clipboard.setPrimaryClip(ClipData.newPlainText("GitHub Issue Report", fullBody))
                     true
                 }.getOrDefault(false)
@@ -314,14 +323,14 @@ object GitHubIssueHelper {
         }
 
         val browserIntent = buildBrowserIssueIntent(context, issueUri)
-        val launched = runCatching {
+        val launched = runCatchingLogged {
             context.startActivity(browserIntent)
             true
         }.getOrElse {
             val fallback = Intent(Intent.ACTION_VIEW, issueUri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            runCatching {
+            runCatchingLogged {
                 context.startActivity(fallback)
                 true
             }.getOrDefault(false)
@@ -380,14 +389,14 @@ object GitHubIssueHelper {
         uri: Uri,
         maxDimensionPx: Int = MAX_REDACTION_DIMENSION_PX,
     ): Bitmap? {
-        return runCatching {
+        return runCatchingLogged {
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, boundsOpts)
             }
             val srcW = boundsOpts.outWidth
             val srcH = boundsOpts.outHeight
-            if (srcW <= 0 || srcH <= 0) return@runCatching null
+            if (srcW <= 0 || srcH <= 0) return@runCatchingLogged null
 
             var sampleSize = 1
             while ((srcW / sampleSize) > maxDimensionPx || (srcH / sampleSize) > maxDimensionPx) {
@@ -436,7 +445,7 @@ object GitHubIssueHelper {
             )
 
             // Also publish redacted copy to Pictures/MyPhone Reports so GitHub's file picker shows it first
-            val galleryUri = runCatching {
+            val galleryUri = runCatchingLogged {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -448,7 +457,7 @@ object GitHubIssueHelper {
                 }
                 val resolver = context.contentResolver
                 val insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return@runCatching null
+                    ?: return@runCatchingLogged null
                 resolver.openOutputStream(insertedUri)?.use { out ->
                     redactedBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
@@ -471,7 +480,7 @@ object GitHubIssueHelper {
     }
 
     private fun isResolvable(context: Context, intent: Intent): Boolean {
-        return runCatching {
+        return runCatchingLogged {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.resolveActivity(
                     intent,

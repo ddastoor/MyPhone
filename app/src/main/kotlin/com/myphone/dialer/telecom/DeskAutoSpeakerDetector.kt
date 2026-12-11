@@ -11,6 +11,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.telecom.Call
 import kotlin.math.abs
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class CallHapticPulse {
     NONE,
@@ -37,7 +38,7 @@ object CallHapticTransitionEvaluator {
             CallHapticPulse.DISCONNECTED -> 28L
             CallHapticPulse.NONE -> return false
         }
-        return runCatching {
+        return runCatchingLogged {
             val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 context.getSystemService(VibratorManager::class.java)?.defaultVibrator
             } else {
@@ -163,13 +164,13 @@ class DeskAutoSpeakerDetector(private val context: Context) {
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
 
-        val accelRegistered = runCatching {
+        val accelRegistered = runCatchingLogged {
             manager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
         }.getOrDefault(false)
 
         if (accelRegistered) {
             if (proximity != null) {
-                runCatching {
+                runCatchingLogged {
                     manager.registerListener(listener, proximity, SensorManager.SENSOR_DELAY_UI)
                 }
             }
@@ -188,7 +189,7 @@ class DeskAutoSpeakerDetector(private val context: Context) {
         listening = false
         reset()
         if (listener != null && manager != null) {
-            runCatching { manager.unregisterListener(listener) }
+            runCatchingLogged { manager.unregisterListener(listener) }
         }
     }
 

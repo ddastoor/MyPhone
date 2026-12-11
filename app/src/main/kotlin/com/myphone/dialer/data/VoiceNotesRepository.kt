@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import kotlin.math.abs
+import com.myphone.dialer.system.runCatchingLogged
 
 data class VoiceCallNote(
     val id: Long = 0L,
@@ -113,7 +114,7 @@ class VoiceNotesRepository(
             "id = ?",
             arrayOf(noteId.toString()),
         )
-        runCatching {
+        runCatchingLogged {
             val file = File(target.filePath)
             if (file.exists()) {
                 file.delete()

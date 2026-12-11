@@ -13,6 +13,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Formats and optionally dispatches TRAI DND (1909) unsolicited commercial communication
@@ -107,8 +108,8 @@ object TraiDndReporter {
         ) == PackageManager.PERMISSION_GRANTED
 
         if (hasSendSms) {
-            val sent = runCatching {
-                val smsManager = resolveSmsManager(context, subscriptionId) ?: return@runCatching false
+            val sent = runCatchingLogged {
+                val smsManager = resolveSmsManager(context, subscriptionId) ?: return@runCatchingLogged false
                 smsManager.sendTextMessage(TRAI_SHORTCODE, null, cleanBody, null, null)
                 true
             }.getOrDefault(false)
@@ -122,7 +123,7 @@ object TraiDndReporter {
             putExtra("sms_body", cleanBody)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val opened = runCatching {
+        val opened = runCatchingLogged {
             context.startActivity(fallback)
             true
         }.getOrDefault(false)

@@ -14,6 +14,8 @@ import com.myphone.dialer.domain.contacts.ContactHygieneAnalyzer
 import com.myphone.dialer.domain.export.CallLogCsvExporter
 import com.myphone.dialer.domain.spam.SpamProtectionEngine
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.system.AppLog
+import com.myphone.dialer.system.runCatchingLogged
 import com.myphone.dialer.telecom.CallNotificationManager
 import com.myphone.dialer.telecom.EmergencyCallGuard
 import org.junit.Assert.assertEquals
@@ -163,5 +165,26 @@ class BugHuntRegressionTest {
         assertEquals("'+919876543210", CallLogCsvExporter.escapeCsvField("+919876543210"))
         assertEquals("'=HYPERLINK(\"x\")".let { "\"" + it.replace("\"", "\"\"") + "\"" }, CallLogCsvExporter.escapeCsvField("=HYPERLINK(\"x\")"))
         assertEquals("Raju", CallLogCsvExporter.escapeCsvField("Raju"))
+    }
+
+    @Test
+    fun `handled failures are recorded without their messages and cancellation is never swallowed`() {
+        AppLog.clear()
+        val result = runCatchingLogged<Int> { throw IllegalStateException("caller +919876543210 Priya") }
+        assertTrue(result.isFailure)
+        val report = AppLog.recentForReport()
+        assertEquals(1, report.size)
+        assertTrue(report.single().startsWith("IllegalStateException at "))
+        assertFalse(report.single().contains("9876543210"))
+        assertFalse(report.single().contains("Priya"))
+
+        var rethrown = false
+        try {
+            runCatchingLogged<Unit> { throw kotlinx.coroutines.CancellationException("cancelled") }
+        } catch (expected: kotlinx.coroutines.CancellationException) {
+            rethrown = true
+        }
+        assertTrue("CancellationException must propagate for structured concurrency", rethrown)
+        AppLog.clear()
     }
 }

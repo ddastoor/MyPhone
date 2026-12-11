@@ -51,6 +51,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * In-app Material 3 UPI app selector shown after copying a full phone number
@@ -258,7 +259,7 @@ private fun loadAppIconBitmapSafe(
     pm: android.content.pm.PackageManager,
     packageName: String,
 ): ImageBitmap? {
-    return runCatching {
+    return runCatchingLogged {
         val drawable: Drawable = pm.getApplicationIcon(packageName)
         val width = drawable.intrinsicWidth.takeIf { it > 0 }?.coerceAtMost(96) ?: return null
         val height = drawable.intrinsicHeight.takeIf { it > 0 }?.coerceAtMost(96) ?: return null

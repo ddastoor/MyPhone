@@ -7,6 +7,7 @@ import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import java.util.concurrent.ConcurrentHashMap
+import com.myphone.dialer.system.runCatchingLogged
 
 data class FocusShieldReplyResult(
     val triggered: Boolean,
@@ -81,14 +82,14 @@ object FocusShieldReplyHelper {
             .ifEmpty { "In Focus Mode right now - please message me if urgent." }
 
         val sentDirectly = if (directSendHook != null) {
-            runCatching { directSendHook(number, cleanMessage) }.getOrDefault(false)
+            runCatchingLogged { directSendHook(number, cleanMessage) }.getOrDefault(false)
         } else {
             val hasSendSms = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.SEND_SMS,
             ) == PackageManager.PERMISSION_GRANTED
             if (hasSendSms) {
-                runCatching {
+                runCatchingLogged {
                     val smsManager = context.getSystemService(SmsManager::class.java)
                         ?: @Suppress("DEPRECATION") SmsManager.getDefault()
                     smsManager.sendTextMessage(number, null, cleanMessage, null, null)

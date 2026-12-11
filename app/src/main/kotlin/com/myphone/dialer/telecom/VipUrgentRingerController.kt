@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import com.myphone.dialer.data.VipUrgentRingMode
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Plays an audible alarm-stream ringtone when an urgent VIP call arrives while
@@ -25,10 +26,10 @@ class VipUrgentRingerController(
         isRepeatWithin2Min: Boolean,
     ): Boolean {
         if (activeCallId == callId && mediaPlayer != null) return true
-        val am = runCatching { context.getSystemService(AudioManager::class.java) }.getOrNull()
+        val am = runCatchingLogged { context.getSystemService(AudioManager::class.java) }.getOrNull()
         val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
-        val ringVolume = runCatching { am?.getStreamVolume(AudioManager.STREAM_RING) ?: 1 }.getOrDefault(1)
-        val maxRingVolume = runCatching { am?.getStreamMaxVolume(AudioManager.STREAM_RING) ?: 7 }.getOrDefault(7)
+        val ringVolume = runCatchingLogged { am?.getStreamVolume(AudioManager.STREAM_RING) ?: 1 }.getOrDefault(1)
+        val maxRingVolume = runCatchingLogged { am?.getStreamMaxVolume(AudioManager.STREAM_RING) ?: 7 }.getOrDefault(7)
 
         if (!shouldTriggerUrgentRing(
                 mode = mode,
@@ -48,7 +49,7 @@ class VipUrgentRingerController(
             ?: return false
 
         var createdMp: MediaPlayer? = null
-        val started = runCatching {
+        val started = runCatchingLogged {
             val mp = MediaPlayer().also { createdMp = it }.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -65,7 +66,7 @@ class VipUrgentRingerController(
             activeCallId = callId
             true
         }.getOrElse {
-            runCatching { createdMp?.release() }
+            runCatchingLogged { createdMp?.release() }
             stop()
             false
         }
@@ -76,12 +77,12 @@ class VipUrgentRingerController(
         activeCallId = null
         val mp = mediaPlayer ?: return
         mediaPlayer = null
-        runCatching {
+        runCatchingLogged {
             if (mp.isPlaying) {
                 mp.stop()
             }
         }
-        runCatching { mp.release() }
+        runCatchingLogged { mp.release() }
     }
 
     companion object {

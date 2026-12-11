@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.myphone.dialer.system.runCatchingLogged
 
 class CallLogRepository(
     private val context: Context,
@@ -69,7 +70,7 @@ class CallLogRepository(
             observerRefreshJob?.cancel()
             observerRefreshJob = scope.launch {
                 delay(OBSERVER_REFRESH_DEBOUNCE_MILLIS)
-                runCatching { refresh() }
+                runCatchingLogged { refresh() }
             }
         }
     }
@@ -91,7 +92,7 @@ class CallLogRepository(
 
     private fun ensureObserverRegistered() {
         if (observerRegistered || !hasReadCallLogPermission()) return
-        runCatching {
+        runCatchingLogged {
             context.contentResolver.registerContentObserver(
                 CallLog.Calls.CONTENT_URI,
                 true,
@@ -366,14 +367,14 @@ class CallLogRepository(
     }
 
     fun schedulePostDisconnectRefresh() {
-        runCatching { refresh() }
+        runCatchingLogged { refresh() }
         if (!hasReadCallLogPermission()) return
         postDisconnectRefreshJob?.cancel()
         postDisconnectRefreshJob = scope.launch {
             delay(400L)
-            runCatching { refresh() }
+            runCatchingLogged { refresh() }
             delay(1_100L)
-            runCatching { refresh() }
+            runCatchingLogged { refresh() }
         }
     }
 
@@ -524,7 +525,7 @@ class CallLogRepository(
                     arrayOf(localId.toString()),
                 )
             } else if (hasWriteCallLogPermission()) {
-                runCatching {
+                runCatchingLogged {
                     context.contentResolver.delete(
                         CallLog.Calls.CONTENT_URI,
                         "${CallLog.Calls._ID} = ?",
@@ -534,7 +535,7 @@ class CallLogRepository(
             }
 
             // 2. Purge any deduplicated twin in local_call_logs (±30s, matching deduplicateSystemAndLocal)
-            runCatching {
+            runCatchingLogged {
                 val minTs = (entry.timestampMillis - 30_000L).coerceAtLeast(0L)
                 val maxTs = entry.timestampMillis + 30_000L
                 val matchingLocalIds = mutableListOf<Long>()
@@ -576,7 +577,7 @@ class CallLogRepository(
 
             // 3. Purge any deduplicated twin in OS CallLog.Calls when deleting a local/blocked entry
             if ((entry.isLocalOnly || entry.id <= -1_000_000L) && hasWriteCallLogPermission()) {
-                runCatching {
+                runCatchingLogged {
                     val minTs = (entry.timestampMillis - 30_000L).coerceAtLeast(0L)
                     val maxTs = entry.timestampMillis + 30_000L
                     val matchingSysIds = mutableListOf<Long>()
@@ -616,7 +617,7 @@ class CallLogRepository(
 
             // 4. Purge any deduplicated twin in blocked_call_logs (±5s)
             if (entry.type == CallDirectionType.BLOCKED || entry.id > -1_000_000L) {
-                runCatching {
+                runCatchingLogged {
                     blockedNumbersRepository.getBlockedLogsSnapshot()
                         .filter { blk ->
                             kotlin.math.abs(blk.timestampMillis - entry.timestampMillis) <= 5_000L &&
@@ -649,7 +650,7 @@ class CallLogRepository(
 
         // 1. Delete matching outgoing local call log rows
         val localIds = mutableListOf<Long>()
-        runCatching {
+        runCatchingLogged {
             dbHelper.readableDatabase.rawQuery(
                 "SELECT id, number FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS} WHERE timestamp_millis >= ? AND call_type = ?",
                 arrayOf(cutoff.toString(), CallDirectionType.OUTGOING.name),
@@ -673,7 +674,7 @@ class CallLogRepository(
 
         // 2. Delete matching outgoing system CallLog.Calls rows when WRITE_CALL_LOG is granted
         if (hasWriteCallLogPermission()) {
-            runCatching {
+            runCatchingLogged {
                 val sysIds = mutableListOf<Long>()
                 context.contentResolver.query(
                     CallLog.Calls.CONTENT_URI,
@@ -712,9 +713,9 @@ class CallLogRepository(
         deleteRecentCallsForNumber(rawNumber, sinceMillis, defaultCountryIso)
         scope.launch {
             delay(1_800L)
-            runCatching { deleteRecentCallsForNumber(rawNumber, sinceMillis, defaultCountryIso) }
+            runCatchingLogged { deleteRecentCallsForNumber(rawNumber, sinceMillis, defaultCountryIso) }
             delay(2_200L)
-            runCatching { deleteRecentCallsForNumber(rawNumber, sinceMillis, defaultCountryIso) }
+            runCatchingLogged { deleteRecentCallsForNumber(rawNumber, sinceMillis, defaultCountryIso) }
         }
     }
 
@@ -722,7 +723,7 @@ class CallLogRepository(
         dbHelper.writableDatabase.delete(AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS, null, null)
         blockedNumbersRepository.clearBlockedLogs()
         if (hasWriteCallLogPermission()) {
-            runCatching {
+            runCatchingLogged {
                 context.contentResolver.delete(CallLog.Calls.CONTENT_URI, null, null)
             }
         }
@@ -730,7 +731,7 @@ class CallLogRepository(
     }
 
     private fun querySystemCallLogs(): List<CallLogEntry> {
-        return runCatching {
+        return runCatchingLogged {
             val list = mutableListOf<CallLogEntry>()
             val telecomManager = context.getSystemService(TelecomManager::class.java)
             val simLabelCache = HashMap<String, String?>()
@@ -808,8 +809,8 @@ class CallLogRepository(
         if (telecomManager == null || accountId.isNullOrBlank() || componentName.isNullOrBlank()) return null
         val key = "$componentName|$accountId"
         if (cache.containsKey(key)) return cache[key]
-        val resolved = runCatching {
-            val component = ComponentName.unflattenFromString(componentName) ?: return@runCatching null
+        val resolved = runCatchingLogged {
+            val component = ComponentName.unflattenFromString(componentName) ?: return@runCatchingLogged null
             val handle = PhoneAccountHandle(component, accountId)
             telecomManager.getPhoneAccount(handle)?.label?.toString()?.takeIf { it.isNotBlank() }
         }.getOrNull()

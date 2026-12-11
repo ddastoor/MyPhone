@@ -102,6 +102,7 @@ import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.callBlockedColor
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
+import com.myphone.dialer.system.runCatchingLogged
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -216,7 +217,7 @@ fun BlockedNumbersScreen(
                 },
                 actions = {
                     IconButton(onClick = {
-                        runCatching {
+                        runCatchingLogged {
                             exportFileLauncher.launch(BlockedNumbersRepository.DEFAULT_EXPORT_FILENAME)
                         }.onFailure {
                             scope.launch {
@@ -227,7 +228,7 @@ fun BlockedNumbersScreen(
                         Icon(Icons.Rounded.Upload, contentDescription = "Export rules to file")
                     }
                     IconButton(onClick = {
-                        runCatching {
+                        runCatchingLogged {
                             importFileLauncher.launch(
                                 arrayOf(
                                     "application/json",

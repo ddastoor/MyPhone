@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class VibrationPatternType(
     val displayName: String,
@@ -221,7 +222,7 @@ class ContactCallPrefsRepository(
             "updated_at_millis DESC",
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                val pattern = runCatching {
+                val pattern = runCatchingLogged {
                     VibrationPatternType.valueOf(cursor.getString(2).orEmpty())
                 }.getOrDefault(VibrationPatternType.DEFAULT)
                 result.add(

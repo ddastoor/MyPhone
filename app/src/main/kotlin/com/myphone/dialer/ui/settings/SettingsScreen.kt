@@ -158,6 +158,7 @@ import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
+import com.myphone.dialer.system.runCatchingLogged
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -1167,7 +1168,7 @@ fun SettingsScreen(
                         title = "System sound & vibration settings",
                         subtitle = "Ringtone and Do Not Disturb preferences",
                         onClick = {
-                            runCatching {
+                            runCatchingLogged {
                                 context.startActivity(
                                     Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
@@ -1734,7 +1735,7 @@ fun SettingsScreen(
                     pendingExportPassphrase = pass
                     pendingExportCategories = VaultBackupCategory.entries.toSet()
                     onStorePendingSafExport?.invoke(VaultBackupCategory.entries.toSet(), pass)
-                    runCatching {
+                    runCatchingLogged {
                         exportEncryptedVaultLauncher.launch(VaultBackupRepository.DEFAULT_ENCRYPTED_EXPORT_FILENAME)
                     }.onFailure {
                         pendingExportPassphrase = null
@@ -1752,7 +1753,7 @@ fun SettingsScreen(
                 } else {
                     pendingExportCategories = VaultBackupCategory.entries.toSet()
                     onStorePendingSafExport?.invoke(VaultBackupCategory.entries.toSet(), null)
-                    runCatching {
+                    runCatchingLogged {
                         exportVaultLauncher.launch(VaultBackupRepository.DEFAULT_EXPORT_FILENAME)
                     }.onFailure {
                         onConsumePendingSafExport?.invoke()
@@ -1790,7 +1791,7 @@ fun SettingsScreen(
                 onStorePendingSafExport?.invoke(categories, pass)
                 if (pass != null) {
                     pendingExportPassphrase = pass
-                    runCatching {
+                    runCatchingLogged {
                         exportEncryptedVaultLauncher.launch(
                             VaultBackupCapabilityAdapter.buildTimestampedFilename(encrypted = true),
                         )
@@ -1802,7 +1803,7 @@ fun SettingsScreen(
                         }
                     }
                 } else {
-                    runCatching {
+                    runCatchingLogged {
                         exportVaultLauncher.launch(
                             VaultBackupCapabilityAdapter.buildTimestampedFilename(encrypted = false),
                         )
@@ -1816,7 +1817,7 @@ fun SettingsScreen(
             },
             onRestoreFromDriveOrFiles = {
                 showGoogleDriveBackupHub = false
-                runCatching {
+                runCatchingLogged {
                     importVaultLauncher.launch(
                         arrayOf(
                             "application/json",
@@ -3324,7 +3325,7 @@ private fun launchCalendarApp(context: Context): Boolean {
     val primaryIntent = Intent(Intent.ACTION_MAIN)
         .addCategory(Intent.CATEGORY_APP_CALENDAR)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    if (runCatching { context.startActivity(primaryIntent) }.isSuccess) {
+    if (runCatchingLogged { context.startActivity(primaryIntent) }.isSuccess) {
         return true
     }
     val fallbackUri = CalendarContract.CONTENT_URI.buildUpon()
@@ -3333,7 +3334,7 @@ private fun launchCalendarApp(context: Context): Boolean {
         .build()
     val fallbackIntent = Intent(Intent.ACTION_VIEW, fallbackUri)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return runCatching { context.startActivity(fallbackIntent) }.isSuccess
+    return runCatchingLogged { context.startActivity(fallbackIntent) }.isSuccess
 }
 
 private fun launchAppPermissionsSettings(context: Context): Boolean {
@@ -3341,5 +3342,5 @@ private fun launchAppPermissionsSettings(context: Context): Boolean {
         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         Uri.fromParts("package", context.packageName, null),
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return runCatching { context.startActivity(intent) }.isSuccess
+    return runCatchingLogged { context.startActivity(intent) }.isSuccess
 }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class CallbackReminderStatus {
     PENDING,
@@ -101,7 +102,7 @@ class CallbackRemindersRepository(
             .filter { it.status == CallbackReminderStatus.PENDING }
             .sortedBy { it.remindAtMillis }
 
-    private fun readSeriesAnchorMillis(id: Long): Long? = runCatching {
+    private fun readSeriesAnchorMillis(id: Long): Long? = runCatchingLogged {
         dbHelper.readableDatabase.rawQuery(
             "SELECT series_anchor_millis FROM ${AppDatabaseHelper.TABLE_CALLBACK_REMINDERS} WHERE id = ?",
             arrayOf(id.toString()),

@@ -23,6 +23,7 @@ import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.ui.PhoneTab
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.incall.InCallActivity
+import com.myphone.dialer.system.runCatchingLogged
 
 object CallNotificationManager {
 
@@ -51,8 +52,8 @@ object CallNotificationManager {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
 
         // Remove legacy sound-enabled channel so notification audio never competes with Telecom's Ringer
-        runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_INCALL) }
-        runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_REMINDERS) }
+        runCatchingLogged { nm.deleteNotificationChannel(LEGACY_CHANNEL_INCALL) }
+        runCatchingLogged { nm.deleteNotificationChannel(LEGACY_CHANNEL_REMINDERS) }
 
         if (nm.getNotificationChannel(CHANNEL_INCOMING_CALL) == null) {
             val incomingChannel = NotificationChannel(

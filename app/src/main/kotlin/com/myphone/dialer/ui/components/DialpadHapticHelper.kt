@@ -8,6 +8,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Reliable dialpad & keypad haptic feedback helper across Android 10–16 and OEM skins.
@@ -58,24 +59,24 @@ object DialpadHapticHelper {
         fallbackDurationMs: Long,
     ): Boolean {
         val vibrator = resolveVibrator(context) ?: return false
-        if (!runCatching { vibrator.hasVibrator() }.getOrDefault(false)) return false
+        if (!runCatchingLogged { vibrator.hasVibrator() }.getOrDefault(false)) return false
 
         val predefinedUnsupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            runCatching {
+            runCatchingLogged {
                 vibrator.areAllEffectsSupported(predefinedEffect) == Vibrator.VIBRATION_EFFECT_SUPPORT_NO
             }.getOrDefault(false)
 
         val effect = if (predefinedUnsupported) {
             VibrationEffect.createOneShot(fallbackDurationMs, VibrationEffect.DEFAULT_AMPLITUDE)
         } else {
-            runCatching {
+            runCatchingLogged {
                 VibrationEffect.createPredefined(predefinedEffect)
             }.getOrElse {
                 VibrationEffect.createOneShot(fallbackDurationMs, VibrationEffect.DEFAULT_AMPLITUDE)
             }
         }
 
-        return runCatching {
+        return runCatchingLogged {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val attrs = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK)
                 vibrator.vibrate(effect, attrs)
@@ -87,7 +88,7 @@ object DialpadHapticHelper {
     }
 
     private fun resolveVibrator(context: Context): Vibrator? {
-        return runCatching {
+        return runCatchingLogged {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 context.getSystemService(VibratorManager::class.java)?.defaultVibrator
             } else {

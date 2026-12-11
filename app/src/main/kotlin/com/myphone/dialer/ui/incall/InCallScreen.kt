@@ -179,6 +179,7 @@ import com.myphone.dialer.ui.theme.TabularDialKeyStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneCardBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.system.runCatchingLogged
 
 private data class IvrKey(
     val digit: Char,
@@ -291,11 +292,11 @@ fun InCallScreen(
     }
     val clipboard = LocalClipboardManager.current
     val toneGenerator = remember {
-        runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 70) }.getOrNull()
+        runCatchingLogged { ToneGenerator(AudioManager.STREAM_DTMF, 70) }.getOrNull()
     }
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { toneGenerator?.release() }
+            runCatchingLogged { toneGenerator?.release() }
         }
     }
 
@@ -327,7 +328,7 @@ fun InCallScreen(
                 else -> -1
             }
             if (tone >= 0) {
-                runCatching { toneGenerator.startTone(tone, 110) }
+                runCatchingLogged { toneGenerator.startTone(tone, 110) }
             }
         }
     }
@@ -1916,7 +1917,7 @@ fun InCallScreen(
                     Text("Call note", color = InCallOnBackground)
                     TextButton(
                         onClick = {
-                            runCatching {
+                            runCatchingLogged {
                                 inCallDictateLauncher.launch(
                                     WorkspaceActionsHelper.buildDictateNoteIntent(
                                         prompt = "Speak your call note",

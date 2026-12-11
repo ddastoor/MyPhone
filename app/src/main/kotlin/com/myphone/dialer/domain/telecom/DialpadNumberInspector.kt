@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class NumberRiskLevel {
     NORMAL,
@@ -216,7 +217,7 @@ object DialpadNumberInspector {
             val normalized = "+$intlDigits"
             val countryInfo = CountryTimeZoneResolver.resolveCountryForNumber(normalized)
             if (countryInfo != null) {
-                val localTime = runCatching {
+                val localTime = runCatchingLogged {
                     Instant.ofEpochMilli(nowMillis)
                         .atZone(countryInfo.zoneId)
                         .format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))

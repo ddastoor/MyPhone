@@ -16,6 +16,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import com.myphone.dialer.data.FlashOnRingMode
 import com.myphone.dialer.data.VibrationPatternType
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Controls incoming-call custom alerts safely across Android 10–16+ OEM devices:
@@ -111,7 +112,7 @@ class IncomingAlertController(
         torchOn = false
     }
 
-    private fun findRearFlashCameraId(): String? = runCatching {
+    private fun findRearFlashCameraId(): String? = runCatchingLogged {
         val cm = context.getSystemService(CameraManager::class.java) ?: return null
         cm.cameraIdList.firstOrNull { id ->
             val chars = cm.getCameraCharacteristics(id)
@@ -124,14 +125,14 @@ class IncomingAlertController(
     }.getOrNull()
 
     private fun setTorchSafe(cameraId: String, enabled: Boolean) {
-        runCatching {
+        runCatchingLogged {
             val cm = context.getSystemService(CameraManager::class.java) ?: return
             cm.setTorchMode(cameraId, enabled)
         }
     }
 
     private fun startCustomVibration(pattern: VibrationPatternType) {
-        runCatching {
+        runCatchingLogged {
             val vibrator = resolveVibrator() ?: return
             if (!vibrator.hasVibrator()) return
             val effect = VibrationEffect.createWaveform(pattern.waveformTimings, 0)
@@ -143,7 +144,7 @@ class IncomingAlertController(
     private fun stopCustomVibration() {
         if (!customVibrating) return
         customVibrating = false
-        runCatching {
+        runCatchingLogged {
             resolveVibrator()?.cancel()
         }
     }
@@ -157,7 +158,7 @@ class IncomingAlertController(
         }
 
     private fun startCustomRingtone(uriString: String) {
-        runCatching {
+        runCatchingLogged {
             val uri = Uri.parse(uriString)
             val ringtone = RingtoneManager.getRingtone(context, uri) ?: return
             ringtone.audioAttributes = AudioAttributes.Builder()
@@ -173,7 +174,7 @@ class IncomingAlertController(
     }
 
     private fun stopCustomRingtone() {
-        runCatching {
+        runCatchingLogged {
             activeRingtone?.stop()
         }
         activeRingtone = null

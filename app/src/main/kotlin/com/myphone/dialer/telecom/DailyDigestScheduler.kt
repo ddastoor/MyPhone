@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Schedules and dispatches the opt-in local End-of-Day "Missed & Pending Follow-Ups" digest
@@ -64,14 +65,14 @@ object DailyDigestScheduler {
             flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         ) ?: return false
         val triggerAt = computeNextTriggerMillis(hour, minute, nowMillis)
-        return runCatching {
+        return runCatchingLogged {
             val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
+                runCatchingLogged { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
             } else {
                 true
             }
             if (canExact) {
-                runCatching {
+                runCatchingLogged {
                     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
                 }.onFailure {
                     alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
@@ -89,7 +90,7 @@ object DailyDigestScheduler {
             context = context,
             flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         ) ?: return
-        runCatching { alarmManager.cancel(pi) }
+        runCatchingLogged { alarmManager.cancel(pi) }
         pi.cancel()
     }
 
@@ -148,7 +149,7 @@ object DailyDigestScheduler {
             )
         }
 
-        runCatching { nm.notify(NOTIFICATION_ID_DAILY_DIGEST, builder.build()) }
+        runCatchingLogged { nm.notify(NOTIFICATION_ID_DAILY_DIGEST, builder.build()) }
         return true
     }
 
@@ -166,7 +167,7 @@ class DailyDigestReceiver : BroadcastReceiver() {
         val work = {
             val settings = app.container.settingsRepository.readSnapshotBlocking()
             if (settings.dailyDigestEnabled) {
-                runCatching { app.container.callLogRepository.refresh() }
+                runCatchingLogged { app.container.callLogRepository.refresh() }
                 val logs = app.container.callLogRepository.callLogsFlow.value
                 val talkingPoints = app.container.talkingPointsRepository.talkingPointsFlow.value
                 val reminders = app.container.callbackRemindersRepository.getActiveRemindersSnapshot()
@@ -187,7 +188,7 @@ class DailyDigestReceiver : BroadcastReceiver() {
                 )
             }
         }
-        val pendingResult = runCatching { goAsync() }.getOrNull()
+        val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
         if (pendingResult == null) {
             work()
         } else {

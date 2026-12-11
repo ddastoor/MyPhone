@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class TempAllowlistDuration(
     val displayName: String,
@@ -203,7 +204,7 @@ class TempAllowlistRepository(
     }
 
     private fun pruneExpiredInternal(nowMillis: Long) {
-        runCatching {
+        runCatchingLogged {
             dbHelper.writableDatabase.delete(
                 AppDatabaseHelper.TABLE_TEMP_ALLOWLIST,
                 "expires_at_millis <= ?",

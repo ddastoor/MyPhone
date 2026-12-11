@@ -38,6 +38,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import com.myphone.dialer.system.runCatchingLogged
 
 data class BlockedCallLog(
     val id: Long,
@@ -602,7 +603,7 @@ class BlockedNumbersRepository(
 
         // 2. Check local_call_logs (MISSED / REJECTED)
         val db = dbHelper.readableDatabase
-        val localHit = runCatching {
+        val localHit = runCatchingLogged {
             db.rawQuery(
                 """
                 SELECT number FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS}
@@ -630,7 +631,7 @@ class BlockedNumbersRepository(
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!hasReadCallLog) return false
 
-        return runCatching {
+        return runCatchingLogged {
             val selection = "${android.provider.CallLog.Calls.DATE} >= ? AND " +
                 "${android.provider.CallLog.Calls.DATE} <= ? AND " +
                 "${android.provider.CallLog.Calls.TYPE} IN (?, ?)"
@@ -769,7 +770,7 @@ class BlockedNumbersRepository(
     private fun collectRecentCallSignals(nowMillis: Long): List<RecentCallSignal> {
         val cutoff = nowMillis - 24L * 60L * 60L * 1000L
         val signals = mutableListOf<RecentCallSignal>()
-        runCatching {
+        runCatchingLogged {
             val db = dbHelper.readableDatabase
             db.rawQuery(
                 """
@@ -794,7 +795,7 @@ class BlockedNumbersRepository(
                 }
             }
         }
-        runCatching {
+        runCatchingLogged {
             for (blocked in getBlockedLogsSnapshot()) {
                 if (blocked.timestampMillis in cutoff..nowMillis) {
                     signals.add(
@@ -835,7 +836,7 @@ class BlockedNumbersRepository(
         return rules.size
     }
 
-    fun exportRulesToFile(file: File): Result<Int> = runCatching {
+    fun exportRulesToFile(file: File): Result<Int> = runCatchingLogged {
         file.parentFile?.mkdirs()
         FileOutputStream(file, false).use { stream ->
             exportRulesToStream(stream)
@@ -847,8 +848,8 @@ class BlockedNumbersRepository(
             val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
             return exportRulesToFile(File(path))
         }
-        return runCatching {
-            val stream = runCatching { contentResolver.openOutputStream(uri, "wt") }
+        return runCatchingLogged {
+            val stream = runCatchingLogged { contentResolver.openOutputStream(uri, "wt") }
                 .recoverCatching { contentResolver.openOutputStream(uri, "w") }
                 .recoverCatching { contentResolver.openOutputStream(uri) }
                 .getOrNull()
@@ -858,7 +859,7 @@ class BlockedNumbersRepository(
     }
 
     fun importRulesJson(jsonString: String): ImportResult {
-        val payload = runCatching {
+        val payload = runCatchingLogged {
             json.decodeFromString<ExportedRulesPayload>(jsonString)
         }.getOrElse {
             return ImportResult(imported = 0, skippedDuplicates = 0, invalid = 1)
@@ -887,7 +888,7 @@ class BlockedNumbersRepository(
             return Result.failure(IllegalArgumentException("Selected file is empty"))
         }
 
-        val payload = runCatching {
+        val payload = runCatchingLogged {
             json.decodeFromString<ExportedRulesPayload>(text)
         }.getOrElse { e ->
             return Result.failure(IllegalArgumentException("Invalid rules file format (expected JSON)", e))
@@ -899,7 +900,7 @@ class BlockedNumbersRepository(
         if (!file.exists() || !file.isFile) {
             return Result.failure(FileNotFoundException("Rules file not found"))
         }
-        return runCatching {
+        return runCatchingLogged {
             FileInputStream(file).use { stream ->
                 importRulesFromStream(stream)
             }
@@ -914,11 +915,11 @@ class BlockedNumbersRepository(
             val path = uri.path ?: return Result.failure(FileNotFoundException("Invalid file URI"))
             return importRulesFromFile(File(path))
         }
-        val stream = runCatching { contentResolver.openInputStream(uri) }.getOrElse {
+        val stream = runCatchingLogged { contentResolver.openInputStream(uri) }.getOrElse {
             return Result.failure(it)
         } ?: return Result.failure(IOException("Unable to open selected file for reading"))
 
-        return runCatching {
+        return runCatchingLogged {
             stream.use { importRulesFromStream(it) }
         }.fold(
             onSuccess = { it },
@@ -1023,7 +1024,7 @@ class BlockedNumbersRepository(
     }
 
     private fun syncExactNumberToSystem(normalizedNumber: String, block: Boolean) {
-        runCatching {
+        runCatchingLogged {
             if (!DefaultDialerHelper.isDefaultDialer(context)) return
             if (!BlockedNumberContract.canCurrentUserBlockNumbers(context)) return
             if (block) {

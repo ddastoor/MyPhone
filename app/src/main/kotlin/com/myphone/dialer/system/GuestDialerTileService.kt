@@ -42,7 +42,7 @@ class GuestDialerTileService : TileService() {
             val intent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
-            runCatching {
+            runCatchingLogged {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val pi = PendingIntent.getActivity(
                         this,

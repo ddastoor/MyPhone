@@ -7,6 +7,7 @@ import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
 import android.telecom.InCallService
 import androidx.annotation.RequiresApi
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * Isolated API 34+ (Android 14–17+) CallEndpoint helper so devices running Android 10–13 (API 29–33)
@@ -48,7 +49,7 @@ object Api34CallEndpointHelper {
 
         val matchingEndpoint = availableEndpoints.firstOrNull { toAudioRouteOption(it.endpointType) == route }
         if (matchingEndpoint != null) {
-            val dispatched = runCatching {
+            val dispatched = runCatchingLogged {
                 service.requestCallEndpointChange(
                     matchingEndpoint,
                     service.mainExecutor,

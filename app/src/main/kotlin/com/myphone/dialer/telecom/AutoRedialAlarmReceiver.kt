@@ -13,6 +13,7 @@ import com.myphone.dialer.MainActivity
 import com.myphone.dialer.R
 import com.myphone.dialer.domain.telecom.AutoRedialController
 import com.myphone.dialer.domain.telecom.AutoRedialState
+import com.myphone.dialer.system.runCatchingLogged
 
 /**
  * AlarmManager-backed wakeup & notification cancel handler for Auto-Redial so retry countdowns
@@ -111,9 +112,9 @@ object AutoRedialAlarmScheduler {
             flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         ) ?: return false
         val safeTrigger = triggerAtMillis.coerceAtLeast(System.currentTimeMillis() + 1_000L)
-        return runCatching {
+        return runCatchingLogged {
             val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
+                runCatchingLogged { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
             } else {
                 true
             }
@@ -126,13 +127,13 @@ object AutoRedialAlarmScheduler {
                     },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-                runCatching {
+                runCatchingLogged {
                     alarmManager.setAlarmClock(
                         AlarmManager.AlarmClockInfo(safeTrigger, showIntent),
                         pendingIntent,
                     )
                 }.onFailure {
-                    runCatching {
+                    runCatchingLogged {
                         alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent)
                     }.onFailure {
                         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent)
@@ -151,7 +152,7 @@ object AutoRedialAlarmScheduler {
             context = context,
             flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         ) ?: return
-        runCatching { alarmManager.cancel(pi) }
+        runCatchingLogged { alarmManager.cancel(pi) }
         pi.cancel()
     }
 
@@ -200,12 +201,12 @@ object AutoRedialAlarmScheduler {
             .setContentIntent(openPi)
             .addAction(R.drawable.ic_launcher_foreground, "Cancel", cancelPi)
             .build()
-        runCatching { nm.notify(NOTIFICATION_ID_AUTO_REDIAL, notification) }
+        runCatchingLogged { nm.notify(NOTIFICATION_ID_AUTO_REDIAL, notification) }
     }
 
     fun cancelStatusNotification(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        runCatching { nm.cancel(NOTIFICATION_ID_AUTO_REDIAL) }
+        runCatchingLogged { nm.cancel(NOTIFICATION_ID_AUTO_REDIAL) }
     }
 
     private fun buildAlarmPendingIntent(context: Context, flags: Int): PendingIntent? {

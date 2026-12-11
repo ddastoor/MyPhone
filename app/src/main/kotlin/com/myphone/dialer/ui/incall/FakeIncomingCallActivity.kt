@@ -75,6 +75,7 @@ import com.myphone.dialer.ui.theme.MyPhoneTheme
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import kotlinx.coroutines.delay
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 enum class FakeCallPhase {
     RINGING,
@@ -180,7 +181,7 @@ class FakeIncomingCallActivity : ComponentActivity() {
         val am = getSystemService(AudioManager::class.java)
         val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
         if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
-            runCatching {
+            runCatchingLogged {
                 val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 val r = RingtoneManager.getRingtone(this, uri)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -191,7 +192,7 @@ class FakeIncomingCallActivity : ComponentActivity() {
             }
         }
         if (ringerMode != AudioManager.RINGER_MODE_SILENT) {
-            runCatching {
+            runCatchingLogged {
                 val vibrator = getSystemService(Vibrator::class.java)
                 if (vibrator?.hasVibrator() == true) {
                     vibrator.vibrate(
@@ -203,9 +204,9 @@ class FakeIncomingCallActivity : ComponentActivity() {
     }
 
     private fun stopRingingAlerts() {
-        runCatching { ringtone?.stop() }
+        runCatchingLogged { ringtone?.stop() }
         ringtone = null
-        runCatching {
+        runCatchingLogged {
             getSystemService(Vibrator::class.java)?.cancel()
         }
     }
