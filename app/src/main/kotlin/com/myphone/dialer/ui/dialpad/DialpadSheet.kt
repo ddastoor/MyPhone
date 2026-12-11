@@ -294,7 +294,7 @@ fun DialpadSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = PhoneDisplayFormatter.formatNumberForDisplay(match.matchedNumber),
+                                    text = PhoneDisplayFormatter.formatNumberForDisplay(match.matchedNumber, defaultCountryIso),
                                     style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -388,7 +388,7 @@ fun DialpadSheet(
                             text = if (parsedClip.hasExtension) {
                                 "Paste ${parsedClip.dialableString}"
                             } else {
-                                "Paste ${PhoneDisplayFormatter.formatNumberForDisplay(parsedClip.dialableString)}"
+                                "Paste ${PhoneDisplayFormatter.formatNumberForDisplay(parsedClip.dialableString, defaultCountryIso)}"
                             },
                             style = TabularLabelStyle,
                             color = MaterialTheme.colorScheme.primary,
@@ -500,7 +500,7 @@ fun DialpadSheet(
                         )
                         TextButton(
                             onClick = {
-                                val alarmLabel = "Call ${tzGuard.countryLabel} (${PhoneDisplayFormatter.formatNumberForDisplay(input)})"
+                                val alarmLabel = "Call ${tzGuard.countryLabel} (${PhoneDisplayFormatter.formatNumberForDisplay(input, defaultCountryIso)})"
                                 if (onSetMorningAlarm != null) {
                                     onSetMorningAlarm(tzGuard.nextNineAmLocalHour, tzGuard.nextNineAmLocalMinute, alarmLabel)
                                 } else {
@@ -529,7 +529,7 @@ fun DialpadSheet(
             }
 
             // Number display row
-            val formattedDisplay = if (input.isEmpty()) "" else PhoneDisplayFormatter.formatNumberForDisplay(input)
+            val formattedDisplay = if (input.isEmpty()) "" else PhoneDisplayFormatter.formatNumberForDisplay(input, defaultCountryIso)
             val displayFontSize = when {
                 isCompactWidth && formattedDisplay.length > 16 -> 22.sp
                 isCompactWidth && formattedDisplay.length > 11 -> 25.sp

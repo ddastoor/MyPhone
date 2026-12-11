@@ -487,7 +487,7 @@ fun CallbackReminderDialog(
                         // The Clock app only takes an hour and minute and rings at its next occurrence,
                         // so an alarm is only correct when the reminder is within the next 24 hours
                         // ("Tomorrow 2 PM" chosen at 10 AM would otherwise ring today at 2 PM).
-                        val untilTarget = targetMillis - System.currentTimeMillis()
+                        val untilTarget = targetMillis - nowProvider()
                         val clockAlarmFits = untilTarget in 1L..CLOCK_ALARM_MAX_LEAD_MILLIS
                         if (alsoSetClockAlarm && !clockAlarmFits) {
                             Toast.makeText(

@@ -124,7 +124,8 @@ object PhoneDisplayFormatter {
 
     private val NANP_COUNTRIES = setOf("US", "CA")
 
-    fun formatNumberForDisplay(raw: String): String {
+    fun formatNumberForDisplay(raw: String, countryIso: String = homeCountryIso): String {
+        val country = countryIso.trim().uppercase(Locale.ROOT).ifEmpty { homeCountryIso }
         val trimmed = raw.trim()
         val digits = trimmed.filter { it in '0'..'9' }
         return when {
@@ -134,13 +135,13 @@ object PhoneDisplayFormatter {
             }
             // A bare 10-digit number is only North American when the user is: an Indian mobile
             // "9876543210" must not be shown as "(987) 654-3210".
-            homeCountryIso in NANP_COUNTRIES &&
+            country in NANP_COUNTRIES &&
                 !trimmed.startsWith("+") && digits.length == 10 && trimmed.all { it.isDigit() || it in " ()-" } -> {
                 "(${digits.substring(0, 3)}) ${digits.substring(3, 6)}-${digits.substring(6)}"
             }
-            homeCountryIso !in NANP_COUNTRIES && !trimmed.startsWith("+") &&
+            country !in NANP_COUNTRIES && !trimmed.startsWith("+") &&
                 digits.length >= 6 && trimmed.all { it.isDigit() || it in " ()-" } ->
-                runCatching { android.telephony.PhoneNumberUtils.formatNumber(trimmed, homeCountryIso) }
+                runCatching { android.telephony.PhoneNumberUtils.formatNumber(trimmed, country) }
                     .getOrNull() ?: trimmed
             else -> trimmed
         }
