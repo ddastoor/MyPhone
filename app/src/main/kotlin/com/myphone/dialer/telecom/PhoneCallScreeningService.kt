@@ -181,8 +181,21 @@ class PhoneCallScreeningService : CallScreeningService() {
                     isVipContact = isVip,
                     deliveryPassActive = deliveryPassActive,
                 )
+                val workContactSilenced = settings.workContactsQuietEnabled &&
+                    com.myphone.dialer.domain.telecom.WorkContactQuiet.shouldSilence(
+                        settings = settings,
+                        callerTags = container.contactTagsRepository.getTagsForNumber(rawHandle, defaultIso),
+                        isVipContact = isVip,
+                        isEmergencyNumber = PhoneNumberNormalizer.isEmergencyNumber(rawHandle),
+                        deliveryPassActive = deliveryPassActive,
+                        calledWithinRepeatWindow = container.blockedNumbersRepository.isRecentRepeatCaller(
+                            rawNumber = rawHandle,
+                            windowMillis = com.myphone.dialer.domain.telecom.WorkContactQuiet.REPEAT_WINDOW_MILLIS,
+                            defaultCountryIso = defaultIso,
+                        ),
+                    )
                 decision to allowResponse(
-                    silenceCall = silenceSpam || shieldSilenced || meetingSilenced || workSimQuietSilenced,
+                    silenceCall = silenceSpam || shieldSilenced || meetingSilenced || workSimQuietSilenced || workContactSilenced,
                 )
             }
         }

@@ -74,10 +74,33 @@ for m in re.finditer(r'<node [^>]*?text="([^"]*)"[^>]*?resource-id="([^"]*)"[^>]
         print(f"      {(text or desc)[:60]!r} | {rid.split('/')[-1]} | {bounds}")
 PY
 }
+# Why a flow lost the app: crashes, the activity in front, and the app's recent log lines.
+dump_diagnostics() {
+  echo "    Foreground: $(adb -s "$SERIAL" shell dumpsys activity activities 2>/dev/null | grep -m1 -E 'mResumedActivity|topResumedActivity' | tr -s ' ' | tr -d '\r')"
+  local crashes
+  crashes="$(adb -s "$SERIAL" logcat -d -b crash 2>/dev/null | tail -n 60)"
+  if [ -n "$crashes" ]; then
+    echo "    Crash buffer (last 60 lines):"
+    printf '%s\n' "$crashes" | sed 's/^/      /'
+    adb -s "$SERIAL" logcat -b crash -c >/dev/null 2>&1 || true
+  fi
+  echo "    Recent log lines for MyPhone / ActivityManager:"
+  adb -s "$SERIAL" logcat -d -t 600 2>/dev/null \
+    | grep -E 'com\.myphone\.dialer|AndroidRuntime|ActivityTaskManager: (START|Force)|ANR in' \
+    | tail -n 30 | sed 's/^/      /' || true
+}
+# Each flow starts from a clean screen: awake, unlocked, notification shade closed.
+reset_screen() {
+  adb -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  adb -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  adb -s "$SERIAL" shell cmd statusbar collapse >/dev/null 2>&1 || true
+  adb -s "$SERIAL" shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+}
 FLOW_FAILURES=0
 mapfile -t FLOWS < <(python3 -c "import yaml;print('\n'.join(yaml.safe_load(open('.maestro/config.yaml'))['flows']))" 2>/dev/null || ls .maestro/[0-9]*.yaml | xargs -n1 basename)
 for flow in "${FLOWS[@]}"; do
   name="${flow%.yaml}"
+  reset_screen
   if maestro --platform android --udid "$SERIAL" test \
       -e "TODAY_MMDD=$TODAY_MMDD" \
       --format=JUNIT \
@@ -89,6 +112,7 @@ for flow in "${FLOWS[@]}"; do
     echo "    FAILED $name"
     FLOW_FAILURES=$((FLOW_FAILURES + 1))
     dump_screen "$name"
+    dump_diagnostics
   fi
 done
 if (( FLOW_FAILURES > 0 )); then

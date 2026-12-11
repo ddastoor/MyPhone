@@ -1663,6 +1663,7 @@ fun MainPhoneScreen(
                     onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
                     onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
                     onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onSetWorkContactsQuietEnabled = viewModel::setWorkContactsQuietEnabled,
                     onSetNoSignalFallbackEnabled = viewModel::setNoSignalFallbackEnabled,
                     onSetResumeMusicAfterCallsEnabled = viewModel::setResumeMusicAfterCallsEnabled,
                     onSetClientCallCalendarLogEnabled = viewModel::setClientCallCalendarLogEnabled,

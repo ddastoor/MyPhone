@@ -1244,6 +1244,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
     }
 
+    fun setWorkContactsQuietEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setWorkContactsQuietEnabled(enabled)
+    }
+
     fun setNoSignalFallbackEnabled(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setNoSignalFallbackEnabled(enabled)
     }

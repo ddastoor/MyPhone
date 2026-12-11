@@ -44,6 +44,7 @@ class PhoneInCallService : InCallService() {
     private val durationNudgedMilestones = mutableSetOf<String>()
     private val audioAutomatedCallIds = mutableSetOf<String>()
     private val silencedCallIds = mutableSetOf<String>()
+    private val workQuietCallIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val selfSilencedSystemRingerCallIds = mutableSetOf<String>()
     private val selfSilencingInFlightCallIds = mutableSetOf<String>()
     private val handledDisconnectedCallIds = mutableSetOf<String>()
@@ -264,6 +265,30 @@ class PhoneInCallService : InCallService() {
                 defaultCountryIso = defaultIso,
             )
         }
+        // Work quiet hours: a Work contact who rang silently and wasn't answered gets "Off work right now".
+        val wasWorkQuiet = workQuietCallIds.remove(callId) ||
+            (removedSession != null && workQuietCallIds.remove(removedSession.id))
+        if (wasWorkQuiet && wasUnansweredRinging && app != null && settings != null &&
+            settings.workContactsQuietEnabled &&
+            focusShieldNotifiedCallIds.add(callId)
+        ) {
+            val rawHandle = removedSession?.number?.takeIf { it.isNotBlank() }
+                ?: call.details?.handle?.schemeSpecificPart
+            val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
+            val matchedContact = app.container.contactsRepository.lookupContactByNumber(rawHandle)
+            FocusShieldReplyHelper.handleShieldedSavedContactCall(
+                context = this,
+                rawNumber = rawHandle,
+                displayName = matchedContact?.displayName,
+                replyMessage = com.myphone.dialer.domain.telecom.WorkContactQuiet.AUTO_REPLY_MESSAGE,
+                strictFocusShieldActive = true,
+                autoReplyEnabled = true,
+                isSavedContact = true,
+                isSpam = removedSession?.spamAssessment?.isSpam == true || CallManager.isCallSpam(callId),
+                isVipContact = false,
+                defaultCountryIso = defaultIso,
+            )
+        }
         if (CallManager.uiState.value.primaryCall?.id == callId) {
             headsetAutoAnswerController?.cancel("call_removed")
         }
@@ -480,7 +505,21 @@ class PhoneInCallService : InCallService() {
         } else {
             false
         }
-        if (!emergencyBypass && (workSimSilenced || focusShieldSilenced || busyMeetingSilenced)) {
+        val workContactSilenced = !isTempAllowlisted && app != null && settings.workContactsQuietEnabled &&
+            com.myphone.dialer.domain.telecom.WorkContactQuiet.shouldSilence(
+                settings = settings,
+                callerTags = app.container.contactTagsRepository.getTagsForNumber(primaryCall.number, defaultIso),
+                isVipContact = isVip,
+                isEmergencyNumber = isEmergency,
+                deliveryPassActive = deliveryPassActive,
+                calledWithinRepeatWindow = app.container.blockedNumbersRepository.isRecentRepeatCaller(
+                    rawNumber = primaryCall.number,
+                    windowMillis = com.myphone.dialer.domain.telecom.WorkContactQuiet.REPEAT_WINDOW_MILLIS,
+                    defaultCountryIso = defaultIso,
+                ),
+            )
+        if (workContactSilenced) workQuietCallIds.add(primaryCall.id)
+        if (!emergencyBypass && (workSimSilenced || focusShieldSilenced || busyMeetingSilenced || workContactSilenced)) {
             silencedCallIds.add(primaryCall.id)
             silenceSystemRingerSafely()
             stopRingingHelpers()
