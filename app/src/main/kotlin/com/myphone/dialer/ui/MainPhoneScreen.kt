@@ -119,6 +119,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -448,12 +449,18 @@ fun MainPhoneScreen(
         }
     }
 
-    DisposableEffect(mainLifecycleOwner, settings, subDestination) {
+    // Registered once per lifecycle owner: re-adding the observer on every settings change would
+    // replay ON_RESUME and wrongly consume an in-flight picker / biometric launch.
+    val latestSettingsForRelock by rememberUpdatedState(settings)
+    val latestSubDestinationForRelock by rememberUpdatedState(subDestination)
+    DisposableEffect(mainLifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 pendingAccidentalDialUndo = null
             }
             val relockProtectedHubs = {
+                val settings = latestSettingsForRelock
+                val subDestination = latestSubDestinationForRelock
                 unlockedBiometricHubs = emptySet()
                 if (settings.biometricLockPaymentLedger) {
                     showPaymentLedgerDialog = false

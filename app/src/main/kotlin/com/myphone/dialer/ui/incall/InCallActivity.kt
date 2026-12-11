@@ -135,6 +135,9 @@ class InCallActivity : ComponentActivity() {
             // Contact and calendar lookups hit providers and the database: keep them off the main
             // thread so the incoming-call screen draws at once. Keyed on the call and its number only.
             val matchedContact by produceState<PhoneContact?>(null, primaryCall?.id, primaryCall?.number) {
+                // A new caller (e.g. a waiting call becoming primary) must not show the last caller's
+                // contact while the lookup runs.
+                value = null
                 val number = primaryCall?.number
                 value = if (number.isNullOrBlank()) {
                     null
@@ -361,6 +364,10 @@ class InCallActivity : ComponentActivity() {
 
             LaunchedEffect(callState.hasActiveOrRingingCall, activeUnansweredPrompt) {
                 if (!callState.hasActiveOrRingingCall && activeUnansweredPrompt == null) {
+                    // Telecom reports "disconnected" a moment before the call is removed and the
+                    // "no answer" prompt is published: wait briefly so the screen doesn't close just
+                    // before the prompt would appear. A change to either key cancels this wait.
+                    kotlinx.coroutines.delay(CALL_END_GRACE_MILLIS)
                     finish()
                 }
             }
@@ -827,3 +834,6 @@ class InCallActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 }
+
+/** How long the call screen stays after the last call ends, so a "no answer" prompt can arrive. */
+private const val CALL_END_GRACE_MILLIS = 900L

@@ -194,7 +194,9 @@ fun DialpadSheet(
     }
     val parsedClip = remember(clipText) { SmartDialClipParser.parse(clipText) }
     val parsedClips = remember(clipText) { SmartDialClipParser.parseAll(clipText) }
-    val numberInspection = remember(input, defaultCountryIso, nowMillisProvider()) {
+    // Recomputed when the minute changes, not on every recomposition.
+    val nowMinute = nowMillisProvider() / 60_000L
+    val numberInspection = remember(input, defaultCountryIso, nowMinute) {
         if (input.isBlank()) null
         else DialpadNumberInspector.inspect(
             rawNumber = input,
@@ -202,7 +204,7 @@ fun DialpadSheet(
             nowMillis = nowMillisProvider(),
         )
     }
-    val tzGuard = remember(input, defaultCountryIso, userZoneId, nowMillisProvider()) {
+    val tzGuard = remember(input, defaultCountryIso, userZoneId, nowMinute) {
         CountryTimeZoneResolver.evaluateForNumber(
             rawNumber = input,
             defaultCountryIso = defaultCountryIso,

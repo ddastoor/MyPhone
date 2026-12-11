@@ -336,10 +336,11 @@ class WorkspaceIntegrationsUiTest {
             shadowOf(app).grantPermissions(Manifest.permission.READ_CALENDAR)
             vm.refreshCalendarContext()
 
-            val deadline = System.currentTimeMillis() + 3_000L
+            val deadline = System.currentTimeMillis() + 15_000L
             while (vm.upcomingMeetingDialIn.value == null && System.currentTimeMillis() < deadline) {
                 Thread.sleep(20L)
             }
+            org.junit.Assert.assertNotNull("Timed out waiting for the meeting dial-in to load", vm.upcomingMeetingDialIn.value)
             composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("next_meeting_dialin_card").assertIsDisplayed()
@@ -568,7 +569,7 @@ class WorkspaceIntegrationsUiTest {
         composeRule.setContent {
             MyPhoneTheme(dynamicColor = false) {
                 RecentsScreen(
-                    groupedCalls = CallLogGrouper.group(entries),
+                    groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(entries),
                     activeFilter = RecentsFilter.ALL,
                     onSelectFilter = {},
                     onCallNumber = {},
@@ -1120,7 +1121,7 @@ class WorkspaceIntegrationsUiTest {
             assertEquals(listOf(Manifest.permission.READ_CALENDAR), requestedPermissions)
             composeRule.onNodeWithTag("settings_calendar_context_dialog").assertDoesNotExist()
 
-            val deadline = System.currentTimeMillis() + 3_000L
+            val deadline = System.currentTimeMillis() + 15_000L
             while ((!vm.hasCalendarPermission.value ||
                     vm.todayCalendarEvents.value.size < 2 ||
                     vm.upcomingMeetingDialIn.value == null) &&
@@ -1128,6 +1129,7 @@ class WorkspaceIntegrationsUiTest {
             ) {
                 Thread.sleep(20L)
             }
+            org.junit.Assert.assertNotNull("Timed out waiting for calendar context to load", vm.upcomingMeetingDialIn.value)
             composeRule.waitForIdle()
 
             withShortDialogIdleTimeout {

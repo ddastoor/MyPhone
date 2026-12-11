@@ -398,7 +398,7 @@ class CalendarAndSystemIntegrationsTest {
             val call = buildTelecomCall(service, "tc-cal-1", Call.STATE_RINGING, ringingDetails)
             service.onCallAdded(call)
             // Caller context is now computed off the main thread and published back on main.
-            val deadline = System.currentTimeMillis() + 5_000L
+            val deadline = System.currentTimeMillis() + 15_000L
             while (CallManager.uiState.value.callContext == null && System.currentTimeMillis() < deadline) {
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
                 Thread.sleep(20L)

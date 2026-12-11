@@ -254,7 +254,7 @@ class ProductivityFeaturesUiTest {
                     )
                 } else {
                     RecentsScreen(
-                        groupedCalls = CallLogGrouper.group(entries),
+                        groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(entries),
                         activeFilter = RecentsFilter.ALL,
                         onSelectFilter = {},
                         onCallNumber = {},

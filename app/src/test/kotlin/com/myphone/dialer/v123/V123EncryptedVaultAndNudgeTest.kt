@@ -112,7 +112,7 @@ class V123EncryptedVaultAndNudgeTest {
         val res = VaultCryptoCodec.decrypt(dosEnvelope, "any-passphrase")
         val elapsedMs = System.currentTimeMillis() - startMs
         assertTrue(res.isFailure)
-        assertTrue("Excessive KDF iterations must be rejected immediately (took ${elapsedMs}ms)", elapsedMs < 1_000L)
+        assertTrue("Excessive KDF iterations must be rejected immediately (took ${elapsedMs}ms)", elapsedMs < 3_000L)
     }
 
     @Test

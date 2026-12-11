@@ -75,9 +75,15 @@ data class GroupedCallLogItem(
     val entries: List<CallLogEntry>,
     val count: Int,
     val dayBucket: DayBucket,
+    /**
+     * Identity that survives a call-log refresh (set by [CallLogGrouper.group]): after a call, MyPhone's
+     * own row is replaced by Android's row with a new id and timestamp, which must not close an open
+     * row menu or jump the list.
+     */
+    val stableKey: String? = null,
 ) {
     val key: String
-        get() = "${primaryEntry.id}_${primaryEntry.timestampMillis}_${entries.size}"
+        get() = stableKey ?: "${primaryEntry.id}_${primaryEntry.timestampMillis}_${entries.size}"
 }
 
 /**
@@ -117,6 +123,13 @@ object CallLogGrouper {
         if (entries.isEmpty()) return emptyList()
         val sorted = entries.sortedByDescending { it.timestampMillis }
         val result = mutableListOf<GroupedCallLogItem>()
+        val ordinals = HashMap<String, Int>()
+        fun stableKeyFor(number: String, type: CallDirectionType, bucket: DayBucket): String {
+            val base = "$number|$type|$bucket"
+            val ordinal = ordinals[base] ?: 0
+            ordinals[base] = ordinal + 1
+            return "$base|$ordinal"
+        }
 
         var currentGroup = mutableListOf<CallLogEntry>()
         var currentKey: String? = null
@@ -140,6 +153,7 @@ object CallLogGrouper {
                             entries = currentGroup.toList(),
                             count = currentGroup.size,
                             dayBucket = currentBucket,
+                            stableKey = stableKeyFor(currentKey.orEmpty(), currentGroup.first().type, currentBucket),
                         )
                     )
                 }
@@ -156,6 +170,7 @@ object CallLogGrouper {
                     entries = currentGroup.toList(),
                     count = currentGroup.size,
                     dayBucket = currentBucket,
+                    stableKey = stableKeyFor(currentKey.orEmpty(), currentGroup.first().type, currentBucket),
                 )
             )
         }

@@ -300,7 +300,7 @@ class VideoCallLaunchFixUiTest {
                 CompositionLocalProvider(LocalContext provides recCtx) {
                     MyPhoneTheme(dynamicColor = false) {
                         RecentsScreen(
-                            groupedCalls = CallLogGrouper.group(entries),
+                            groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(entries),
                             activeFilter = RecentsFilter.ALL,
                             onSelectFilter = {},
                             onCallNumber = { callClicks++ },
@@ -400,7 +400,7 @@ class VideoCallLaunchFixUiTest {
                 CompositionLocalProvider(LocalContext provides recCtx) {
                     MyPhoneTheme(dynamicColor = false) {
                         RecentsScreen(
-                            groupedCalls = CallLogGrouper.group(entries),
+                            groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(entries),
                             activeFilter = RecentsFilter.ALL,
                             onSelectFilter = {},
                             onCallNumber = { callClicks++ },
@@ -494,7 +494,7 @@ class VideoCallLaunchFixUiTest {
                 CompositionLocalProvider(LocalContext provides recCtx) {
                     MyPhoneTheme(dynamicColor = false) {
                         RecentsScreen(
-                            groupedCalls = CallLogGrouper.group(entries),
+                            groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(entries),
                             activeFilter = RecentsFilter.ALL,
                             onSelectFilter = {},
                             onCallNumber = { callClicks++ },
@@ -562,7 +562,7 @@ class VideoCallLaunchFixUiTest {
                 CompositionLocalProvider(LocalContext provides recCtx) {
                     MyPhoneTheme(dynamicColor = false) {
                         RecentsScreen(
-                            groupedCalls = CallLogGrouper.group(entries),
+                            groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(entries),
                             activeFilter = RecentsFilter.ALL,
                             onSelectFilter = {},
                             onCallNumber = { callClicks++ },

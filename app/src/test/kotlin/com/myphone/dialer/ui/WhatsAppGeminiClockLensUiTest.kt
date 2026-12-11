@@ -467,7 +467,7 @@ class WhatsAppGeminiClockLensUiTest {
             MyPhoneTheme(dynamicColor = false) {
                 if (!showVoicemail) {
                     RecentsScreen(
-                        groupedCalls = CallLogGrouper.group(entries),
+                        groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(entries),
                         activeFilter = RecentsFilter.ALL,
                         onSelectFilter = {},
                         onCallNumber = {},
@@ -677,10 +677,11 @@ class WhatsAppGeminiClockLensUiTest {
 
             val vm = MainViewModel(app)
             vm.refreshCalendarContext()
-            val deadline = System.currentTimeMillis() + 3_000L
+            val deadline = System.currentTimeMillis() + 15_000L
             while (vm.upcomingMeetingDialIn.value == null && System.currentTimeMillis() < deadline) {
                 Thread.sleep(20L)
             }
+            org.junit.Assert.assertNotNull("Timed out waiting for the meeting dial-in to load", vm.upcomingMeetingDialIn.value)
 
             mutableLastCompleted.value = CompletedCallFollowUp(
                 number = "+14155550101",

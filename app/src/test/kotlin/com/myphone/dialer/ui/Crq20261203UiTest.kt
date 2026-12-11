@@ -217,7 +217,7 @@ class Crq20261203UiTest {
         composeRule.setContent {
             MyPhoneTheme(dynamicColor = false) {
                 RecentsScreen(
-                    groupedCalls = CallLogGrouper.group(CallLogGrouper.filterEntries(entries, activeFilter)),
+                    groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(CallLogGrouper.filterEntries(entries, activeFilter)),
                     activeFilter = activeFilter,
                     onSelectFilter = { activeFilter = it },
                     onCallNumber = {},
@@ -311,7 +311,7 @@ class Crq20261203UiTest {
         composeRule.setContent {
             MyPhoneTheme(dynamicColor = false) {
                 RecentsScreen(
-                    groupedCalls = CallLogGrouper.group(CallLogGrouper.filterEntries(entries, activeFilter)),
+                    groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(CallLogGrouper.filterEntries(entries, activeFilter)),
                     activeFilter = activeFilter,
                     onSelectFilter = { activeFilter = it },
                     onCallNumber = {},

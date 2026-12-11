@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,11 +143,16 @@ fun UnansweredCallNoteOverlay(
         label = "sendNotePillCountdown",
     )
 
+    val latestPhase by rememberUpdatedState(phase)
+    val latestOnCancelAll by rememberUpdatedState(onCancelAll)
     LaunchedEffect(prompt.sessionId, phase) {
         if (phase == UnansweredNoteFlowPhase.PILL_COUNTDOWN) {
             startCountdownAnim = true
             delay(UnansweredOutgoingNotePolicy.PILL_TIMEOUT_MILLIS)
-            onCancelAll()
+            // A tap landing in the same frame as the timeout wins over the auto-dismiss.
+            if (latestPhase == UnansweredNoteFlowPhase.PILL_COUNTDOWN) {
+                latestOnCancelAll()
+            }
         }
     }
 

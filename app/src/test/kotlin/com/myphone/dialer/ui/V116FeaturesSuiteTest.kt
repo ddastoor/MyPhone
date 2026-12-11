@@ -443,7 +443,7 @@ class V116FeaturesSuiteTest {
             composeRule.setContent {
                 MyPhoneTheme(dynamicColor = false) {
                     RecentsScreen(
-                        groupedCalls = CallLogGrouper.group(listOf(entry)),
+                        groupedCalls = com.myphone.dialer.TestCallLogGrouping.group(listOf(entry)),
                         activeFilter = RecentsFilter.ALL,
                         onSelectFilter = {},
                         onCallNumber = {},

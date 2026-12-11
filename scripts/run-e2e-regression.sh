@@ -4,7 +4,21 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-export PATH="$HOME/.local/bin:${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools:${ANDROID_HOME:-$HOME/Android/Sdk}/emulator:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.maestro/bin:${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools:${ANDROID_HOME:-$HOME/Android/Sdk}/emulator:$PATH"
+
+# Polls a shell condition instead of sleeping a fixed time: fast emulators move on at once, slow
+# (cold KVM, CI) ones get up to the timeout. Usage: wait_until <seconds> <command...>
+wait_until() {
+  local timeout_s="$1"; shift
+  local deadline=$((SECONDS + timeout_s))
+  while (( SECONDS < deadline )); do
+    if "$@" >/dev/null 2>&1; then return 0; fi
+    sleep 0.5
+  done
+  return 1
+}
+telecom_mentions() { adb -s "$SERIAL" shell dumpsys telecom 2>/dev/null | grep -q "$1"; }
+incall_visible() { adb -s "$SERIAL" shell dumpsys window windows 2>/dev/null | grep -q "InCallActivity"; }
 
 VERSION_NAME="$(grep -E '^VERSION_NAME=' version.properties | cut -d= -f2- | tr -d '[:space:]')"
 APK_PATH="${1:-dist/MyPhone-v${VERSION_NAME}.apk}"
@@ -55,7 +69,12 @@ echo "==> Running Live Virtual GSM Cellular Modem, AlarmManager & Telecom Integr
 # 1. Blocked 140* telemarketer incoming call (created in 03_delivery_pass_and_spam_rules.yaml)
 echo "==> [GSM Test 1] Incoming +911409998888 must be blocked by 140* and must NOT emit Follow-Up card..."
 adb -s "$SERIAL" emu gsm call +911409998888
-sleep 3
+# Wait until Telecom has actually seen the call, so "not ringing" below really means blocked.
+if ! wait_until 20 telecom_mentions 1409998888; then
+  echo "ERROR: Telecom never registered the incoming test call +911409998888" >&2
+  exit 1
+fi
+sleep 2
 adb -s "$SERIAL" shell dumpsys telecom > "$REPORT_DIR/telecom_blocked.txt" 2>/dev/null || true
 if grep -E "Call\{" "$REPORT_DIR/telecom_blocked.txt" | grep -qiE "RINGING|ACTIVE"; then
   echo "ERROR: Expected +911409998888 to be blocked, but active/ringing call still present!" >&2
@@ -84,7 +103,7 @@ fi
 # 2. Allowed incoming call from saved contact Khushnaz E2E (+919811122233)
 echo "==> [GSM Test 2] Incoming saved-contact call should bind InCallService & InCallActivity..."
 adb -s "$SERIAL" emu gsm call +919811122233
-sleep 3
+wait_until 20 incall_visible || true
 adb -s "$SERIAL" shell dumpsys telecom > "$REPORT_DIR/telecom_ringing.txt" 2>/dev/null || true
 adb -s "$SERIAL" shell dumpsys window windows > "$REPORT_DIR/window_ringing.txt" 2>/dev/null || true
 adb -s "$SERIAL" shell "uiautomator dump /sdcard/ui_ringing.xml >/dev/null 2>&1 && cat /sdcard/ui_ringing.xml" > "$REPORT_DIR/ui_ringing.xml" 2>/dev/null || true
@@ -102,7 +121,7 @@ sleep 2
 # 3. Outgoing call via ACTION_CALL
 echo "==> [GSM Test 3] Outgoing call via ACTION_CALL should launch InCallScreen and emit Follow-Up card..."
 adb -s "$SERIAL" shell am start -a android.intent.action.CALL -d tel:+919822233344
-sleep 1
+wait_until 20 incall_visible || true
 adb -s "$SERIAL" shell dumpsys window windows > "$REPORT_DIR/window_outgoing.txt" 2>/dev/null || true
 adb -s "$SERIAL" shell dumpsys telecom > "$REPORT_DIR/telecom_outgoing.txt" 2>/dev/null || true
 adb -s "$SERIAL" shell "uiautomator dump /sdcard/ui_outgoing.xml >/dev/null 2>&1 && cat /sdcard/ui_outgoing.xml" > "$REPORT_DIR/ui_outgoing.xml" 2>/dev/null || true
@@ -135,7 +154,7 @@ adb -s "$SERIAL" exec-out screencap -p > "$REPORT_DIR/after_single_delete.png"
 # 4. OS AlarmManager check for Callback Reminder scheduled in Flow 04 (without Calendar)
 echo "==> [OS Test 4] Verifying Callback Reminder AlarmManager registration..."
 adb -s "$SERIAL" shell dumpsys alarm > "$REPORT_DIR/alarm_dump.txt" 2>/dev/null || true
-if ! grep -qiE "TRIGGER_CALLBACK_REMINDER|com\.myphone\.dialer" "$REPORT_DIR/alarm_dump.txt"; then
+if ! grep -qE "TRIGGER_CALLBACK_REMINDER" "$REPORT_DIR/alarm_dump.txt"; then
   echo "ERROR: Expected TRIGGER_CALLBACK_REMINDER alarm registered for com.myphone.dialer in dumpsys alarm!" >&2
   exit 1
 fi

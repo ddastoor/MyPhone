@@ -182,7 +182,8 @@ fun CallbackReminderDialog(
     onLaunchCalendarReminderWithRecurrence: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long, recurrence: CallbackReminderRecurrence) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
-    var noteText by remember(phoneNumber, initialNote) { mutableStateOf(initialNote) }
+    // Keyed on the number only: a refresh that updates the note must not wipe what the user is typing.
+    var noteText by remember(phoneNumber) { mutableStateOf(initialNote) }
     var talkingPointText by remember(phoneNumber) { mutableStateOf("") }
     var selectedPreset by remember { mutableStateOf(CallbackPreset.FIFTEEN_MIN) }
     var selectedCalendarSuggestion by remember { mutableStateOf<CalendarCallbackSuggestion?>(null) }

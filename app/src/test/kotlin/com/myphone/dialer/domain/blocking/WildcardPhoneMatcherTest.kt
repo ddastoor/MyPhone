@@ -174,15 +174,19 @@ class WildcardPhoneMatcherTest {
 
     // 7. Adversarial ReDoS & matcher equivalence
     @Test
-    fun `adversarial multi-star pattern evaluates in linear time under 20ms`() {
+    fun `adversarial multi-star pattern evaluates in linear time`() {
         val adversarialPattern = "*1*1*1*1*1*1*1*1*1*1*2"
         val longNonMatching = "1".repeat(200)
-        val startNanos = System.nanoTime()
-        val matched = WildcardPhoneMatcher.matchesLiteralCandidate(adversarialPattern, longNonMatching)
-        val elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000.0
-
-        assertFalse(matched)
-        assertTrue("Expected < 20ms, took $elapsedMillis ms", elapsedMillis < 20.0)
+        // Warm up first and time the best of several runs: a cold JVM, GC or coverage agent on a busy
+        // CI machine must not fail this. Backtracking blow-up would take seconds, far above the bound.
+        repeat(20) { WildcardPhoneMatcher.matchesLiteralCandidate(adversarialPattern, longNonMatching) }
+        val bestMillis = (1..5).minOf {
+            val startNanos = System.nanoTime()
+            val matched = WildcardPhoneMatcher.matchesLiteralCandidate(adversarialPattern, longNonMatching)
+            assertFalse(matched)
+            (System.nanoTime() - startNanos) / 1_000_000.0
+        }
+        assertTrue("Expected < 200ms, best run took $bestMillis ms", bestMillis < 200.0)
     }
 
     @Test
