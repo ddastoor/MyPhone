@@ -91,7 +91,8 @@ tags:
 # Jump with Settings search: on a small phone at large font sizes the list is very long.
 - tapOn:
     id: "settings_search_input"
-- inputText: "VIP"
+# "escalation" only matches the VIP section ("VIP" also matches the long Sounds & calling one).
+- inputText: "escalation"
 - hideKeyboard
 - scrollUntilVisible:
     element: "VIP & call priority"

@@ -34,8 +34,14 @@ tags:
 - assertVisible: "27AABCU9603R1ZM"
 - tapOn: "Close"
 # The closing dialog can briefly hide the main screen from Maestro: wait for the dialpad button.
-# The keyboard from the dialog's text fields can stay up over the tabs and dialpad button.
-- hideKeyboard
+# The keyboard from the dialog's text fields can stay up over the tabs and dialpad button
+# (Pixel). Only then: elsewhere hideKeyboard presses Back.
+- runFlow:
+    when:
+      notVisible:
+        id: "main_dialpad_fab"
+    commands:
+      - hideKeyboard
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:

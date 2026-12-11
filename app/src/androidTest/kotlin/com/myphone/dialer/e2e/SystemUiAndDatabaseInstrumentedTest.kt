@@ -52,13 +52,15 @@ class SystemUiAndDatabaseInstrumentedTest {
 
         // Dismiss any transient OS dialog if present (e.g. Android 16 permission/role chooser)
         device.waitForIdle(2_000L)
+        dismissSystemNotRespondingDialog()
         if (!device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 6_000L)) {
-            device.pressBack()
+            dismissSystemNotRespondingDialog()
+            if (!device.hasObject(By.pkg(context.packageName).depth(0))) device.pressBack()
         }
 
         assertTrue(
             "MyPhone package must come to foreground (current=${device.currentPackageName})",
-            device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 8_000L),
+            device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15_000L),
         )
         val searchHint = device.wait(Until.findObject(By.textContains("Search all & actions")), 8_000L)
         assertNotNull("Unified search bar placeholder must be visible on real Android OS", searchHint)
@@ -71,5 +73,19 @@ class SystemUiAndDatabaseInstrumentedTest {
             "MyPhone must remain healthy in foreground after closing notification shade",
             device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 5_000L),
         )
+    }
+
+    /**
+     * A freshly booted CI emulator often shows "System UI isn't responding" (package "android") over
+     * whatever was launched. Choose "Wait" so the test sees MyPhone rather than the system dialog.
+     */
+    private fun dismissSystemNotRespondingDialog() {
+        repeat(3) {
+            val wait = device.findObject(By.res("android:id/aerr_wait"))
+                ?: device.findObject(By.text("Wait")).takeIf { device.hasObject(By.textContains("isn't responding")) }
+                ?: return
+            wait.click()
+            device.waitForIdle(1_000L)
+        }
     }
 }
