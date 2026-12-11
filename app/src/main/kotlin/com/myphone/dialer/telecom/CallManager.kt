@@ -1270,7 +1270,11 @@ object CallManager {
         if (handle == null) return null
         // Android 11+ maps a call's phone account to its SIM directly; the account id is an ICCID on
         // many phones, which apps can no longer read from SubscriptionInfo.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val canReadPhoneState = androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.READ_PHONE_STATE,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && canReadPhoneState) {
             runCatchingLogged {
                 context.getSystemService(android.telephony.TelephonyManager::class.java)
                     ?.getSubscriptionId(handle)

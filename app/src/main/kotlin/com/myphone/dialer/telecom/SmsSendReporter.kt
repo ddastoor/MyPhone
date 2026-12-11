@@ -97,7 +97,11 @@ object SmsSendReporter {
             .setPublicVersion(publicVersion)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
-        runCatchingLogged { NotificationManagerCompat.from(context).notify(notificationId, notification) }
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Notifications are off for MyPhone: nothing more to do.
+        }
     }
 }
 

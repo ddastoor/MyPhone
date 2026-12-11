@@ -1,6 +1,9 @@
 package com.myphone.dialer.telecom
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.telephony.TelephonyManager
 import com.myphone.dialer.system.runCatchingLogged
 
@@ -21,8 +24,12 @@ object VoicemailNumberResolver {
         return custom.ifEmpty { null }
     }
 
-    fun carrierVoicemailNumber(context: Context): String? = runCatchingLogged {
-        @Suppress("MissingPermission")
-        context.getSystemService(TelephonyManager::class.java)?.voiceMailNumber?.trim()?.takeIf { it.isNotEmpty() }
-    }.getOrNull()
+    fun carrierVoicemailNumber(context: Context): String? {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) return null
+        return runCatchingLogged {
+            context.getSystemService(TelephonyManager::class.java)?.voiceMailNumber?.trim()?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
 }
