@@ -28,6 +28,11 @@ tags:
     id: "lens_hub_parse_button"
 - assertVisible: "Import Scanned Contact"
 - assertVisible: "Rohan Desai"
+# The UPI ID is the last field: below the fold on a small phone.
+- scrollUntilVisible:
+    element: "rohan@okicici"
+    direction: DOWN
+    timeout: 10000
 - assertVisible: "rohan@okicici"
 - tapOn:
     id: "shared_import_save_button"

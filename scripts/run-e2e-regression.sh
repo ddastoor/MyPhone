@@ -18,6 +18,11 @@ wait_until() {
   return 1
 }
 telecom_mentions() { adb -s "$SERIAL" shell dumpsys telecom 2>/dev/null | grep -q "$1"; }
+# Newer Android masks numbers in dumpsys telecom; the call log shows the call either way.
+call_logged() {
+  adb -s "$SERIAL" shell content query --uri content://call_log/calls --projection number 2>/dev/null | grep -q "$1"
+}
+call_seen() { telecom_mentions "$1" || call_logged "$1"; }
 incall_visible() { adb -s "$SERIAL" shell dumpsys window windows 2>/dev/null | grep -q "InCallActivity"; }
 screen_contains() {
   adb -s "$SERIAL" shell uiautomator dump /sdcard/e2e_probe.xml >/dev/null 2>&1 &&
@@ -131,8 +136,14 @@ echo "==> Running Live Virtual GSM Cellular Modem, AlarmManager & Telecom Integr
 echo "==> [GSM Test 1] Incoming +911409998888 must be blocked by 140* and must NOT emit Follow-Up card..."
 adb -s "$SERIAL" emu gsm call +911409998888
 # Wait until Telecom has actually seen the call, so "not ringing" below really means blocked.
-if ! wait_until 20 telecom_mentions 1409998888; then
+if ! wait_until 30 call_seen 1409998888; then
   echo "ERROR: Telecom never registered the incoming test call +911409998888" >&2
+  echo "    Emulator modem calls: $(adb -s "$SERIAL" emu gsm list 2>&1 | tr '\r\n' '  ')" >&2
+  echo "    Latest call log rows:" >&2
+  adb -s "$SERIAL" shell content query --uri content://call_log/calls --projection number:type:date 2>&1 | tail -n 5 | sed 's/^/      /' >&2
+  echo "    Telecom (last 40 lines):" >&2
+  adb -s "$SERIAL" shell dumpsys telecom 2>&1 | grep -iE "call|1409|screen" | tail -n 40 | sed 's/^/      /' >&2
+  dump_diagnostics
   exit 1
 fi
 sleep 2
