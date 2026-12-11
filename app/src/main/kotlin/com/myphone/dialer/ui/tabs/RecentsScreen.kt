@@ -1937,7 +1937,7 @@ private fun ActiveRemindersSection(
                     IconButton(
                         onClick = { onCallReminder(reminder) },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(40.dp)
                             .testTag("recents_reminder_call_${reminder.id}"),
                     ) {
                         Icon(Icons.Rounded.Call, contentDescription = "Call now", modifier = Modifier.size(18.dp))
@@ -1945,7 +1945,7 @@ private fun ActiveRemindersSection(
                     IconButton(
                         onClick = { onSnoozeReminder(reminder.id) },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(40.dp)
                             .testTag("recents_reminder_snooze_${reminder.id}"),
                     ) {
                         Icon(Icons.Rounded.Snooze, contentDescription = "Snooze 15m", modifier = Modifier.size(18.dp))
@@ -1954,7 +1954,7 @@ private fun ActiveRemindersSection(
                         IconButton(
                             onClick = { onAddReminderToCalendar(reminder) },
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(40.dp)
                                 .testTag("recents_reminder_calendar_${reminder.id}"),
                         ) {
                             Icon(Icons.Rounded.Event, contentDescription = "Add to Calendar", modifier = Modifier.size(18.dp))
@@ -1963,7 +1963,7 @@ private fun ActiveRemindersSection(
                     IconButton(
                         onClick = { onCompleteReminder(reminder.id) },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(40.dp)
                             .testTag("recents_reminder_done_${reminder.id}"),
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = "Done", modifier = Modifier.size(18.dp))

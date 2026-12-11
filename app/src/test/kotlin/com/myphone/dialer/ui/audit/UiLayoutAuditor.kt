@@ -18,10 +18,11 @@ import androidx.compose.ui.unit.toSize
  *   container that could bring the rest into view.
  * - UNREACHABLE: an element (partly) outside its window with no scrolling container around it.
  * - SMALL_TARGET: a tappable element smaller than [minTouchTargetDp] in either direction.
+ * - UNLABELED: a tappable element with no text and no content description (TalkBack reads nothing).
  */
 object UiLayoutAuditor {
 
-    enum class Kind { TEXT_CUT, CLIPPED, UNREACHABLE, SMALL_TARGET }
+    enum class Kind { TEXT_CUT, CLIPPED, UNREACHABLE, SMALL_TARGET, UNLABELED }
 
     data class Issue(val kind: Kind, val element: String, val detail: String) {
         override fun toString(): String = "$kind  $element  ($detail)"
@@ -161,7 +162,12 @@ object UiLayoutAuditor {
             )
         }
 
-        // 4. Tap targets.
+        // 4. Screen-reader label for tappable elements.
+        if (isClickable && !isEditable && text.isNullOrBlank() && !hasLabel(node)) {
+            issues += Issue(Kind.UNLABELED, label, "tappable, but TalkBack has nothing to read")
+        }
+
+        // 5. Tap targets.
         if (isClickable && !isEditable) {
             val w = unclipped.width / density
             val h = unclipped.height / density
@@ -177,10 +183,21 @@ object UiLayoutAuditor {
         return if (action(results)) results.firstOrNull() else null
     }
 
+    /** Text or content description on the node or anything inside it. */
+    private fun innerLabel(node: SemanticsNode): String? {
+        node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        for (child in node.children) innerLabel(child)?.let { return it }
+        return null
+    }
+
+    private fun hasLabel(node: SemanticsNode): Boolean = innerLabel(node) != null
+
     private fun describe(node: SemanticsNode, text: String?): String {
         val tag = node.config.getOrNull(SemanticsProperties.TestTag)
-        val desc = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
-        val shown = text?.take(48) ?: desc?.take(48) ?: "(no text)"
+        val shown = (text?.takeIf { it.isNotBlank() } ?: innerLabel(node))?.take(48) ?: "(no label)"
         return if (tag != null) "\"$shown\" [$tag]" else "\"$shown\""
     }
 

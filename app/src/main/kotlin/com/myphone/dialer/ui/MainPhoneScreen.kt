@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -4594,20 +4595,26 @@ internal fun GooglePhoneSearchBar(
                     Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                 }
             } else {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                    border = myPhoneSubtleBorder(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                // Small pill, but a full-height touch area around it (opens Settings).
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .heightIn(min = 40.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onOpenSettings),
                 ) {
-                    Text(
-                        text = "v${BuildConfig.VERSION_NAME}",
-                        style = NumberLabelStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        border = myPhoneSubtleBorder(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            style = NumberLabelStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.width(2.dp))
                 IconButton(
@@ -4619,7 +4626,7 @@ internal fun GooglePhoneSearchBar(
                         }
                     },
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(40.dp)
                         .testTag("search_bar_lens_button"),
                 ) {
                     Icon(

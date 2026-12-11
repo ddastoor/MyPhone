@@ -135,7 +135,13 @@ abstract class UiLayoutAuditTests {
         UiLayoutAuditor.Kind.TEXT_CUT,
         UiLayoutAuditor.Kind.CLIPPED,
         UiLayoutAuditor.Kind.UNREACHABLE,
+        UiLayoutAuditor.Kind.SMALL_TARGET,
+        UiLayoutAuditor.Kind.UNLABELED,
     )
+
+    /** Material's own bottom-sheet drag handle (32x48dp touch area by design). */
+    private fun isAllowed(issue: UiLayoutAuditor.Issue) =
+        issue.kind == UiLayoutAuditor.Kind.SMALL_TARGET && issue.element.startsWith("\"Drag handle\"")
 
     private var checkedElements = 0
 
@@ -149,7 +155,7 @@ abstract class UiLayoutAuditTests {
                 issues.forEach { append("   ").append(it).append('\n') }
             },
         )
-        val failing = issues.filter { it.kind in failOn }
+        val failing = issues.filter { it.kind in failOn && !isAllowed(it) }
         if (failing.isNotEmpty()) {
             fail("$screen @ $viewport has layout defects:\n" + failing.joinToString("\n") { "  $it" })
         }

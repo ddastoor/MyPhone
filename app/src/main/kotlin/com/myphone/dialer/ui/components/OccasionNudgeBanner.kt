@@ -144,7 +144,7 @@ fun OccasionNudgeBanner(
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 40.dp)
                                 .testTag("occasion_call_${occasion.contact.id}"),
                         ) {
                             Icon(
@@ -172,7 +172,7 @@ fun OccasionNudgeBanner(
                             border = myPhoneSubtleBorder(MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 40.dp)
                                 .testTag("occasion_whatsapp_wish_${occasion.contact.id}"),
                         ) {
                             Icon(
