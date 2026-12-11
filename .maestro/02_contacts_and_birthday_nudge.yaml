@@ -62,6 +62,12 @@ tags:
     direction: DOWN
 - assertVisible: "VIP E2E client"
 - tapOn: "Cancel"
+# Back on the contact's sheet (if it stayed open): close it to reach the tabs.
+- runFlow:
+    when:
+      visible: "Edit contact"
+    commands:
+      - pressKey: back
 # The closing dialog can briefly hide the main screen from Maestro: wait for the tabs.
 - waitForAnimationToEnd
 - extendedWaitUntil:

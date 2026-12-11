@@ -39,6 +39,12 @@ tags:
 - assertVisible: "Google Drive Backup & Restore"
 - assertVisible:
     id: "backup_category_checkbox_BLOCKING_AND_SPAM"
+# Below the fold on a small phone at large font sizes.
+- scrollUntilVisible:
+    element:
+      id: "drive_hub_passphrase_input"
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: "drive_hub_passphrase_input"
 - inputText: "short"

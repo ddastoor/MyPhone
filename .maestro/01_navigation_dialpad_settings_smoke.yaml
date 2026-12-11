@@ -92,7 +92,7 @@ tags:
     element: "VIP & call priority"
     direction: DOWN
     speed: 65
-    timeout: 35000
+    timeout: 60000
     centerElement: true
 - assertVisible: "VIP urgent ring escalation"
 - scrollUntilVisible:

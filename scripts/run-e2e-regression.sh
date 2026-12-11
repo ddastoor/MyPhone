@@ -120,8 +120,9 @@ for flow in "${FLOWS[@]}"; do
   fi
 done
 if (( FLOW_FAILURES > 0 )); then
-  echo "ERROR: $FLOW_FAILURES Maestro flow(s) failed" >&2
-  exit 1
+  # Keep going: the live call checks below test call handling on the device even when a UI flow
+  # failed (they only need flows 02 and 03's contact and block rule). The run still fails at the end.
+  echo "ERROR: $FLOW_FAILURES Maestro flow(s) failed; running the live call checks anyway" >&2
 fi
 
 echo "==> Running Live Virtual GSM Cellular Modem, AlarmManager & Telecom Integration Checks..."
@@ -241,4 +242,8 @@ if grep -q "com.myphone.dialer" "$REPORT_DIR/crash_log.txt"; then
   exit 1
 fi
 
+if (( FLOW_FAILURES > 0 )); then
+  echo "==> Live call checks PASSED, but $FLOW_FAILURES Maestro flow(s) failed (see above)." >&2
+  exit 1
+fi
 echo "==> Headless E2E Regression Suite PASSED! Reports: $MAESTRO_DIR/junit.xml & $REPORT_DIR/*.png"

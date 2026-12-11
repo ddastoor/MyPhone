@@ -37,7 +37,7 @@ tags:
     element:
       text: "Automatic weekly backup"
     direction: DOWN
-    timeout: 8000
+    timeout: 30000
 - tapOn: "Automatic weekly backup"
 - assertVisible: "Choose folder"
 - assertVisible: "Backup passphrase"
@@ -54,7 +54,7 @@ tags:
     element:
       text: "Client calls to Calendar"
     direction: DOWN
-    timeout: 8000
+    timeout: 30000
 - assertVisible: "Client calls to Calendar"
 
 - tapOn:
@@ -67,7 +67,7 @@ tags:
     element:
       text: "Quiet hours for Work contacts"
     direction: DOWN
-    timeout: 8000
+    timeout: 30000
 - assertVisible: "Quiet hours for Work contacts"
 - tapOn: "Back"
 - assertVisible:

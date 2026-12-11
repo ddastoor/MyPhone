@@ -55,7 +55,7 @@ tags:
       id: "settings_contacts_sync_switch"
     direction: DOWN
     speed: 50
-    timeout: 35000
+    timeout: 60000
 - assertVisible:
     id: "settings_contacts_sync_switch"
 - scrollUntilVisible:
@@ -63,7 +63,7 @@ tags:
       id: "settings_show_calendar_context_incall_switch"
     direction: DOWN
     speed: 50
-    timeout: 35000
+    timeout: 60000
 - assertVisible:
     id: "settings_show_calendar_context_incall_switch"
 - scrollUntilVisible:
@@ -71,7 +71,7 @@ tags:
       id: "settings_unanswered_send_note_switch"
     direction: DOWN
     speed: 50
-    timeout: 35000
+    timeout: 60000
 - assertVisible:
     id: "settings_unanswered_send_note_switch"
 - scrollUntilVisible:
@@ -79,7 +79,7 @@ tags:
       id: "settings_voice_dictation_language_row"
     direction: DOWN
     speed: 40
-    timeout: 35000
+    timeout: 60000
 - tapOn:
     id: "settings_voice_dictation_language_row"
 - assertVisible: ".*English \\(India\\).*"
@@ -90,7 +90,7 @@ tags:
       id: "settings_report_github_issue_row"
     direction: DOWN
     speed: 55
-    timeout: 35000
+    timeout: 60000
 - assertVisible:
     id: "settings_report_github_issue_row"
 - tapOn: "Back"

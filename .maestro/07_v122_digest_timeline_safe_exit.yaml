@@ -56,6 +56,12 @@ tags:
     id: "safe_exit_dialog"
 - tapOn:
     id: "safe_exit_preset_mom"
+# Below the fold on a small phone at large font sizes.
+- scrollUntilVisible:
+    element:
+      id: "safe_exit_ring_now_button"
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: "safe_exit_ring_now_button"
 - assertVisible:

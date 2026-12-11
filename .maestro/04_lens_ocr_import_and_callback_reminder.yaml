@@ -18,6 +18,12 @@ tags:
     id: "lens_hub_paste_input"
 - inputText: "Rohan Desai +919823456789 rohan@acme.in rohan@okicici"
 - hideKeyboard
+# Below the fold on a small phone at large font sizes.
+- scrollUntilVisible:
+    element:
+      id: "lens_hub_parse_button"
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: "lens_hub_parse_button"
 - assertVisible: "Import Scanned Contact"
