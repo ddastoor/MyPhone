@@ -7,8 +7,7 @@ import android.service.quicksettings.TileService
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
 import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 
 /**
  * Quick Settings Tile toggling manual Work SIM Quiet mode on or off so Work SIM
@@ -47,10 +46,8 @@ class WorkSimQuietTileService : TileService() {
                         )
                     } else {
                         val nextManual = !settings.workSimQuietManualEnabled
-                        runCatching {
-                            runBlocking(Dispatchers.IO) {
-                                app.container.settingsRepository.setWorkSimQuietManualEnabled(nextManual)
-                            }
+                        app.container.appScope.launch {
+                            runCatching { app.container.settingsRepository.setWorkSimQuietManualEnabled(nextManual) }
                         }
                         val updated = settings.copy(workSimQuietManualEnabled = nextManual)
                         updateTileStateForContext(

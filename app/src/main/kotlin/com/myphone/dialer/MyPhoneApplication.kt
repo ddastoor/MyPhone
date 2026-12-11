@@ -39,6 +39,10 @@ import com.myphone.dialer.telecom.QuickAliasReminderScheduler
 import com.myphone.dialer.telecom.SafeExitCallScheduler
 
 class AppContainer(application: Application) {
+    /** Outlives tiles/receivers that must not block the main thread on DataStore writes. */
+    val appScope: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
+    )
     val databaseHelper = AppDatabaseHelper(application)
     val settingsRepository = SettingsRepository(application)
     val calendarRepository = CalendarRepository(application)

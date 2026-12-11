@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <cloud-backup>
-        <!-- Google One / Google Drive system backup: SQLite Vault DB + DataStore preferences (voice_notes/ stays excluded) -->
+    <!-- Google One / Google Drive system backup: SQLite Vault DB + DataStore preferences (voice_notes/ stays excluded).
+         Only runs when Android can end-to-end encrypt it with the device screen lock, so call logs, notes and
+         contacts are never uploaded in a form readable by anyone but this device's owner. -->
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
         <include domain="database" path="." />
         <include domain="file" path="datastore/" />
     </cloud-backup>

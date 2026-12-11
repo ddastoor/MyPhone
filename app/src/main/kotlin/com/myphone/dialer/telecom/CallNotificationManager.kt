@@ -30,7 +30,10 @@ object CallNotificationManager {
     const val CHANNEL_INCOMING_CALL = "myphone_incoming_call_channel"
     const val CHANNEL_ONGOING_CALL = "myphone_ongoing_call_channel"
     const val CHANNEL_MISSED = "myphone_missed_channel"
-    const val CHANNEL_REMINDERS = "myphone_callback_reminders_channel"
+    // v2: the original reminders channel forced VISIBILITY_PUBLIC, which overrode the user's
+    // "hide sensitive lock-screen content" choice; channel visibility cannot be changed after creation.
+    const val LEGACY_CHANNEL_REMINDERS = "myphone_callback_reminders_channel"
+    const val CHANNEL_REMINDERS = "myphone_callback_reminders_v2"
     const val CALL_NOTIFICATION_ID = 1001
     const val REMINDER_NOTIFICATION_BASE_ID = 100_000
     const val FOCUS_SHIELD_NOTIFICATION_BASE_ID = 200_000
@@ -49,6 +52,7 @@ object CallNotificationManager {
 
         // Remove legacy sound-enabled channel so notification audio never competes with Telecom's Ringer
         runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_INCALL) }
+        runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_REMINDERS) }
 
         if (nm.getNotificationChannel(CHANNEL_INCOMING_CALL) == null) {
             val incomingChannel = NotificationChannel(
@@ -104,11 +108,24 @@ object CallNotificationManager {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build(),
                 )
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(remindersChannel)
         }
     }
+
+    /** Lock-screen stand-in that reveals neither who to call nor the private note text. */
+    private fun buildRedactedPublicVersion(context: Context, channelId: String, title: String): Notification =
+        NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_phone_notification)
+            .setContentTitle(title)
+            .setContentText("Unlock to see details")
+            .build()
+
+    /** Placing a call from a notification must not work from a locked phone. */
+    private fun unlockRequiredAction(title: String, intent: PendingIntent): NotificationCompat.Action =
+        NotificationCompat.Action.Builder(0, title, intent)
+            .setAuthenticationRequired(true)
+            .build()
 
     fun buildCallNotification(context: Context, call: ManagedCallUi): Notification {
         ensureChannels(context)
@@ -279,9 +296,10 @@ object CallNotificationManager {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(buildRedactedPublicVersion(context, CHANNEL_REMINDERS, "Callback reminder"))
             .setAutoCancel(true)
-            .addAction(0, "Call Now", callNowIntent)
+            .addAction(unlockRequiredAction("Call Now", callNowIntent))
             .addAction(0, "Snooze 15m", snoozeIntent)
             .build()
     }
@@ -429,9 +447,10 @@ object CallNotificationManager {
             .setContentIntent(contentPendingIntent)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(buildRedactedPublicVersion(context, CHANNEL_REMINDERS, "Ready to call"))
             .setAutoCancel(true)
-            .addAction(0, "Call Now", callNowPendingIntent)
+            .addAction(unlockRequiredAction("Call Now", callNowPendingIntent))
             .addAction(0, "Cancel", cancelPendingIntent)
             .build()
 

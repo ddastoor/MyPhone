@@ -284,6 +284,9 @@ object CallManager {
         val isAnswered = call.state == Call.STATE_ACTIVE || call.state == Call.STATE_HOLDING || connectTime > 0L
         val startedAt = details?.creationTimeMillis?.takeIf { it > 0L } ?: now
         val simLabel = resolveSimLabel(details?.accountHandle, context)
+        if (!isIncoming && DialerCallController.isEmergencyDialNumber(context, rawNumber)) {
+            EmergencyCallGuard.recordOutgoingEmergencyCall(context, now)
+        }
         val initialSpam = evaluateSpamForCall(call, context, isIncoming)
         val defaultIso = (context.applicationContext as? MyPhoneApplication)
             ?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
@@ -643,6 +646,10 @@ object CallManager {
         _uiState.value = _uiState.value.copy(isInCallKeypadOpen = open)
         (inCallService as? PhoneInCallService)?.updateProximityWakeLock()
     }
+
+    /** True when Telecom flags the tracked call as an emergency callback / network emergency call. */
+    fun isEmergencyRelatedCall(callId: String): Boolean =
+        EmergencyCallGuard.hasEmergencyProperty(trackedCalls[callId]?.details)
 
     private fun refreshState(context: Context) {
         val activeList = trackedCalls.values.filter {

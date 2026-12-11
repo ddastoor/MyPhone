@@ -21,6 +21,10 @@ class PhoneCallScreeningService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
         val rawHandle = callDetails.handle?.schemeSpecificPart ?: callDetails.handle?.toString()
         val isIncoming = CallBlockingEvaluator.isIncomingDirection(callDetails.callDirection)
+        if (isIncoming && EmergencyCallGuard.shouldBypassBlocking(this, callDetails, rawHandle)) {
+            respondToCall(callDetails, allowResponse())
+            return
+        }
         val accountHandle = runCatching { callDetails.accountHandle }.getOrNull()
         val accountId = accountHandle?.id
         val incomingSimLabel = if (accountHandle != null) {

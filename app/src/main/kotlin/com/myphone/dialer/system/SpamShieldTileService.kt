@@ -8,8 +8,7 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
 import com.myphone.dialer.widget.FollowUpWidgetProvider
 import com.myphone.dialer.widget.SpeedDialWidgetProvider
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 
 /**
  * Quick Settings Tile toggling 60-minute Strict Focus / Unknown Shield mode.
@@ -32,18 +31,19 @@ class SpamShieldTileService : TileService() {
                 if (!settings.guestDialerModeEnabled) {
                     val currentlyActive = settings.isStrictFocusShieldActive()
                     val nextActive = !currentlyActive
-                    runCatching {
-                        runBlocking(Dispatchers.IO) {
+                    applyTileState(qsTile, nextActive)
+                    val appContext = applicationContext
+                    app.container.appScope.launch {
+                        runCatching {
                             app.container.settingsRepository.setStrictFocusShield(
                                 enabled = nextActive,
                                 durationMillis = STRICT_SHIELD_DURATION_MILLIS,
                             )
                         }
+                        AppShortcutsPublisher.publish(appContext)
+                        SpeedDialWidgetProvider.updateAll(appContext)
+                        FollowUpWidgetProvider.updateAll(appContext)
                     }
-                    applyTileState(qsTile, nextActive)
-                    AppShortcutsPublisher.publish(applicationContext)
-                    SpeedDialWidgetProvider.updateAll(applicationContext)
-                    FollowUpWidgetProvider.updateAll(applicationContext)
                 }
             }
         }

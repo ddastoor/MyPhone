@@ -263,12 +263,16 @@ class SettingsRepository(
     val currentSettings: AppSettings
         get() = _settings.value
 
+    @Volatile
+    private var loadedFromDisk = false
+
     init {
         scope.launch {
             dataStore.data
                 .map(::mapPreferences)
                 .collect { mapped ->
                     _settings.value = mapped
+                    loadedFromDisk = true
                 }
         }
     }
@@ -277,6 +281,9 @@ class SettingsRepository(
      * Synchronous snapshot helper for system service callbacks (`CallScreeningService` / `InCallService`).
      */
     fun readSnapshotBlocking(): AppSettings {
+        // After the first DataStore emission the in-memory copy is authoritative (every write goes
+        // through updatePreference), so system callbacks never block the main thread again.
+        if (loadedFromDisk) return _settings.value
         return runCatching {
             runBlocking(Dispatchers.IO) {
                 mapPreferences(dataStore.data.first()).also { _settings.value = it }
@@ -738,6 +745,7 @@ class SettingsRepository(
     private suspend fun updatePreference(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         val updated = dataStore.edit(block)
         _settings.value = mapPreferences(updated)
+        loadedFromDisk = true
     }
 
     private fun mapPreferences(prefs: Preferences): AppSettings {

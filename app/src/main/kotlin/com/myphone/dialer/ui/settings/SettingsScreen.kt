@@ -1768,6 +1768,7 @@ fun SettingsScreen(
 
     if (showGoogleDriveBackupHub) {
         GoogleDriveBackupHubDialog(
+            secureWindow = settings.biometricLockVaultBackup,
             inventory = resolvedVaultInventory,
             backupStatus = vaultBackupNudge,
             onBackUpToGoogleDrive = { categories, pass ->

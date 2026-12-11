@@ -487,6 +487,7 @@ fun PaymentLedgerDialog(
     onExportCsv: (List<PaymentLedgerEntry>) -> Unit,
     prefillPayeeName: String = "",
     prefillPhone: String = "",
+    secureWindow: Boolean = false,
 ) {
     var payeeName by remember(prefillPayeeName) { mutableStateOf(prefillPayeeName) }
     var phone by remember(prefillPhone) { mutableStateOf(prefillPhone) }
@@ -496,7 +497,7 @@ fun PaymentLedgerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.large,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = secureFlagPolicy(secureWindow)),
         modifier = Modifier
             .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()

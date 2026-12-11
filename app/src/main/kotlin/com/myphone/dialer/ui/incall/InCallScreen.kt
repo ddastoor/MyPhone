@@ -2305,7 +2305,7 @@ fun InCallScreen(
                                     }
                                     IconButton(
                                         onClick = {
-                                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(snippet.value))
+                                            com.myphone.dialer.system.SensitiveClipboard.copy(context, snippet.label, snippet.value)
                                             Toast.makeText(context, "Copied ${snippet.label}", Toast.LENGTH_SHORT).show()
                                         },
                                         modifier = Modifier

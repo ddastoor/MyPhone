@@ -18,11 +18,16 @@ import com.myphone.dialer.domain.telecom.DialUriBuilder
 object AppShortcutsPublisher {
 
     const val MAX_SHORTCUTS = 4
+    private const val VOICE_MEMOS_SHORTCUT_ID = "pin_voice_memos_hub"
 
-    fun buildShortcuts(context: Context): List<ShortcutInfoCompat> {
+    /**
+     * @param guestModeOverride the Guest Dialer Mode value just written (DataStore may not have emitted it yet).
+     */
+    fun buildShortcuts(context: Context, guestModeOverride: Boolean? = null): List<ShortcutInfoCompat> {
         val app = context.applicationContext as? MyPhoneApplication
-        val shieldActive = app?.container?.settingsRepository?.currentSettings
-            ?.isStrictFocusShieldActive() ?: false
+        val currentSettings = app?.container?.settingsRepository?.currentSettings
+        val shieldActive = currentSettings?.isStrictFocusShieldActive() ?: false
+        val guestMode = guestModeOverride ?: currentSettings?.guestDialerModeEnabled ?: false
 
         val list = mutableListOf<ShortcutInfoCompat>()
 
@@ -39,6 +44,10 @@ object AppShortcutsPublisher {
                 )
                 .build()
         )
+
+        // Guest Dialer Mode hides contacts everywhere else; the launcher long-press menu must not
+        // reveal favorites, speed dials or the shield toggle to whoever is holding the phone.
+        if (guestMode) return list
 
         list.add(
             ShortcutInfoCompat.Builder(context, "shortcut_spam_shield")
@@ -98,12 +107,26 @@ object AppShortcutsPublisher {
         return list.take(MAX_SHORTCUTS)
     }
 
-    fun publish(context: Context): Boolean {
+    fun publish(context: Context, guestModeOverride: Boolean? = null): Boolean {
         return runCatching {
-            val shortcuts = buildShortcuts(context)
+            val shortcuts = buildShortcuts(context, guestModeOverride)
             ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+            refreshPinnedVoiceMemosShortcut(context)
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * A pinned Voice Memos shortcut carries the per-install internal token; after "Clear storage" or a
+     * restore that token changes, so re-issue the pinned shortcut with the current one (no-op if not pinned).
+     */
+    fun refreshPinnedVoiceMemosShortcut(context: Context) {
+        runCatching {
+            val pinned = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
+            if (pinned.any { it.id == VOICE_MEMOS_SHORTCUT_ID }) {
+                ShortcutManagerCompat.updateShortcuts(context, listOf(buildPinnedVoiceMemosShortcut(context)))
+            }
+        }
     }
 
     fun buildPinnedContactShortcut(
@@ -146,7 +169,7 @@ object AppShortcutsPublisher {
     }
 
     fun buildPinnedVoiceMemosShortcut(context: Context): ShortcutInfoCompat {
-        return ShortcutInfoCompat.Builder(context, "pin_voice_memos_hub")
+        return ShortcutInfoCompat.Builder(context, VOICE_MEMOS_SHORTCUT_ID)
             .setShortLabel("Voice Memos")
             .setLongLabel("Open MyPhone Voice Memos")
             .setIcon(IconCompat.createWithResource(context, R.drawable.ic_phone_notification))

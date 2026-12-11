@@ -8,8 +8,7 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
 import com.myphone.dialer.widget.FollowUpWidgetProvider
 import com.myphone.dialer.widget.SpeedDialWidgetProvider
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 
 /**
  * Quick Settings Tile toggling a 30-minute Delivery / Ride Pass on or off so
@@ -37,14 +36,6 @@ class DeliveryPassTileService : TileService() {
                 val settings = app.container.settingsRepository.readSnapshotBlocking()
                 if (!settings.guestDialerModeEnabled) {
                     val nextActive = !settings.isDeliveryPassActive()
-                    runCatching {
-                        runBlocking(Dispatchers.IO) {
-                            app.container.settingsRepository.setDeliveryPass(
-                                enabled = nextActive,
-                                durationMillis = DEFAULT_PASS_DURATION_MILLIS,
-                            )
-                        }
-                    }
                     val remaining = if (nextActive) 30 else 0
                     updateTileStateForContext(
                         context = applicationContext,
@@ -52,9 +43,18 @@ class DeliveryPassTileService : TileService() {
                         active = nextActive,
                         remainingMinutes = remaining,
                     )
-                    AppShortcutsPublisher.publish(applicationContext)
-                    SpeedDialWidgetProvider.updateAll(applicationContext)
-                    FollowUpWidgetProvider.updateAll(applicationContext)
+                    val appContext = applicationContext
+                    app.container.appScope.launch {
+                        runCatching {
+                            app.container.settingsRepository.setDeliveryPass(
+                                enabled = nextActive,
+                                durationMillis = DEFAULT_PASS_DURATION_MILLIS,
+                            )
+                        }
+                        AppShortcutsPublisher.publish(appContext)
+                        SpeedDialWidgetProvider.updateAll(appContext)
+                        FollowUpWidgetProvider.updateAll(appContext)
+                    }
                 }
             }
         }

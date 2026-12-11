@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Back up MyPhone SQLite database (block rules, spam DB, tags, notes, ledger, snippets, etc.) -->
-    <include domain="database" path="." />
-    <!-- Back up DataStore app preferences only (voice_notes/ stays excluded to stay within Android's 25 MB cloud quota) -->
-    <include domain="file" path="datastore/" />
+    <!-- Android 9-11: back up the MyPhone SQLite database and DataStore preferences only when the backup is
+         client-side (end-to-end) encrypted with the device screen lock. voice_notes/ stays excluded to stay
+         within Android's 25 MB cloud quota. -->
+    <include domain="database" path="." requireFlags="clientSideEncryption" />
+    <include domain="file" path="datastore/" requireFlags="clientSideEncryption" />
 </full-backup-content>

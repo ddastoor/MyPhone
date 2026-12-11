@@ -93,7 +93,11 @@ class PhoneInCallService : InCallService() {
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
 
-        if (call.state == Call.STATE_RINGING && shouldRejectIncomingAtInCallLayer(call)) {
+        val incomingHandle = call.details?.handle?.schemeSpecificPart
+        if (call.state == Call.STATE_RINGING &&
+            !EmergencyCallGuard.shouldBypassBlocking(this, call.details, incomingHandle) &&
+            shouldRejectIncomingAtInCallLayer(call)
+        ) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 call.reject(Call.REJECT_REASON_UNWANTED)
             } else {
@@ -134,6 +138,11 @@ class PhoneInCallService : InCallService() {
         if (wasUnansweredRinging && app != null && settings != null &&
             settings.isStrictFocusShieldActive() && !settings.isDeliveryPassActive() &&
             settings.focusShieldAutoReplyEnabled &&
+            !EmergencyCallGuard.shouldBypassBlocking(
+                this,
+                call.details,
+                removedSession?.number ?: call.details?.handle?.schemeSpecificPart,
+            ) &&
             focusShieldNotifiedCallIds.add(callId)
         ) {
             val rawHandle = removedSession?.number?.takeIf { it.isNotBlank() }
@@ -289,8 +298,11 @@ class PhoneInCallService : InCallService() {
             defaultCountryIso = defaultIso,
         )
         val isTempAllowlisted = tempAllowMatch != null
+        val emergencyBypass = CallManager.isEmergencyRelatedCall(primaryCall.id) ||
+            EmergencyCallGuard.shouldBypassBlocking(this, null, primaryCall.number)
 
         if (!isTempAllowlisted &&
+            !emergencyBypass &&
             primaryCall.isSpam &&
             settings.spamProtectionMode == SpamProtectionMode.SILENCE_SPAM_RINGER &&
             (!deliveryPassActive || primaryCall.spamVerdict == SpamVerdict.USER_REPORTED_SPAM)
@@ -344,7 +356,7 @@ class PhoneInCallService : InCallService() {
         } else {
             false
         }
-        if (workSimSilenced || focusShieldSilenced || busyMeetingSilenced) {
+        if (!emergencyBypass && (workSimSilenced || focusShieldSilenced || busyMeetingSilenced)) {
             silencedCallIds.add(primaryCall.id)
             silenceSystemRingerSafely()
             stopRingingHelpers()

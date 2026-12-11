@@ -9,7 +9,7 @@ import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.widget.FollowUpWidgetProvider
 import com.myphone.dialer.widget.SpeedDialWidgetProvider
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 
 /**
  * Quick Settings Tile for 1-tap Guest Dialer Mode.
@@ -28,12 +28,15 @@ class GuestDialerTileService : TileService() {
         val app = application as? MyPhoneApplication ?: return
         val currentlyActive = app.container.settingsRepository.readSnapshotBlocking().guestDialerModeEnabled
         if (!currentlyActive) {
-            runBlocking {
+            val appContext = applicationContext
+            app.container.appScope.launch {
                 app.container.settingsRepository.setGuestDialerModeEnabled(true)
+                // Guest mode must also strip favorites/speed dials from the launcher shortcuts.
+                AppShortcutsPublisher.publish(appContext, guestModeOverride = true)
+                SpeedDialWidgetProvider.updateAll(appContext)
+                FollowUpWidgetProvider.updateAll(appContext)
+                syncTileState()
             }
-            SpeedDialWidgetProvider.updateAll(applicationContext)
-            FollowUpWidgetProvider.updateAll(applicationContext)
-            syncTileState()
         } else {
             // Require in-app unlock via BiometricPrompt instead of bypassing lock from shade
             val intent = Intent(this, MainActivity::class.java).apply {

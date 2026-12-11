@@ -59,11 +59,12 @@ fun VoiceMemosDialog(
     onDeleteVoiceNote: (VoiceCallNote) -> Unit,
     onSaveToDrive: ((VoiceCallNote, String?) -> Unit)? = null,
     onPinHubToHome: (() -> Unit)? = null,
+    secureWindow: Boolean = false,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.large,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = secureFlagPolicy(secureWindow)),
         modifier = Modifier
             .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()

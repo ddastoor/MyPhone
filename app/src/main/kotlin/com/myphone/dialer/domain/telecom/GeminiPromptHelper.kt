@@ -1,7 +1,5 @@
 package com.myphone.dialer.domain.telecom
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -141,10 +139,8 @@ object GeminiPromptHelper {
         chooserTitle: String = "Open in Gemini",
         onFeedback: ((String) -> Unit)? = null,
     ): Boolean {
-        runCatching {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("Gemini Prompt", prompt))
-        }
+        // The prompt carries call notes: mark it sensitive so clipboard previews/history hide it.
+        com.myphone.dialer.system.SensitiveClipboard.copy(context, "Gemini Prompt", prompt)
 
         val targeted = buildGeminiIntent(prompt, GEMINI_PACKAGE)
         if (isResolvable(context, targeted)) {

@@ -79,6 +79,7 @@ fun GoogleDriveBackupHubDialog(
     onSaveViaSaf: (selectedCategories: Set<VaultBackupCategory>, passphrase: String?) -> Unit,
     onRestoreFromDriveOrFiles: () -> Unit,
     onDismiss: () -> Unit,
+    secureWindow: Boolean = false,
 ) {
     var selectedCategories by remember {
         mutableStateOf(
@@ -110,7 +111,7 @@ fun GoogleDriveBackupHubDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = secureFlagPolicy(secureWindow)),
         modifier = Modifier
             .semantics { testTagsAsResourceId = true }
             .fillMaxWidth()

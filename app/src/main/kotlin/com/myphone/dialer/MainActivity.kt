@@ -130,6 +130,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Every ActivityResult launcher (pickers, camera, credential prompt, role request) routes through
+    // here, so the privacy re-lock can tell "MyPhone opened this screen" from "the user left the app".
+    @Deprecated("Deprecated in ComponentActivity; still the single funnel for ActivityResult launches")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        com.myphone.dialer.ui.ExternalActivityLaunchTracker.markLaunched()
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

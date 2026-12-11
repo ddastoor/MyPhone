@@ -175,6 +175,7 @@ import com.myphone.dialer.domain.search.AppQuickActionId
 import com.myphone.dialer.domain.search.UniversalSearchResults
 import com.myphone.dialer.telecom.DailyDigestScheduler
 import com.myphone.dialer.telecom.SafeExitCallScheduler
+import com.myphone.dialer.ui.components.SecureWindowEffect
 import com.myphone.dialer.ui.components.DailyDigestPreviewDialog
 import com.myphone.dialer.ui.components.SafeExitCallDialog
 import com.myphone.dialer.system.BiometricHub
@@ -421,7 +422,7 @@ fun MainPhoneScreen(
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 pendingAccidentalDialUndo = null
             }
-            if (event == Lifecycle.Event.ON_STOP && !isAuthenticatingBiometric) {
+            val relockProtectedHubs = {
                 unlockedBiometricHubs = emptySet()
                 if (settings.biometricLockPaymentLedger) {
                     showPaymentLedgerDialog = false
@@ -435,6 +436,17 @@ fun MainPhoneScreen(
                 if (settings.biometricLockVaultBackup && subDestination == SubDestination.SETTINGS) {
                     viewModel.closeSubDestination()
                 }
+            }
+            // A picker/camera/settings screen that MyPhone opened for a result is not "leaving the app":
+            // re-locking there would discard the flow it belongs to (e.g. Vault restore).
+            if (event == Lifecycle.Event.ON_STOP &&
+                !isAuthenticatingBiometric &&
+                !ExternalActivityLaunchTracker.isLaunchInFlight()
+            ) {
+                relockProtectedHubs()
+            }
+            if (event == Lifecycle.Event.ON_RESUME && ExternalActivityLaunchTracker.consumeOnReturn()) {
+                relockProtectedHubs()
             }
         }
         mainLifecycleOwner.lifecycle.addObserver(observer)
@@ -1532,9 +1544,10 @@ fun MainPhoneScreen(
             }
 
             SubDestination.CALL_INSIGHTS -> {
+                SecureWindowEffect(enabled = settings.biometricLockCallInsights)
                 CallInsightsScreen(
                     report = callInsightsReport,
-                    onCallNumber = ::placeCall,
+                    onCallNumber = ::placeCallGuarded,
                     onBack = viewModel::closeSubDestination,
                     callLogs = callLogs,
                     onSaveCsvToUri = viewModel::exportCallLogCsvToUri,
@@ -3677,6 +3690,7 @@ fun MainPhoneScreen(
             }
         }
         PaymentLedgerDialog(
+            secureWindow = settings.biometricLockPaymentLedger,
             entries = filteredEntries,
             prefillPayeeName = prefill?.first.orEmpty(),
             prefillPhone = prefill?.second.orEmpty(),
@@ -3895,6 +3909,7 @@ fun MainPhoneScreen(
 
     if (showVoiceMemosDialog) {
         VoiceMemosDialog(
+            secureWindow = settings.biometricLockVoiceMemos,
             voiceNotes = voiceNotes,
             contacts = contacts,
             playingVoiceNoteId = playingVoiceNoteId,
