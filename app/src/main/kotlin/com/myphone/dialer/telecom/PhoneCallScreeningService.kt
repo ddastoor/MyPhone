@@ -160,14 +160,16 @@ class PhoneCallScreeningService : CallScreeningService() {
                     !PhoneNumberNormalizer.isEmergencyNumber(rawHandle)
                 ) {
                     val events = container.calendarRepository.queryTodayAndUpcomingEvents()
-                    CalendarRepository.shouldSilenceCallerForBusyMeeting(
-                        autoSilenceEnabled = true,
-                        isSavedContact = false,
-                        isVipContact = false,
-                        isEmergencyNumber = false,
-                        deliveryPassActive = false,
-                        events = events,
-                    )
+                    // A caller your own calendar says you're expecting still rings during a meeting.
+                    com.myphone.dialer.domain.calendar.ExpectedCallMatcher.findEvent(rawHandle, events) == null &&
+                        CalendarRepository.shouldSilenceCallerForBusyMeeting(
+                            autoSilenceEnabled = true,
+                            isSavedContact = false,
+                            isVipContact = false,
+                            isEmergencyNumber = false,
+                            deliveryPassActive = false,
+                            events = events,
+                        )
                 } else {
                     false
                 }

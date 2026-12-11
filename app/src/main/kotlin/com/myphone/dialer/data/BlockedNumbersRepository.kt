@@ -79,6 +79,8 @@ class BlockedNumbersRepository(
     private val spamReputationRepository: SpamReputationRepository? = null,
     private val contactTagsRepository: ContactTagsRepository? = null,
     private val tempAllowlistRepository: TempAllowlistRepository? = null,
+    /** True for an unsaved number written in one of today's own calendar events (an expected call). */
+    private val expectedCallLookup: ((rawNumber: String?) -> Boolean)? = null,
 ) {
     private val json = Json {
         prettyPrint = true
@@ -731,7 +733,7 @@ class BlockedNumbersRepository(
         }
 
         val reputationRecord = spamReputationRepository?.getRecordForNumber(rawNumber, defaultCountryIso)
-        val spamAssessment = if (appSettings.showCallerAndSpamId || reputationRecord != null) {
+        val rawSpamAssessment = if (appSettings.showCallerAndSpamId || reputationRecord != null) {
             val recentSignals = collectRecentCallSignals(nowMillis)
             if (appSettings.showCallerAndSpamId) {
                 SpamProtectionEngine.assess(
@@ -763,6 +765,18 @@ class BlockedNumbersRepository(
             }
         } else {
             SpamAssessment()
+        }
+
+        // Your own calendar says you're expecting this number today: not "suspected spam" (numbers you
+        // reported yourself stay spam). Looked up only for unsaved numbers already scored as spam.
+        val spamAssessment = if (rawSpamAssessment.isSpam &&
+            !isSavedContact &&
+            rawSpamAssessment.verdict != SpamVerdict.USER_REPORTED_SPAM &&
+            runCatchingLogged { expectedCallLookup?.invoke(rawNumber) == true }.getOrDefault(false)
+        ) {
+            SpamAssessment(reasons = listOf(EXPECTED_FROM_CALENDAR_REASON))
+        } else {
+            rawSpamAssessment
         }
 
         val resolvedVip = isVipContact ?: (contactTagsRepository?.isVipNumber(rawNumber, defaultCountryIso) == true)
@@ -1029,6 +1043,7 @@ class BlockedNumbersRepository(
     )
 
     companion object {
+        const val EXPECTED_FROM_CALENDAR_REASON = "Expected: in today's calendar"
         const val DEFAULT_EXPORT_FILENAME = "myphone-block-rules.json"
         const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
         private val RETROACTIVE_INCOMING_TYPES = setOf(

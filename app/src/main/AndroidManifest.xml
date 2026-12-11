@@ -391,6 +391,20 @@
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <activity
+            android:name=".SetContactPhotoActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/use_as_contact_photo_label"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.ATTACH_DATA" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".SendToContactActivity"
             android:excludeFromRecents="true"
             android:exported="true"

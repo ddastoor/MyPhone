@@ -47,6 +47,16 @@ class CalendarRepository(
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
             PackageManager.PERMISSION_GRANTED
 
+    /** Today's own event that mentions [rawNumber], if any (see [com.myphone.dialer.domain.calendar.ExpectedCallMatcher]). */
+    fun expectedCallEventFor(rawNumber: String?, nowMillis: Long = System.currentTimeMillis()): CalendarEventSnapshot? {
+        if (rawNumber.isNullOrBlank() || !hasReadCalendarPermission()) return null
+        return com.myphone.dialer.domain.calendar.ExpectedCallMatcher.findEvent(
+            rawNumber,
+            queryTodayAndUpcomingEvents(nowMillis),
+            nowMillis,
+        )
+    }
+
     fun queryTodayAndUpcomingEvents(nowMillis: Long = System.currentTimeMillis()): List<CalendarEventSnapshot> {
         if (!hasReadCalendarPermission()) return emptyList()
         return runCatchingLogged {

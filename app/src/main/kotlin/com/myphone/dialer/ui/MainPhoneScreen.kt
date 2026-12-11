@@ -294,6 +294,7 @@ fun MainPhoneScreen(
     val recentCompletedCallFollowUp by viewModel.recentCompletedCallFollowUp.collectAsStateWithLifecycle()
     val pendingSharedContact by viewModel.pendingSharedContact.collectAsStateWithLifecycle()
     val pendingShareText by viewModel.pendingShareText.collectAsStateWithLifecycle()
+    val pendingContactPhoto by viewModel.pendingContactPhoto.collectAsStateWithLifecycle()
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -467,6 +468,7 @@ fun MainPhoneScreen(
     var pendingAccidentalDialConfirm by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     /** Double-call guard: the call waiting for "Call again?" (number, private, message). */
     var pendingDoubleCall by remember { mutableStateOf<PendingDoubleCallState?>(null) }
+    var pendingNoSignalCall by remember { mutableStateOf<PendingDoubleCallState?>(null) }
     var showSimToolbox by rememberSaveable { mutableStateOf(false) }
     var showRunningLateDialog by rememberSaveable { mutableStateOf(false) }
     var dismissedRunningLateEventId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -1167,6 +1169,19 @@ fun MainPhoneScreen(
                 return false
             }
         }
+        if (settings.noSignalFallbackEnabled &&
+            !PhoneNumberNormalizer.isEmergencyNumber(number) &&
+            !number.trim().startsWith("*") && !number.trim().startsWith("#") &&
+            com.myphone.dialer.telecom.SignalCheck.hasNoMobileService(context)
+        ) {
+            pendingNoSignalCall = PendingDoubleCallState(
+                number = number,
+                dialPrivately = dialPrivately,
+                message = resolveCallerDisplayLabel(number),
+                onDispatched = onDispatched,
+            )
+            return false
+        }
         val placed = placeCallDirect(number, dialPrivately = dialPrivately)
         if (placed) onDispatched?.invoke()
         return placed
@@ -1363,6 +1378,50 @@ fun MainPhoneScreen(
         BiometricHub.VOICE_MEMOS !in unlockedBiometricHubs
     val visibleVoiceNotes = if (isGlobalVoiceMemosLocked) emptyList() else voiceNotes
 
+    if (pendingContactPhoto) {
+        val photoFile = remember { com.myphone.dialer.data.ContactPhotoWriter.pendingFile(context) }
+        var contactAwaitingPermission by remember { mutableStateOf<PhoneContact?>(null) }
+        val savePhoto: (PhoneContact) -> Unit = { contact ->
+            coroutineScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    com.myphone.dialer.data.ContactPhotoWriter.apply(context, contact.id, photoFile)
+                }
+                viewModel.dismissContactPhotoPick()
+                if (saved) viewModel.syncContactsNow()
+                Toast.makeText(
+                    context,
+                    if (saved) "Photo set for ${contact.displayName}" else "Couldn't save the photo for ${contact.displayName}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        val contactsWritePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val contact = contactAwaitingPermission
+            contactAwaitingPermission = null
+            if (granted && contact != null) {
+                savePhoto(contact)
+            } else if (!granted) {
+                Toast.makeText(context, "MyPhone needs contacts access to save the photo", Toast.LENGTH_LONG).show()
+            }
+        }
+        com.myphone.dialer.ui.components.ContactPhotoPickDialog(
+            photo = photoFile,
+            contacts = contacts,
+            onPick = { contact ->
+                if (com.myphone.dialer.data.ContactPhotoWriter.hasPermission(context)) {
+                    savePhoto(contact)
+                } else {
+                    contactAwaitingPermission = contact
+                    contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS)
+                }
+            },
+            onDismiss = {
+                viewModel.dismissContactPhotoPick()
+                photoFile.delete()
+            },
+        )
+    }
+
     pendingShareText?.let { sharedText ->
         com.myphone.dialer.ui.components.SendToContactDialog(
             text = sharedText,
@@ -1453,6 +1512,40 @@ fun MainPhoneScreen(
         }
         missedClearLifecycle.lifecycle.addObserver(observer)
         onDispose { missedClearLifecycle.lifecycle.removeObserver(observer) }
+    }
+
+    pendingNoSignalCall?.let { pending ->
+        com.myphone.dialer.ui.components.NoSignalCallDialog(
+            callee = pending.message,
+            onCallAnyway = {
+                pendingNoSignalCall = null
+                if (placeCallDirect(pending.number, dialPrivately = pending.dialPrivately)) pending.onDispatched?.invoke()
+            },
+            onWhatsApp = {
+                pendingNoSignalCall = null
+                com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper.launchWhatsAppCall(
+                    context = context,
+                    rawNumber = pending.number,
+                    defaultCountryIso = defaultCountryIso,
+                    onFeedback = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+                )
+            },
+            onMeet = {
+                pendingNoSignalCall = null
+                com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper.launchMeetVideoCall(
+                    context = context,
+                    rawNumber = pending.number,
+                    defaultCountryIso = defaultCountryIso,
+                    onFeedback = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+                )
+            },
+            onDontAskAgain = {
+                pendingNoSignalCall = null
+                viewModel.setNoSignalFallbackEnabled(false)
+                if (placeCallDirect(pending.number, dialPrivately = pending.dialPrivately)) pending.onDispatched?.invoke()
+            },
+            onDismiss = { pendingNoSignalCall = null },
+        )
     }
 
     pendingDoubleCall?.let { pending ->
@@ -1570,6 +1663,8 @@ fun MainPhoneScreen(
                     onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
                     onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
                     onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onSetNoSignalFallbackEnabled = viewModel::setNoSignalFallbackEnabled,
+                    onSetResumeMusicAfterCallsEnabled = viewModel::setResumeMusicAfterCallsEnabled,
                     onSetClientCallCalendarLogEnabled = viewModel::setClientCallCalendarLogEnabled,
                     onSetOutOfOfficeAutoReplyEnabled = viewModel::setOutOfOfficeAutoReplyEnabled,
                     onSetDrivingAutoReplyEnabled = viewModel::setDrivingAutoReplyEnabled,

@@ -18,4 +18,5 @@
     <string name="tile_safe_exit_label">Safe Exit</string>
     <string name="widget_speed_dial_label">MyPhone Speed Dial</string>
     <string name="widget_followup_label">MyPhone Follow-Ups</string>
+    <string name="use_as_contact_photo_label">Contact photo (MyPhone)</string>
 </resources>

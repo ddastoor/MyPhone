@@ -64,6 +64,7 @@ class AppContainer(application: Application) {
         spamReputationRepository = spamReputationRepository,
         contactTagsRepository = contactTagsRepository,
         tempAllowlistRepository = tempAllowlistRepository,
+        expectedCallLookup = { number -> calendarRepository.expectedCallEventFor(number) != null },
     )
     val contactsRepository = ContactsRepository(
         context = application,

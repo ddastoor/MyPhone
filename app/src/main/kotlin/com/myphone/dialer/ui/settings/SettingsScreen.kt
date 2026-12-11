@@ -197,6 +197,8 @@ fun SettingsScreen(
     onSetSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
     onSetStrictTelemarketerScreening: (Boolean) -> Unit = {},
     onSetHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
+    onSetNoSignalFallbackEnabled: (Boolean) -> Unit = {},
+    onSetResumeMusicAfterCallsEnabled: (Boolean) -> Unit = {},
     onSetClientCallCalendarLogEnabled: (Boolean) -> Unit = {},
     onSetOutOfOfficeAutoReplyEnabled: (Boolean) -> Unit = {},
     onSetDrivingAutoReplyEnabled: (Boolean) -> Unit = {},
@@ -1001,6 +1003,30 @@ fun SettingsScreen(
                         checked = settings.clientCallCalendarLogEnabled,
                         onCheckedChange = onSetClientCallCalendarLogEnabled,
                         switchModifier = Modifier.testTag("settings_client_call_calendar_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Resume music after calls",
+                        subtitle = "If music or a podcast was playing before a call, start it again when the call ends (for apps that don't do it themselves)",
+                        checked = settings.resumeMusicAfterCallsEnabled,
+                        onCheckedChange = onSetResumeMusicAfterCallsEnabled,
+                        switchModifier = Modifier.testTag("settings_resume_music_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Offer WhatsApp or Meet with no signal",
+                        subtitle = "When your phone has no mobile network, ask before calling and offer a WhatsApp or Meet call instead",
+                        checked = settings.noSignalFallbackEnabled,
+                        onCheckedChange = onSetNoSignalFallbackEnabled,
+                        switchModifier = Modifier.testTag("settings_no_signal_fallback_switch"),
                     )
                     SettingsRowDivider()
                     SettingsNavRow(

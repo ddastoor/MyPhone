@@ -100,6 +100,7 @@ class PhoneInCallService : InCallService() {
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
+        MusicResumer.onCallAdded(this, calls.size)
 
         val incomingHandle = call.details?.handle?.schemeSpecificPart
         val inCallLayerBlock = if (call.state == Call.STATE_RINGING &&
@@ -136,6 +137,10 @@ class PhoneInCallService : InCallService() {
         val id = System.identityHashCode(call).toString()
         handleCallDisconnected(call = call, callId = id, removedSession = null)
         CallManager.onCallRemoved(call, applicationContext)
+        if (calls.isEmpty()) {
+            val settings = (application as? MyPhoneApplication)?.container?.settingsRepository?.readSnapshotBlocking()
+            MusicResumer.onAllCallsEnded(this, enabled = settings?.resumeMusicAfterCallsEnabled == true)
+        }
     }
 
     internal fun handleCallDisconnected(
@@ -462,14 +467,16 @@ class PhoneInCallService : InCallService() {
             val events = runCatchingLogged {
                 app.container.calendarRepository.queryTodayAndUpcomingEvents()
             }.getOrDefault(emptyList())
-            com.myphone.dialer.data.CalendarRepository.shouldSilenceCallerForBusyMeeting(
-                autoSilenceEnabled = true,
-                isSavedContact = false,
-                isVipContact = false,
-                isEmergencyNumber = false,
-                deliveryPassActive = false,
-                events = events,
-            )
+            // A caller your own calendar says you're expecting still rings during a meeting.
+            com.myphone.dialer.domain.calendar.ExpectedCallMatcher.findEvent(primaryCall.number, events) == null &&
+                com.myphone.dialer.data.CalendarRepository.shouldSilenceCallerForBusyMeeting(
+                    autoSilenceEnabled = true,
+                    isSavedContact = false,
+                    isVipContact = false,
+                    isEmergencyNumber = false,
+                    deliveryPassActive = false,
+                    events = events,
+                )
         } else {
             false
         }

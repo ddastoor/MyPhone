@@ -616,6 +616,42 @@ abstract class UiLayoutAuditTests {
     }
 
     @Test
+    fun noSignalDialog() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.components.NoSignalCallDialog(
+                    callee = longName,
+                    onCallAnyway = {},
+                    onWhatsApp = {},
+                    onMeet = {},
+                    onDontAskAgain = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        auditNow("No signal dialog")
+    }
+
+    @Test
+    fun contactPhotoPicker() {
+        val people = listOf(
+            com.myphone.dialer.data.PhoneContact(1, longName, listOf(com.myphone.dialer.data.ContactPhone("+447946095812"))),
+            com.myphone.dialer.data.PhoneContact(2, hindiName, listOf(com.myphone.dialer.data.ContactPhone("+919820011223"))),
+        )
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.components.ContactPhotoPickDialog(
+                    photo = java.io.File("/nonexistent.jpg"),
+                    contacts = people,
+                    onPick = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        auditNow("Contact photo picker")
+    }
+
+    @Test
     fun sendToContactDialog() {
         val people = listOf(
             com.myphone.dialer.data.PhoneContact(1, longName, listOf(com.myphone.dialer.data.ContactPhone("+447946095812"))),

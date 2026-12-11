@@ -715,6 +715,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _pendingShareText.value = null
     }
 
+    /** A picture from "Use as → Contact photo", waiting for the user to pick the contact. */
+    private val _pendingContactPhoto = MutableStateFlow(false)
+    val pendingContactPhoto: StateFlow<Boolean> = _pendingContactPhoto.asStateFlow()
+
+    fun presentContactPhotoPick() {
+        _pendingContactPhoto.value = true
+    }
+
+    fun dismissContactPhotoPick() {
+        _pendingContactPhoto.value = false
+    }
+
     fun requestOpenVoiceMemosHub() {
         _openVoiceMemosRequested.value = true
     }
@@ -1230,6 +1242,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
+    }
+
+    fun setNoSignalFallbackEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setNoSignalFallbackEnabled(enabled)
+    }
+
+    fun setResumeMusicAfterCallsEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setResumeMusicAfterCallsEnabled(enabled)
     }
 
     fun setClientCallCalendarLogEnabled(enabled: Boolean) = viewModelScope.launch {

@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
             intent?.action == ACTION_TOGGLE_SPAM_SHIELD ||
             intent?.action == ACTION_IMPORT_SHARED_CONTACT ||
             intent?.action == ACTION_SEND_TEXT_TO_CONTACT ||
+            intent?.action == ACTION_SET_CONTACT_PHOTO ||
             intent?.action == ACTION_OPEN_VOICE_MEMOS ||
             intent?.action == ACTION_START_DIGEST_QUEUE ||
             intent?.action == ACTION_SCHEDULE_CALL_LATER ||
@@ -240,6 +241,10 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra(EXTRA_SHARED_TEXT)?.takeIf { it.isNotBlank() }?.let {
                     mainViewModel.presentShareTextToContact(it)
                 }
+            }
+            ACTION_SET_CONTACT_PHOTO -> {
+                if (isGuestMode || !hasInternalAuth) return
+                mainViewModel.presentContactPhotoPick()
             }
             ACTION_TOGGLE_SPAM_SHIELD -> {
                 if (isGuestMode || !hasInternalAuth) return
@@ -298,6 +303,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_IMPORT_SHARED_CONTACT = "com.myphone.dialer.action.IMPORT_SHARED_CONTACT"
         const val ACTION_SEND_TEXT_TO_CONTACT = "com.myphone.dialer.action.SEND_TEXT_TO_CONTACT"
         const val EXTRA_SHARED_TEXT = "extra_shared_text"
+        const val ACTION_SET_CONTACT_PHOTO = "com.myphone.dialer.action.SET_CONTACT_PHOTO"
         const val ACTION_OPEN_VOICE_MEMOS = "com.myphone.dialer.action.OPEN_VOICE_MEMOS"
         const val ACTION_START_DIGEST_QUEUE = "com.myphone.dialer.action.START_DIGEST_QUEUE"
         const val ACTION_SCHEDULE_CALL_LATER = "com.myphone.dialer.action.SCHEDULE_CALL_LATER"
