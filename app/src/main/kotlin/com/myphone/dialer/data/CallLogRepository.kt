@@ -54,13 +54,33 @@ class CallLogRepository(
     @Volatile
     private var observerRegistered = false
 
+    private var observerRefreshJob: Job? = null
+
+    private companion object {
+        const val OBSERVER_REFRESH_DEBOUNCE_MILLIS = 250L
+    }
+
+    /**
+     * Every call end writes call-log rows; a full refresh (contact lookups, spam scoring, note
+     * matching for up to 300 rows) must not run on the main thread, and bursts are coalesced.
+     */
+    private fun scheduleObserverRefresh() {
+        synchronized(this) {
+            observerRefreshJob?.cancel()
+            observerRefreshJob = scope.launch {
+                delay(OBSERVER_REFRESH_DEBOUNCE_MILLIS)
+                runCatching { refresh() }
+            }
+        }
+    }
+
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            runCatching { refresh() }
+            scheduleObserverRefresh()
         }
 
         override fun onChange(selfChange: Boolean, uri: Uri?) {
-            runCatching { refresh() }
+            scheduleObserverRefresh()
         }
     }
 
@@ -408,6 +428,10 @@ class CallLogRepository(
                 }
             } else {
                 val assessment: SpamAssessment = when {
+                    // Numbers the user dialed are not spam by heuristics; only an explicit report/whitelist applies.
+                    entry.type == CallDirectionType.OUTGOING &&
+                        reputationRecord?.verdict != SpamVerdict.USER_REPORTED_SPAM &&
+                        reputationRecord?.verdict != SpamVerdict.VERIFIED_SAFE -> SpamAssessment()
                     showCallerAndSpamId -> SpamProtectionEngine.assess(
                         rawNumber = entry.number,
                         isSavedContact = entry.isKnownContact,

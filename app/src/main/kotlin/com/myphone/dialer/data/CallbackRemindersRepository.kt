@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.time.Instant
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 enum class CallbackReminderStatus {
     PENDING,
@@ -25,41 +26,43 @@ enum class CallbackReminderRecurrence(
     BIWEEKLY("Biweekly", "FREQ=WEEKLY;INTERVAL=2"),
     MONTHLY("Monthly", "FREQ=MONTHLY");
 
+    /**
+     * Next occurrence strictly after both the current fire time and now. Occurrences are counted from
+     * [seriesAnchorMillis] (the series' original time), never from the last, possibly snoozed or
+     * month-end-clamped fire time: a Jan 31 monthly series stays on the 31st (or the month's last
+     * day) instead of drifting to the 28th, and a snooze moves only that one reminder.
+     */
     fun computeNextOccurrenceMillis(
         currentRemindAtMillis: Long,
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
+        seriesAnchorMillis: Long? = null,
     ): Long? {
         if (this == NONE) return null
-        val anchorMillis = maxOf(currentRemindAtMillis, nowMillis)
-        var cursor = Instant.ofEpochMilli(currentRemindAtMillis).atZone(zoneId)
-        var guard = 0
-        do {
-            cursor = when (this) {
-                NONE -> return null
-                DAILY -> cursor.plusDays(1)
-                WEEKLY -> cursor.plusWeeks(1)
-                BIWEEKLY -> cursor.plusWeeks(2)
-                MONTHLY -> cursor.plusMonths(1)
-            }
-            guard++
-        } while (cursor.toInstant().toEpochMilli() <= anchorMillis && guard < 1000)
-        if (cursor.toInstant().toEpochMilli() <= anchorMillis) {
-            val anchorZoned = Instant.ofEpochMilli(anchorMillis).atZone(zoneId)
-            cursor = anchorZoned.toLocalDate()
-                .atTime(cursor.toLocalTime())
-                .atZone(zoneId)
-            while (cursor.toInstant().toEpochMilli() <= anchorMillis) {
-                cursor = when (this) {
-                    NONE -> return null
-                    DAILY -> cursor.plusDays(1)
-                    WEEKLY -> cursor.plusWeeks(1)
-                    BIWEEKLY -> cursor.plusWeeks(2)
-                    MONTHLY -> cursor.plusMonths(1)
-                }
-            }
+        val anchor = Instant.ofEpochMilli(seriesAnchorMillis ?: currentRemindAtMillis).atZone(zoneId)
+        val floorMillis = maxOf(currentRemindAtMillis, nowMillis)
+        val floorDate = Instant.ofEpochMilli(floorMillis).atZone(zoneId).toLocalDate()
+        val anchorDate = anchor.toLocalDate()
+        // Jump close to the floor first so long-running daily series don't iterate thousands of times.
+        val estimate = when (this) {
+            NONE -> return null
+            DAILY -> ChronoUnit.DAYS.between(anchorDate, floorDate)
+            WEEKLY -> ChronoUnit.WEEKS.between(anchorDate, floorDate)
+            BIWEEKLY -> ChronoUnit.WEEKS.between(anchorDate, floorDate) / 2
+            MONTHLY -> ChronoUnit.MONTHS.between(anchorDate, floorDate)
         }
-        return cursor.toInstant().toEpochMilli()
+        var k = maxOf(1L, estimate - 1L)
+        while (true) {
+            val candidate = when (this) {
+                NONE -> return null
+                DAILY -> anchor.plusDays(k)
+                WEEKLY -> anchor.plusWeeks(k)
+                BIWEEKLY -> anchor.plusWeeks(2L * k)
+                MONTHLY -> anchor.plusMonths(k)
+            }.toInstant().toEpochMilli()
+            if (candidate > floorMillis) return candidate
+            k++
+        }
     }
 }
 
@@ -98,6 +101,13 @@ class CallbackRemindersRepository(
             .filter { it.status == CallbackReminderStatus.PENDING }
             .sortedBy { it.remindAtMillis }
 
+    private fun readSeriesAnchorMillis(id: Long): Long? = runCatching {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT series_anchor_millis FROM ${AppDatabaseHelper.TABLE_CALLBACK_REMINDERS} WHERE id = ?",
+            arrayOf(id.toString()),
+        ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+    }.getOrNull()
+
     fun getReminderById(id: Long): CallbackReminder? =
         readAllFromDb().firstOrNull { it.id == id }
 
@@ -125,6 +135,7 @@ class CallbackRemindersRepository(
             put("recurrence", recurrence.name)
             put("created_at_millis", nowMillis)
             put("updated_at_millis", nowMillis)
+            put("series_anchor_millis", remindAtMillis)
         }
         val newId = dbHelper.writableDatabase.insert(
             AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
@@ -143,7 +154,9 @@ class CallbackRemindersRepository(
     ): CallbackReminder? {
         val existing = getReminderById(reminderId) ?: return null
         val nextRemindAt = nowMillis + snoozeMinutes.coerceAtLeast(1) * 60_000L
+        val anchor = readSeriesAnchorMillis(existing.id) ?: existing.remindAtMillis
         val values = ContentValues().apply {
+            put("series_anchor_millis", anchor)
             put("remind_at_millis", nextRemindAt)
             put("status", CallbackReminderStatus.PENDING.name)
             put("updated_at_millis", nowMillis)
@@ -188,13 +201,16 @@ class CallbackRemindersRepository(
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): CallbackReminder? {
         val existing = getReminderById(reminderId) ?: return null
+        val anchor = readSeriesAnchorMillis(existing.id) ?: existing.remindAtMillis
         val nextAt = existing.recurrence.computeNextOccurrenceMillis(
             currentRemindAtMillis = existing.remindAtMillis,
             nowMillis = nowMillis,
             zoneId = zoneId,
+            seriesAnchorMillis = anchor,
         )
         if (nextAt != null) {
             val values = ContentValues().apply {
+                put("series_anchor_millis", anchor)
                 put("remind_at_millis", nextAt)
                 put("status", CallbackReminderStatus.PENDING.name)
                 put("updated_at_millis", nowMillis)
@@ -224,13 +240,16 @@ class CallbackRemindersRepository(
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): CallbackReminder? {
         val existing = getReminderById(reminderId) ?: return null
+        val anchor = readSeriesAnchorMillis(existing.id) ?: existing.remindAtMillis
         val nextAt = existing.recurrence.computeNextOccurrenceMillis(
             currentRemindAtMillis = existing.remindAtMillis,
             nowMillis = nowMillis,
             zoneId = zoneId,
+            seriesAnchorMillis = anchor,
         )
         if (nextAt != null) {
             val values = ContentValues().apply {
+                put("series_anchor_millis", anchor)
                 put("remind_at_millis", nextAt)
                 put("status", CallbackReminderStatus.PENDING.name)
                 put("updated_at_millis", nowMillis)
@@ -307,6 +326,7 @@ class CallbackRemindersRepository(
                     put("recurrence", r.recurrence.name)
                     put("created_at_millis", r.createdAtMillis)
                     put("updated_at_millis", r.updatedAtMillis)
+                    put("series_anchor_millis", r.remindAtMillis)
                 }
                 if (db.insert(AppDatabaseHelper.TABLE_CALLBACK_REMINDERS, null, values) > 0L) {
                     existingSignatures.add(sig)

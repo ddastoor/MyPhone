@@ -188,7 +188,8 @@ class AppDatabaseHelper(
                 status TEXT NOT NULL DEFAULT 'PENDING',
                 recurrence TEXT NOT NULL DEFAULT 'NONE',
                 created_at_millis INTEGER NOT NULL,
-                updated_at_millis INTEGER NOT NULL
+                updated_at_millis INTEGER NOT NULL,
+                series_anchor_millis INTEGER
             )
             """.trimIndent()
         )
@@ -405,6 +406,7 @@ class AppDatabaseHelper(
         ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
         ensureColumnExists(db, TABLE_BLOCK_RULES, "expires_at_millis", "INTEGER")
         ensureColumnExists(db, TABLE_CALLBACK_REMINDERS, "recurrence", "TEXT NOT NULL DEFAULT 'NONE'")
+        ensureColumnExists(db, TABLE_CALLBACK_REMINDERS, "series_anchor_millis", "INTEGER")
         ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_log_id", "INTEGER")
         ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_timestamp_millis", "INTEGER")
         db.execSQL(
@@ -419,6 +421,7 @@ class AppDatabaseHelper(
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "birthday", "TEXT")
             ensureColumnExists(db, TABLE_LOCAL_CONTACTS, "anniversary", "TEXT")
             ensureColumnExists(db, TABLE_CALLBACK_REMINDERS, "recurrence", "TEXT NOT NULL DEFAULT 'NONE'")
+            ensureColumnExists(db, TABLE_CALLBACK_REMINDERS, "series_anchor_millis", "INTEGER")
             ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_log_id", "INTEGER")
             ensureColumnExists(db, TABLE_VOICE_CALL_NOTES, "call_timestamp_millis", "INTEGER")
         }

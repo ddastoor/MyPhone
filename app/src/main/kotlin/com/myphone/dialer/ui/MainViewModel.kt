@@ -238,7 +238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) { allContacts, _ ->
         ContactHygieneAnalyzer.analyze(
             contacts = allContacts,
-            defaultCountryIso = resolveDefaultCountryIso(),
+            defaultCountryIso = container.settingsRepository.resolveHomeCountryIso(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactHygieneReport())
 
@@ -1393,6 +1393,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshAllAfterVaultRestore() {
         container.contactsRepository.refresh()
         container.blockedNumbersRepository.refresh()
+        // Restored settings can change the blocking schedule and VIP passes: re-derive which exact
+        // rules belong in Android's own blocked-number list (otherwise they stay blocked 24/7).
+        container.blockedNumbersRepository.reconcileSystemBlockedNumbers()
         container.ivrShortcutsRepository.refresh()
         container.callNotesRepository.refresh()
         container.speedDialRepository.refresh()
@@ -1470,7 +1473,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setPreferredSimForContact(contact: PhoneContact, option: SimAccountOption?) {
         val numbers = contact.phones.map { it.number }
         if (option == null) {
-            container.preferredSimRepository.clearPreferredSimForNumbers(numbers)
+            container.preferredSimRepository.clearPreferredSimForNumbers(numbers, resolveDefaultCountryIso())
         } else {
             container.preferredSimRepository.setPreferredSimForNumbers(numbers, option)
         }
@@ -1510,7 +1513,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun mergeDuplicateContacts() = viewModelScope.launch(Dispatchers.IO) {
         val report = ContactHygieneAnalyzer.analyze(
             contacts = container.contactsRepository.contactsFlow.value,
-            defaultCountryIso = resolveDefaultCountryIso(),
+            defaultCountryIso = container.settingsRepository.resolveHomeCountryIso(),
         )
         for (group in report.duplicateGroups) {
             container.contactsRepository.mergeDuplicateGroup(
@@ -1524,7 +1527,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun normalizeContactsToE164() = viewModelScope.launch(Dispatchers.IO) {
         val report = ContactHygieneAnalyzer.analyze(
             contacts = container.contactsRepository.contactsFlow.value,
-            defaultCountryIso = resolveDefaultCountryIso(),
+            defaultCountryIso = container.settingsRepository.resolveHomeCountryIso(),
         )
         container.contactsRepository.normalizeNumbersToE164(report.unformattedNumbers)
     }

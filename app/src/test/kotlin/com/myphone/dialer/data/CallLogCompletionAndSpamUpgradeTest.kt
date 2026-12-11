@@ -1,5 +1,6 @@
 package com.myphone.dialer.data
 
+import kotlinx.coroutines.flow.first
 import android.Manifest
 import android.app.Notification
 import android.content.ComponentName
@@ -465,6 +466,12 @@ class CallLogCompletionAndSpamUpgradeTest {
             )
             context.contentResolver.notifyChange(CallLog.Calls.CONTENT_URI, null)
             shadowOf(android.os.Looper.getMainLooper()).idle()
+            // The observer refresh now runs debounced on a background dispatcher.
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(5_000L) {
+                    callLogRepo.callLogsFlow.first { it.size == 2 }
+                }
+            }
 
             assertEquals(2, callLogRepo.callLogsFlow.value.size)
             assertTrue(callLogRepo.callLogsFlow.value.any { it.id == 9002L && it.type == CallDirectionType.MISSED })

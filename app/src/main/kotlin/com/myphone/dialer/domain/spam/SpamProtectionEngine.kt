@@ -166,8 +166,10 @@ object SpamProtectionEngine {
             }
         }
 
-        if (!isShortCodeOrStar &&
-            (digitsOnly.length > 15 || digitsOnly.length < 4 || sanitized.startsWith("+0") || digitsOnly.startsWith("000"))
+        // 1-3 digit numbers are carrier/service short codes (121, 198, 611, 311...), not malformed IDs.
+        val isShortServiceCode = digitsOnly.length in 1..3 && !sanitized.startsWith("+")
+        if (!isShortCodeOrStar && !isShortServiceCode &&
+            (digitsOnly.length > 15 || digitsOnly.isEmpty() || sanitized.startsWith("+0") || digitsOnly.startsWith("000"))
         ) {
             addSignal(50, SpamCategory.SCAM_FRAUD, "Malformed caller ID")
         }

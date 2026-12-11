@@ -153,10 +153,14 @@ object CallBlockingEvaluator {
         }
 
         if (isRestrictedOrEmpty) {
-            return if (!settings.blockUnknownPrivate) {
-                // Do not let '*' or other patterns match empty/restricted/private caller IDs.
+            return if (passOrBreakthrough) {
                 BlockDecision.Allowed
-            } else if (passOrBreakthrough) {
+            } else if (settings.strictFocusShieldActive) {
+                // Strict Focus Shield rejects every unsaved caller; a withheld number is never a saved
+                // contact, so it must not ring while visible unsaved numbers are rejected.
+                BlockDecision.Blocked(reason = BlockReason.UNKNOWN_OR_PRIVATE)
+            } else if (!settings.blockUnknownPrivate) {
+                // Do not let '*' or other patterns match empty/restricted/private caller IDs.
                 BlockDecision.Allowed
             } else {
                 BlockDecision.Blocked(reason = BlockReason.UNKNOWN_OR_PRIVATE)

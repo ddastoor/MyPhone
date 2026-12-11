@@ -116,8 +116,13 @@ class BlockedNumbersRepository(
 
         val existing = findRuleByNormalizedPattern(valid.normalizedPattern)
         if (existing != null) {
-            val isExpired = existing.expiresAtMillis != null && existing.expiresAtMillis <= createdAtMillis
-            if (enabled && (!existing.enabled || isExpired)) {
+            // Expiry is judged against the real clock: a Vault restore passes the backup's old createdAt.
+            val isExpired = existing.expiresAtMillis != null && existing.expiresAtMillis <= System.currentTimeMillis()
+            // A permanent (or longer) block requested over an active temporary one must extend it;
+            // otherwise it is reported as a duplicate and calls get through once the temp rule expires.
+            val extendsExpiry = existing.expiresAtMillis != null &&
+                (expiresAtMillis == null || expiresAtMillis > existing.expiresAtMillis)
+            if (enabled && (!existing.enabled || isExpired || extendsExpiry)) {
                 val db = dbHelper.writableDatabase
                 val effectiveLabel = label.trim().ifEmpty { existing.label }
                 val values = ContentValues().apply {

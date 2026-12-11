@@ -303,6 +303,20 @@ class SettingsRepository(
         return if (localeIso.length == 2) localeIso else "US"
     }
 
+    /**
+     * Country of the user's own SIM (or explicit override) for numbers that will be STORED, e.g.
+     * rewriting contacts to E.164. Unlike [resolveDefaultCountryIso] it never follows the roaming
+     * network, so formatting contacts abroad cannot prefix them with the visited country's code.
+     */
+    fun resolveHomeCountryIso(): String {
+        val override = _settings.value.defaultCountryIsoOverride.trim().uppercase(Locale.ROOT)
+        if (override.length == 2) return override
+        val tm = context.getSystemService(TelephonyManager::class.java)
+        val simIso = tm?.simCountryIso?.trim()?.uppercase(Locale.ROOT).orEmpty()
+        if (simIso.length == 2) return simIso
+        return resolveDefaultCountryIso()
+    }
+
     suspend fun setBlockUnknownPrivate(enabled: Boolean) {
         updatePreference { it[KEY_BLOCK_UNKNOWN_PRIVATE] = enabled }
     }

@@ -117,10 +117,18 @@ class ContactsRepository(
 
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private var observerRefreshJob: kotlinx.coroutines.Job? = null
+
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            if (syncEnabled) {
-                refresh()
+            if (!syncEnabled) return
+            // Sync bursts trigger many notifications; re-read the contacts provider off the main thread.
+            synchronized(this@ContactsRepository) {
+                observerRefreshJob?.cancel()
+                observerRefreshJob = syncScope.launch {
+                    kotlinx.coroutines.delay(250L)
+                    runCatching { refresh() }
+                }
             }
         }
     }
@@ -253,9 +261,11 @@ class ContactsRepository(
         if (prefName == DEVICE_ONLY_ACCOUNT_SENTINEL) {
             return null to null
         }
-        if (prefName.isNotEmpty() && prefType.isNotEmpty()) {
+        if (prefName.isNotEmpty() && prefType.isNotEmpty() && isAccountPresent(prefName, prefType, discoveredAccounts)) {
             return prefName to prefType
         }
+        // A saved account that is no longer on this phone (removed, or restored from another device)
+        // must not receive contacts: ContactsProvider purges raw contacts of absent accounts.
         val google = discoveredAccounts.firstOrNull { it.isGoogleAccount }
         if (google != null) {
             return google.accountName to google.accountType
@@ -266,6 +276,19 @@ class ContactsRepository(
         } else {
             null to null
         }
+    }
+
+    private fun isAccountPresent(
+        name: String,
+        type: String,
+        discoveredAccounts: List<SyncContactAccount>,
+    ): Boolean {
+        if (discoveredAccounts.any { it.accountName == name && it.accountType == type }) return true
+        // Accounts with no contacts yet are not "discovered"; READ_CONTACTS makes contact-syncing
+        // account types visible to AccountManager, so confirm the account still exists there.
+        return runCatching {
+            android.accounts.AccountManager.get(context).getAccountsByType(type).any { it.name == name }
+        }.getOrDefault(false)
     }
 
     fun refresh(nowMillis: Long = nowProvider()) {
@@ -835,15 +858,51 @@ class ContactsRepository(
                     "id = ?",
                     arrayOf((-dup.id).toString()),
                 )
-            } else if (hasWriteContactsPermission()) {
-                runCatching {
-                    val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, dup.id)
-                    context.contentResolver.delete(uri, null, null)
-                }
+            } else if (hasWriteContactsPermission() && !primary.isLocalOnly) {
+                // Never delete a synced duplicate: the deletion propagates to the Google account and
+                // drops every field not copied above (other emails, organization, photo, groups...).
+                // Joining the raw contacts makes Android show one contact while keeping all data.
+                linkSystemContacts(primaryContactId = primary.id, duplicateContactId = dup.id)
             }
         }
         refresh()
         return true
+    }
+
+    private fun rawContactIdsFor(contactId: Long): List<Long> = runCatching {
+        val ids = mutableListOf<Long>()
+        context.contentResolver.query(
+            ContactsContract.RawContacts.CONTENT_URI,
+            arrayOf(ContactsContract.RawContacts._ID, ContactsContract.RawContacts.CONTACT_ID),
+            "${ContactsContract.RawContacts.CONTACT_ID} = ?",
+            arrayOf(contactId.toString()),
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val rawId = cursor.getLong(0)
+                if (rawId > 0L && cursor.getLong(1) == contactId) ids.add(rawId)
+            }
+        }
+        ids
+    }.getOrDefault(emptyList())
+
+    /** Tells the Contacts provider to aggregate both contacts' raw contacts into one visible contact. */
+    private fun linkSystemContacts(primaryContactId: Long, duplicateContactId: Long): Boolean {
+        val primaryRaw = rawContactIdsFor(primaryContactId).firstOrNull() ?: return false
+        val duplicateRaws = rawContactIdsFor(duplicateContactId).filter { it != primaryRaw }
+        if (duplicateRaws.isEmpty()) return false
+        var linked = 0
+        for (raw in duplicateRaws) {
+            val values = ContentValues().apply {
+                put(ContactsContract.AggregationExceptions.TYPE, ContactsContract.AggregationExceptions.TYPE_KEEP_TOGETHER)
+                put(ContactsContract.AggregationExceptions.RAW_CONTACT_ID1, primaryRaw)
+                put(ContactsContract.AggregationExceptions.RAW_CONTACT_ID2, raw)
+            }
+            linked += runCatching {
+                context.contentResolver.update(ContactsContract.AggregationExceptions.CONTENT_URI, values, null, null)
+            }.getOrDefault(0)
+        }
+        return linked > 0
     }
 
     suspend fun normalizeNumbersToE164(items: List<UnformattedNumberItem>): Int {

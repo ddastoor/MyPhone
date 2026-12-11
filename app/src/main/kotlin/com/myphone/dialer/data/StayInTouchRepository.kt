@@ -80,6 +80,15 @@ class StayInTouchRepository(
                 "contact_key = ?",
                 arrayOf(key),
             )
+            // The stored key may have been computed with another country (roaming) or number format
+            // (before E.164 formatting); delete the row the lookup actually resolves to as well.
+            findRecordForContact(contact, defaultCountryIso)?.let { found ->
+                db.delete(
+                    AppDatabaseHelper.TABLE_STAY_IN_TOUCH_CADENCES,
+                    "contact_key = ?",
+                    arrayOf(found.contactKey),
+                )
+            }
             // Also clean up any alt phone keys for this contact
             for (phone in contact.phones) {
                 val pKey = PhoneNumberNormalizer.normalizeLookupKey(phone.number, defaultCountryIso)

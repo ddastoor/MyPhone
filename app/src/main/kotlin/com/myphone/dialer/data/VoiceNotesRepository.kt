@@ -190,7 +190,10 @@ class VoiceNotesRepository(
                 val explicitId = note.callLogId
                 if (explicitId != null) {
                     if (explicitId == CONTACT_SCOPED_CALL_LOG_ID) continue
-                    val targetRow = rowByEntryId[explicitId]
+                    val targetRow = rowByEntryId[explicitId]?.takeIf { row ->
+                        // Reassigned OS call-log IDs must not move a memo onto another person's call.
+                        CallLogIdBinding.numbersAgree(note.normalizedNumber, row.primaryEntry.number, defaultCountryIso)
+                    }
                     if (targetRow != null) {
                         result.getOrPut(targetRow.key) { mutableListOf() }.add(note)
                         continue

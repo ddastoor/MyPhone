@@ -163,14 +163,12 @@ class StarredCallsRepository(
             entry: CallLogEntry,
             defaultCountryIso: String = "US",
         ): Boolean {
-            if (record.callLogId != null && entry.id > 0L) {
-                return record.callLogId == entry.id
+            val numMatch = CallLogIdBinding.numbersAgree(record.normalizedNumber, entry.number, defaultCountryIso)
+            if (record.callLogId != null && entry.id > 0L && record.callLogId == entry.id && numMatch) {
+                return true
             }
-            val numMatch = PhoneNumberNormalizer.numbersMatch(
-                record.normalizedNumber,
-                entry.number,
-                defaultCountryIso,
-            )
+            // Either no ID binding, or the bound OS row ID now belongs to a different call
+            // (IDs are reassigned after restore/device transfer): fall back to number + time.
             return numMatch && abs(record.callTimestampMillis - entry.timestampMillis) <= 2_000L
         }
 

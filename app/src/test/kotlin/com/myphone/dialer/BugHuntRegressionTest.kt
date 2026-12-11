@@ -3,16 +3,30 @@ package com.myphone.dialer
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.data.CallbackReminderRecurrence
+import com.myphone.dialer.domain.blocking.BlockDecision
+import com.myphone.dialer.domain.blocking.BlockReason
+import com.myphone.dialer.domain.blocking.BlockingSettings
+import com.myphone.dialer.domain.blocking.CallBlockingEvaluator
+import com.myphone.dialer.domain.blocking.IncomingCallContext
+import com.myphone.dialer.domain.blocking.WildcardPhoneMatcher
+import com.myphone.dialer.domain.contacts.ContactHygieneAnalyzer
+import com.myphone.dialer.domain.export.CallLogCsvExporter
+import com.myphone.dialer.domain.spam.SpamProtectionEngine
+import com.myphone.dialer.domain.spam.SpamVerdict
 import com.myphone.dialer.telecom.CallNotificationManager
 import com.myphone.dialer.telecom.EmergencyCallGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * Regression tests for the full-codebase bug-hunt sweep (v1.33.0).
@@ -78,5 +92,76 @@ class BugHuntRegressionTest {
             .getNotificationChannel(CallNotificationManager.CHANNEL_REMINDERS)
         assertNotNull(channel)
         assertTrue(channel.lockscreenVisibility != android.app.Notification.VISIBILITY_PUBLIC)
+    }
+
+    @Test
+    fun `E164 formatting only writes numbers the platform validates for the home country`() {
+        assertEquals("+390612345678", ContactHygieneAnalyzer.toE164IfPossible("06 1234 5678", "IT"))
+        assertEquals("+79123456789", ContactHygieneAnalyzer.toE164IfPossible("8 912 345-67-89", "RU"))
+        assertEquals("+919876543210", ContactHygieneAnalyzer.toE164IfPossible("98765 43210", "IN"))
+        assertNull(ContactHygieneAnalyzer.toE164IfPossible("12345", "IN"))
+    }
+
+    @Test
+    fun `domestic wildcard rules never match foreign numbers`() {
+        assertFalse(
+            "+1 404 (Atlanta) must not be blocked by India's 140* telemarketing rule",
+            WildcardPhoneMatcher.matchesNormalizedPattern("140*", "+14045551234", defaultCountryIso = "IN"),
+        )
+        assertTrue(WildcardPhoneMatcher.matchesNormalizedPattern("140*", "1401234567", defaultCountryIso = "IN"))
+        assertTrue(WildcardPhoneMatcher.matchesNormalizedPattern("+1404*", "+14045551234", defaultCountryIso = "IN"))
+    }
+
+    @Test
+    fun `strict focus shield also blocks withheld numbers`() {
+        val decision = CallBlockingEvaluator.evaluate(
+            context = IncomingCallContext(
+                rawHandle = null,
+                presentation = android.telecom.TelecomManager.PRESENTATION_RESTRICTED,
+            ),
+            rules = emptyList(),
+            settings = BlockingSettings(strictFocusShieldActive = true),
+            currentMinuteOfDay = 12 * 60,
+        )
+        assertTrue(decision is BlockDecision.Blocked)
+        assertEquals(BlockReason.UNKNOWN_OR_PRIVATE, (decision as BlockDecision.Blocked).reason)
+    }
+
+    @Test
+    fun `monthly reminder keeps its day of month and snoozes do not shift the series`() {
+        val utc = ZoneId.of("UTC")
+        val jan31 = LocalDateTime.of(2027, 1, 31, 10, 0).atZone(utc).toInstant().toEpochMilli()
+        val feb28 = LocalDateTime.of(2027, 2, 28, 10, 0).atZone(utc).toInstant().toEpochMilli()
+        val mar31 = LocalDateTime.of(2027, 3, 31, 10, 0).atZone(utc).toInstant().toEpochMilli()
+        val monthly = CallbackReminderRecurrence.MONTHLY
+        assertEquals(feb28, monthly.computeNextOccurrenceMillis(jan31, jan31, utc, seriesAnchorMillis = jan31))
+        assertEquals(mar31, monthly.computeNextOccurrenceMillis(feb28, feb28, utc, seriesAnchorMillis = jan31))
+
+        val weeklyAnchor = LocalDateTime.of(2027, 3, 1, 9, 0).atZone(utc).toInstant().toEpochMilli()
+        val snoozedFire = weeklyAnchor + 15L * 60_000L
+        assertEquals(
+            "A snoozed 9:15 fire must not move the weekly series off 9:00",
+            weeklyAnchor + 7L * 24L * 3_600_000L,
+            CallbackReminderRecurrence.WEEKLY.computeNextOccurrenceMillis(
+                snoozedFire,
+                snoozedFire,
+                utc,
+                seriesAnchorMillis = weeklyAnchor,
+            ),
+        )
+    }
+
+    @Test
+    fun `carrier short codes are not flagged as malformed spam`() {
+        for (code in listOf("121", "198", "611")) {
+            assertEquals(code, SpamVerdict.NONE, SpamProtectionEngine.assess(code, defaultCountryIso = "IN").verdict)
+        }
+    }
+
+    @Test
+    fun `csv export keeps phone numbers as text and neutralizes formulas`() {
+        assertEquals("'+919876543210", CallLogCsvExporter.escapeCsvField("+919876543210"))
+        assertEquals("'=HYPERLINK(\"x\")".let { "\"" + it.replace("\"", "\"\"") + "\"" }, CallLogCsvExporter.escapeCsvField("=HYPERLINK(\"x\")"))
+        assertEquals("Raju", CallLogCsvExporter.escapeCsvField("Raju"))
     }
 }

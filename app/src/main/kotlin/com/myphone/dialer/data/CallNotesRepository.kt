@@ -147,9 +147,13 @@ class CallNotesRepository(
         val usedNoteIds = HashSet<Long>()
         val usedEntryIds = HashSet<Long>()
 
-        // Pass 1: exact callLogId binding
+        // Pass 1: exact callLogId binding. OS call-log row IDs are reassigned on a new phone or after
+        // a backup restore, so an ID match only counts when the number agrees too.
         for (entry in entries) {
-            val matched = notes.firstOrNull { it.callLogId == entry.id && it.id !in usedNoteIds }
+            val matched = notes.firstOrNull {
+                it.callLogId == entry.id && it.id !in usedNoteIds &&
+                    CallLogIdBinding.numbersAgree(it.phoneNumber, entry.number, defaultCountryIso)
+            }
             if (matched != null) {
                 result[entry.id] = matched
                 usedNoteIds.add(matched.id)

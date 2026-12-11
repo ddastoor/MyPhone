@@ -1,5 +1,6 @@
 package com.myphone.dialer.domain.contacts
 
+import android.telephony.PhoneNumberUtils
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import java.util.Locale
@@ -53,7 +54,12 @@ object ContactHygieneAnalyzer {
 
         val digitsOnly = sanitized.filter { it in '0'..'9' }
         if (digitsOnly.length < 7 || digitsOnly.length > 15) return null
-        val normalized = PhoneNumberNormalizer.normalizeLookupKey(trimmed, defaultCountryIso)
+        // These numbers are written back into the user's contacts, so only accept a result that the
+        // platform's libphonenumber validates for that country (keeps Italian leading zeros, handles
+        // trunk prefixes such as Russia's 8 and international 011/00 dialing, rejects guesses).
+        val normalized = runCatching {
+            PhoneNumberUtils.formatNumberToE164(trimmed, defaultCountryIso.trim().uppercase(Locale.ROOT))
+        }.getOrNull() ?: return null
         return if (normalized.startsWith("+") && normalized.drop(1).length in 7..15) {
             normalized
         } else {

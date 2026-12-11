@@ -104,10 +104,19 @@ class PreferredSimRepository(
         return insertedAny
     }
 
-    fun clearPreferredSimForNumbers(numbers: List<String>) {
-        val keys = numbers.mapNotNull { num ->
-            PhoneNumberNormalizer.normalizeLookupKey(num).takeIf { it.isNotEmpty() }
-        }.distinct()
+    fun clearPreferredSimForNumbers(numbers: List<String>, defaultCountryIso: String = "US") {
+        val existing = readAllFromDb()
+        // Delete the rows the lookup would actually find too: their stored key may have been computed
+        // with a different country (roaming) or number format (before E.164 formatting).
+        val keys = (
+            numbers.mapNotNull { num ->
+                PhoneNumberNormalizer.normalizeLookupKey(num, defaultCountryIso).takeIf { it.isNotEmpty() }
+            } + numbers.flatMap { num ->
+                existing.filter { (_, record) ->
+                    PhoneNumberNormalizer.numbersMatch(record.phoneNumber, num, defaultCountryIso)
+                }.keys
+            }
+            ).distinct()
         if (keys.isEmpty()) return
         val db = dbHelper.writableDatabase
         db.beginTransaction()

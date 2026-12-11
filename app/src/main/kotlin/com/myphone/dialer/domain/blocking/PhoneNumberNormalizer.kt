@@ -242,7 +242,12 @@ object PhoneNumberNormalizer {
             }
             if (normalizedIntl != null) {
                 val digits = normalizedIntl.drop(1)
-                if (digits.isNotEmpty()) {
+                // A rule written without "+" is a domestic pattern (e.g. India's "140*" telemarketing
+                // series). Only numbers from the home country may match it; otherwise "+1 404..."
+                // (Atlanta) or "+1 408..." (San Jose) would be blocked by "140*". Foreign numbers
+                // are matched only by "+"-prefixed rules.
+                val isHomeCountry = countryCode == null || digits.startsWith(countryCode)
+                if (digits.isNotEmpty() && isHomeCountry) {
                     out.add(digits)
                     if (countryCode != null && digits.startsWith(countryCode)) {
                         val national = digits.removePrefix(countryCode)

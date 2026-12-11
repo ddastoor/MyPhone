@@ -108,8 +108,18 @@ object CallLogCsvExporter {
     }
 
     fun escapeCsvField(value: String): String {
-        val needsQuoting = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-        if (!needsQuoting) return value
-        return "\"${value.replace("\"", "\"\"")}\""
+        val safe = neutralizeSpreadsheetFormula(value)
+        val needsQuoting = safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        if (!needsQuoting) return safe
+        return "\"${safe.replace("\"", "\"\"")}\""
     }
+
+    /**
+     * Excel/Sheets evaluate cells starting with = + - @ (and tab/CR) as formulas and turn "+9198..."
+     * into 9.19877E+11. Prefixing a single quote keeps such cells as literal text (OWASP CSV injection).
+     */
+    fun neutralizeSpreadsheetFormula(value: String): String =
+        if (value.isNotEmpty() && value[0] in FORMULA_TRIGGER_CHARS) "'$value" else value
+
+    private val FORMULA_TRIGGER_CHARS = charArrayOf('=', '+', '-', '@', '\t', '\r')
 }

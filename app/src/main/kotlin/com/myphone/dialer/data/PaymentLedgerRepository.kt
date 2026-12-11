@@ -218,9 +218,7 @@ class PaymentLedgerRepository(
             return sb.toString()
         }
 
-        private fun csvEscape(value: String): String {
-            val needsQuote = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-            return if (needsQuote) "\"${value.replace("\"", "\"\"")}\"" else value
-        }
+        private fun csvEscape(value: String): String =
+            com.myphone.dialer.domain.export.CallLogCsvExporter.escapeCsvField(value)
     }
 }
