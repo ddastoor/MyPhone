@@ -1562,9 +1562,12 @@ class UiUxDesignExcellenceTest {
         app.container.voicemailRepository.refresh()
         composeRule.runOnIdle { vm.refreshAll() }
 
-        // Populated Recents Light & Dark
+        // Populated Recents Light & Dark (repositories now reload on a background dispatcher)
         composeRule.runOnIdle { vm.selectTab(PhoneTab.RECENTS) }
         themeMode = ThemeMode.LIGHT
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Mom", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("Mom", useUnmergedTree = true).onFirst().assertIsDisplayed()
         capturePng(hostView, "main_recents_populated_light.png")

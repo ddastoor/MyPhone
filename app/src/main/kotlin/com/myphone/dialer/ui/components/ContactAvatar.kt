@@ -118,6 +118,12 @@ fun ContactAvatar(
 
 object PhoneDisplayFormatter {
 
+    /** The user's home (SIM) country, set at app start; national numbers are formatted for it. */
+    @Volatile
+    var homeCountryIso: String = "US"
+
+    private val NANP_COUNTRIES = setOf("US", "CA")
+
     fun formatNumberForDisplay(raw: String): String {
         val trimmed = raw.trim()
         val digits = trimmed.filter { it in '0'..'9' }
@@ -126,21 +132,45 @@ object PhoneDisplayFormatter {
                 val n = digits.substring(1)
                 "+1 (${n.substring(0, 3)}) ${n.substring(3, 6)}-${n.substring(6)}"
             }
-            !trimmed.startsWith("+") && digits.length == 10 && trimmed.all { it.isDigit() || it in " ()-" } -> {
+            // A bare 10-digit number is only North American when the user is: an Indian mobile
+            // "9876543210" must not be shown as "(987) 654-3210".
+            homeCountryIso in NANP_COUNTRIES &&
+                !trimmed.startsWith("+") && digits.length == 10 && trimmed.all { it.isDigit() || it in " ()-" } -> {
                 "(${digits.substring(0, 3)}) ${digits.substring(3, 6)}-${digits.substring(6)}"
             }
+            homeCountryIso !in NANP_COUNTRIES && !trimmed.startsWith("+") &&
+                digits.length >= 6 && trimmed.all { it.isDigit() || it in " ()-" } ->
+                runCatching { android.telephony.PhoneNumberUtils.formatNumber(trimmed, homeCountryIso) }
+                    .getOrNull() ?: trimmed
             else -> trimmed
         }
     }
 
-    fun formatRelativeTimestamp(timestampMillis: Long): String {
-        val now = System.currentTimeMillis()
-        val diff = now - timestampMillis
-        return when {
-            diff in 0 until 60_000L -> "Just now"
-            diff in 60_000L until 3_600_000L -> "${diff / 60_000L}m ago"
-            else -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestampMillis))
+    /**
+     * Recents row timestamp: relative for the last hour, time today, then "Yesterday", weekday within
+     * a week, otherwise the date (older calls previously showed only a time, with no date at all).
+     */
+    fun formatRelativeTimestamp(
+        timestampMillis: Long,
+        is24Hour: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): String {
+        val diff = nowMillis - timestampMillis
+        if (diff in 0 until 60_000L) return "Just now"
+        if (diff in 60_000L until 3_600_000L) return "${diff / 60_000L}m ago"
+        val locale = Locale.getDefault()
+        val callDate = java.time.Instant.ofEpochMilli(timestampMillis).atZone(zoneId)
+        val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(callDate.toLocalDate(), today)
+        val pattern = when {
+            days <= 0L -> if (is24Hour) "HH:mm" else "h:mm a"
+            days == 1L -> return "Yesterday"
+            days < 7L -> "EEE"
+            callDate.year == today.year -> "MMM d"
+            else -> "MMM d, yyyy"
         }
+        return java.time.format.DateTimeFormatter.ofPattern(pattern, locale).format(callDate)
     }
 
     fun formatDateTime(timestampMillis: Long): String =

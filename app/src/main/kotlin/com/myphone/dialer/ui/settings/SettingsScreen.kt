@@ -77,6 +77,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -292,7 +293,7 @@ fun SettingsScreen(
     var showSpamModeDialog by remember { mutableStateOf(false) }
     var showSpeedDialManager by remember { mutableStateOf(false) }
     var editingSpeedDialDigit by remember { mutableStateOf<Int?>(null) }
-    var showCsvExportDialog by remember { mutableStateOf(false) }
+    var showCsvExportDialog by rememberSaveable { mutableStateOf(false) }
     var showPersonalUpiDialog by remember { mutableStateOf(false) }
     var showLocalReceiveQrDialog by remember { mutableStateOf(false) }
     var showHeadsetAutoAnswerDialog by remember { mutableStateOf(false) }
@@ -2045,8 +2046,9 @@ fun SettingsScreen(
                                 .testTag(optionTag)
                                 .clickable {
                                     selectedMode = mode
-                                    onSetBlockingScheduleMode(mode)
+                                    // Custom is only applied with "Save" (it needs its hours); presets apply at once.
                                     if (mode != BlockingScheduleMode.CUSTOM) {
+                                        onSetBlockingScheduleMode(mode)
                                         showScheduleDialog = false
                                     }
                                 }
@@ -2057,8 +2059,9 @@ fun SettingsScreen(
                                 selected = selectedMode == mode,
                                 onClick = {
                                     selectedMode = mode
-                                    onSetBlockingScheduleMode(mode)
+                                    // Custom is only applied with "Save" (it needs its hours); presets apply at once.
                                     if (mode != BlockingScheduleMode.CUSTOM) {
+                                        onSetBlockingScheduleMode(mode)
                                         showScheduleDialog = false
                                     }
                                 },
@@ -2130,6 +2133,7 @@ fun SettingsScreen(
                     onClick = {
                         if (selectedMode == BlockingScheduleMode.CUSTOM) {
                             onSetCustomScheduleWindow(customStartHour * 60, customEndHour * 60)
+                            onSetBlockingScheduleMode(BlockingScheduleMode.CUSTOM)
                         }
                         showScheduleDialog = false
                     },

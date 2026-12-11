@@ -62,6 +62,7 @@ private val DarkColorScheme = darkColorScheme(
 fun MyPhoneTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
+    syncSystemBarIcons: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -79,6 +80,22 @@ fun MyPhoneTheme(
         else -> LightColorScheme
     }
 
+    if (syncSystemBarIcons) {
+        // enableEdgeToEdge() picks icon colors from the *system* night mode; with the app forced to
+        // Light/Dark they could be white-on-white (or dark-on-dark). Follow the resolved app theme.
+        val view = androidx.compose.ui.platform.LocalView.current
+        if (!view.isInEditMode) {
+            androidx.compose.runtime.SideEffect {
+                val window = view.context.findHostActivityWindow()
+                if (window != null) {
+                    val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !darkTheme
+                    controller.isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalSpacing provides MyPhoneSpacing()) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -87,4 +104,10 @@ fun MyPhoneTheme(
             content = content,
         )
     }
+}
+
+private tailrec fun android.content.Context.findHostActivityWindow(): android.view.Window? = when (this) {
+    is android.app.Activity -> window
+    is android.content.ContextWrapper -> baseContext.findHostActivityWindow()
+    else -> null
 }

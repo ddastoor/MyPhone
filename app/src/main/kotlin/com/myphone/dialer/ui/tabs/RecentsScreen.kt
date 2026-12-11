@@ -87,6 +87,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1766,7 +1767,7 @@ internal fun CallNoteEditDialog(
     onSmartCopy: ((number: String, displayName: String) -> Unit)? = null,
     onDialPrivately: ((number: String) -> Unit)? = null,
 ) {
-    var noteDraft by remember(initialNote) { mutableStateOf(initialNote) }
+    var noteDraft by rememberSaveable(initialNote) { mutableStateOf(initialNote) }
     val extractedActions = remember(noteDraft) { SmartNoteActionExtractor.extract(noteDraft) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2108,7 +2109,12 @@ private fun RecentCallRow(
                                         append(" • ")
                                     }
                                 }
-                                append(PhoneDisplayFormatter.formatRelativeTimestamp(entry.timestampMillis))
+                                append(
+                                    PhoneDisplayFormatter.formatRelativeTimestamp(
+                                        entry.timestampMillis,
+                                        is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current),
+                                    ),
+                                )
                             }
                             Text(
                                 text = subtitle,

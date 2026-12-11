@@ -392,12 +392,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _prefillRulePattern = MutableStateFlow<String?>(null)
     val prefillRulePattern: StateFlow<String?> = _prefillRulePattern.asStateFlow()
 
+    /** Emits today's date and again just after each local midnight, so day headers never go stale. */
+    private val todayFlow: kotlinx.coroutines.flow.Flow<java.time.LocalDate> = kotlinx.coroutines.flow.flow {
+        while (true) {
+            val now = java.time.ZonedDateTime.now()
+            emit(now.toLocalDate())
+            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+            kotlinx.coroutines.delay(java.time.Duration.between(now, nextMidnight).toMillis() + 1_000L)
+        }
+    }
+
     val groupedCallLogs: StateFlow<List<GroupedCallLogItem>> = combine(
         callLogsFlow,
         _recentsFilter,
         settingsFlow,
         starredCallsFlow,
-    ) { logs, filter, settings, starred ->
+        todayFlow,
+    ) { logs, filter, settings, starred, today ->
         val iso = container.settingsRepository.resolveDefaultCountryIso()
         CallLogGrouper.group(
             CallLogGrouper.filterEntries(
@@ -407,7 +418,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isStarred = { entry ->
                     starred.any { rec -> StarredCallsRepository.matchesEntry(rec, entry, iso) }
                 },
-            )
+            ),
+            today = today,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -545,9 +557,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallInsightsReport())
 
+    private var refreshAllJob: kotlinx.coroutines.Job? = null
+
+    @Volatile
+    private var refreshAllRequestedAgain = false
+
+    /**
+     * Runs on every resume and after permission grants. Role checks and the auto-redial state machine
+     * stay on the main thread; the ~20 repository reloads (call log with contact lookups, spam scoring,
+     * notes, reminders...) run on IO so returning to MyPhone never janks. Overlapping requests coalesce.
+     */
     fun refreshAll() {
         _isDefaultDialer.value = DefaultDialerHelper.isDefaultDialer(app)
         _isCallScreeningHeld.value = DefaultDialerHelper.isCallScreeningRoleHeld(app)
+        AutoRedialController.restorePendingIfNeeded(app)
+        if (refreshAllJob?.isActive == true) {
+            refreshAllRequestedAgain = true
+            return
+        }
+        refreshAllJob = viewModelScope.launch(Dispatchers.IO) {
+            do {
+                refreshAllRequestedAgain = false
+                refreshRepositoriesBlocking()
+            } while (refreshAllRequestedAgain)
+        }
+    }
+
+    private fun refreshRepositoriesBlocking() {
         container.contactsRepository.purgeExpiredLocalContacts()
         container.blockedNumbersRepository.refresh()
         container.ivrShortcutsRepository.refresh()
@@ -570,7 +606,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         com.myphone.dialer.telecom.SafeExitCallScheduler.resyncIfScheduled(app)
-        AutoRedialController.restorePendingIfNeeded(app)
         container.stayInTouchRepository.refresh()
         container.starredCallsRepository.refresh()
         container.paymentLedgerRepository.refresh()
@@ -656,14 +691,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: PhoneTab) {
+        // Tabs live under the main screen; a tab switch requested from a sub-screen must show it.
+        closeAllSubDestinations()
         _selectedTab.value = tab
     }
 
+    /** Sub-screens opened from another sub-screen (Settings -> Blocked numbers) return to it on Back. */
+    private val subDestinationBackStack = ArrayDeque<SubDestination>()
+
     fun openSubDestination(dest: SubDestination) {
+        val current = _subDestination.value
+        if (current != SubDestination.NONE && current != dest) {
+            subDestinationBackStack.remove(dest)
+            subDestinationBackStack.addLast(current)
+        }
         _subDestination.value = dest
     }
 
     fun closeSubDestination() {
+        _subDestination.value = subDestinationBackStack.removeLastOrNull() ?: SubDestination.NONE
+        _prefillRulePattern.value = null
+    }
+
+    fun closeAllSubDestinations() {
+        subDestinationBackStack.clear()
         _subDestination.value = SubDestination.NONE
         _prefillRulePattern.value = null
     }
@@ -686,6 +737,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openDialpad(prefillNumber: String? = null) {
+        // The dialpad overlay only exists on the main screen: a tel: link or "Edit before call" from
+        // Settings/Call history/Blocked numbers must not fill an invisible dialpad.
+        closeAllSubDestinations()
         if (prefillNumber != null) {
             _dialpadInput.value = prefillNumber
         }

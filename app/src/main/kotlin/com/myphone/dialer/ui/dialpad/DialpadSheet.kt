@@ -752,9 +752,14 @@ fun DialpadSheet(
                                                 playFeedback('0')
                                                 onDigitClick('+')
                                             }
-                                            '1' -> {
+                                            // Voicemail / speed dial only from an empty dialpad (as in AOSP);
+                                            // mid-number a long press just types the digit instead of calling.
+                                            '1' -> if (input.isEmpty()) {
                                                 playFeedback('1')
                                                 onCall(voicemailNumber)
+                                            } else {
+                                                playFeedback('1')
+                                                onDigitClick('1')
                                             }
                                             '*' -> {
                                                 playFeedback('*')
@@ -767,7 +772,10 @@ fun DialpadSheet(
                                             in '2'..'9' -> {
                                                 val digit = key.digit - '0'
                                                 val assigned = speedDials[digit]
-                                                if (assigned != null && assigned.phoneNumber.isNotBlank()) {
+                                                if (input.isNotEmpty()) {
+                                                    playFeedback(key.digit)
+                                                    onDigitClick(key.digit)
+                                                } else if (assigned != null && assigned.phoneNumber.isNotBlank()) {
                                                     playFeedback(key.digit)
                                                     onCall(assigned.phoneNumber)
                                                 } else if (onAssignSpeedDial != null) {

@@ -131,6 +131,8 @@ class MyPhoneApplication : Application() {
         super.onCreate()
         enableDebugStrictMode()
         container = AppContainer(this)
+        com.myphone.dialer.ui.components.PhoneDisplayFormatter.homeCountryIso =
+            container.settingsRepository.resolveHomeCountryIso()
         CallNotificationManager.ensureChannels(this)
         CallbackReminderScheduler.syncPendingReminders(this, container.callbackRemindersRepository)
         QuickAliasReminderScheduler.syncSchedule(this, container.quickAliasesRepository)

@@ -484,7 +484,19 @@ fun CallbackReminderDialog(
                         } else {
                             onConfirm(cleanNote, targetMillis)
                         }
-                        if (alsoSetClockAlarm) {
+                        // The Clock app only takes an hour and minute and rings at its next occurrence,
+                        // so an alarm is only correct when the reminder is within the next 24 hours
+                        // ("Tomorrow 2 PM" chosen at 10 AM would otherwise ring today at 2 PM).
+                        val untilTarget = targetMillis - System.currentTimeMillis()
+                        val clockAlarmFits = untilTarget in 1L..CLOCK_ALARM_MAX_LEAD_MILLIS
+                        if (alsoSetClockAlarm && !clockAlarmFits) {
+                            Toast.makeText(
+                                context,
+                                "Clock alarms only cover the next 24 hours, so none was set. MyPhone will still remind you.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        if (alsoSetClockAlarm && clockAlarmFits) {
                             val zoned = Instant.ofEpochMilli(targetMillis).atZone(ZoneId.systemDefault())
                             val who = displayName.trim().ifEmpty { phoneNumber.trim() }
                             val alarmMessage = if (cleanNote.isNotEmpty()) {
@@ -526,3 +538,5 @@ fun CallbackReminderDialog(
         },
     )
 }
+
+private const val CLOCK_ALARM_MAX_LEAD_MILLIS = 24L * 60L * 60L * 1000L

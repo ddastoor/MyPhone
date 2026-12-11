@@ -118,6 +118,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
@@ -175,6 +176,7 @@ import com.myphone.dialer.domain.search.UniversalSearchResults
 import com.myphone.dialer.telecom.DailyDigestScheduler
 import com.myphone.dialer.telecom.SafeExitCallScheduler
 import com.myphone.dialer.ui.components.SecureWindowEffect
+import com.myphone.dialer.ui.components.findHostActivity
 import com.myphone.dialer.ui.components.DailyDigestPreviewDialog
 import com.myphone.dialer.ui.components.SafeExitCallDialog
 import com.myphone.dialer.system.BiometricHub
@@ -279,8 +281,19 @@ fun MainPhoneScreen(
     }
     val contactsSyncPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
+    ) { grants ->
         viewModel.syncContactsNow()
+        val activity = context.findHostActivity()
+        // Denied without a dialog (permanently denied): the button would otherwise do nothing.
+        val permanentlyDenied = grants.any { (permission, granted) ->
+            !granted && activity != null && !activity.shouldShowRequestPermissionRationale(permission)
+        }
+        if (permanentlyDenied) {
+            com.myphone.dialer.system.SettingsFallback.openAppPermissionSettings(
+                context,
+                "Allow Contacts under Permissions",
+            )
+        }
     }
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
@@ -340,36 +353,36 @@ fun MainPhoneScreen(
     }
 
     var selectedContactForDetail by remember { mutableStateOf<PhoneContact?>(null) }
-    var showCreateContactDialog by remember { mutableStateOf(false) }
-    var createContactInitialNumber by remember { mutableStateOf("") }
+    var showCreateContactDialog by rememberSaveable { mutableStateOf(false) }
+    var createContactInitialNumber by rememberSaveable { mutableStateOf("") }
     var editingContact by remember { mutableStateOf<PhoneContact?>(null) }
-    var deviceInfoDialogMessage by remember { mutableStateOf<String?>(null) }
-    var showReceiveUpiQrDialog by remember { mutableStateOf(false) }
-    var showHelplinesDialog by remember { mutableStateOf(false) }
+    var deviceInfoDialogMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var showReceiveUpiQrDialog by rememberSaveable { mutableStateOf(false) }
+    var showHelplinesDialog by rememberSaveable { mutableStateOf(false) }
     var showVoiceMemosDialog by remember { mutableStateOf(false) }
-    var autoRedialTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var sendMyInfoTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var showMyCardEditorDialog by remember { mutableStateOf(false) }
+    var autoRedialTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    var sendMyInfoTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    var showMyCardEditorDialog by rememberSaveable { mutableStateOf(false) }
     var paymentLedgerDialogPrefill by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showPaymentLedgerDialog by remember { mutableStateOf(false) }
-    var showQuickSnippetsDialog by remember { mutableStateOf(false) }
-    var showCallQueueBuilderDialog by remember { mutableStateOf(false) }
-    var showDailyDigestDialog by remember { mutableStateOf(false) }
-    var showSafeExitDialog by remember { mutableStateOf(false) }
-    var showReportIssueDialog by remember { mutableStateOf(false) }
-    var talkingPointsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var contactCallPrefsTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showQuickSnippetsDialog by rememberSaveable { mutableStateOf(false) }
+    var showCallQueueBuilderDialog by rememberSaveable { mutableStateOf(false) }
+    var showDailyDigestDialog by rememberSaveable { mutableStateOf(false) }
+    var showSafeExitDialog by rememberSaveable { mutableStateOf(false) }
+    var showReportIssueDialog by rememberSaveable { mutableStateOf(false) }
+    var talkingPointsTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    var contactCallPrefsTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var pendingIntlQuietGuard by remember { mutableStateOf<PendingIntlQuietGuardState?>(null) }
-    var quickAliasTargetNumber by remember { mutableStateOf<String?>(null) }
-    var showQuickAliasReviewDialog by remember { mutableStateOf(false) }
-    var quickAliasReviewOnlyDue by remember { mutableStateOf(false) }
-    var showMissedTriageDialog by remember { mutableStateOf(false) }
+    var quickAliasTargetNumber by rememberSaveable { mutableStateOf<String?>(null) }
+    var showQuickAliasReviewDialog by rememberSaveable { mutableStateOf(false) }
+    var quickAliasReviewOnlyDue by rememberSaveable { mutableStateOf(false) }
+    var showMissedTriageDialog by rememberSaveable { mutableStateOf(false) }
     var pendingTriageDismissOnReminder by remember { mutableStateOf<Pair<String, Long>?>(null) }
-    var smartCopyTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var smartCopyTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var undoDialTokenSeq by remember { mutableStateOf(0L) }
     var pendingAccidentalDialUndo by remember { mutableStateOf<PendingUndoDialState?>(null) }
-    var pendingAccidentalDialConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var tempAllowlistTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingAccidentalDialConfirm by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    var tempAllowlistTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
     var isAuthenticatingBiometric by remember { mutableStateOf(false) }
     var pendingLocalDeviceCredentialAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -432,10 +445,10 @@ fun MainPhoneScreen(
                     showVoiceMemosDialog = false
                 }
                 if (settings.biometricLockCallInsights && subDestination == SubDestination.CALL_INSIGHTS) {
-                    viewModel.closeSubDestination()
+                    viewModel.closeAllSubDestinations()
                 }
                 if (settings.biometricLockVaultBackup && subDestination == SubDestination.SETTINGS) {
-                    viewModel.closeSubDestination()
+                    viewModel.closeAllSubDestinations()
                 }
             }
             // A picker/camera/settings screen that MyPhone opened for a result is not "leaving the app":
@@ -551,13 +564,13 @@ fun MainPhoneScreen(
     var pendingVoiceNoteTarget by remember { mutableStateOf<Triple<String, Long?, Long?>?>(null) }
     var pendingPreCallSms by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
     var dueReminderAlert by remember { mutableStateOf<CallbackReminder?>(null) }
-    var showLensHubDialog by remember { mutableStateOf(false) }
+    var showLensHubDialog by rememberSaveable { mutableStateOf(false) }
     var lensForContactForm by remember { mutableStateOf(false) }
     var createContactScannedCard by remember { mutableStateOf<ParsedBusinessCard?>(null) }
     var awaitingLensClipboardReturn by remember { mutableStateOf(false) }
     var lensBaselineClipText by remember { mutableStateOf("") }
     var currentClipboardText by remember { mutableStateOf("") }
-    var pendingCameraScanUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraScanUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val hostView = LocalView.current
@@ -2561,7 +2574,8 @@ fun MainPhoneScreen(
                                     playingVoiceNoteId = playingVoiceNoteId,
                                     isVoiceMemosLocked = isVoiceMemoSearchLocked,
                                     isPaymentLedgerLocked = isPaymentSearchLocked,
-                                    onCallNumber = ::placeCall,
+                                    // Search rows are tapped to read them; route through the accidental-dial guard.
+                                    onCallNumber = ::placeCallGuarded,
                                     onOpenContact = { selectedContactForDetail = it },
                                     onTogglePlayVoiceNote = { memo ->
                                         openProtectedHub(

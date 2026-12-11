@@ -13,7 +13,9 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -63,31 +65,56 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Tracks the last role request so an instant denial (Android no longer shows the chooser
+            // after "Don't ask again") on a user tap can fall back to the Default apps settings page.
+            var roleRequestStartedAt by remember { mutableLongStateOf(0L) }
+            var roleRequestUserInitiated by remember { mutableStateOf(false) }
+            fun roleRequestWasSilentlyDenied(): Boolean = roleRequestUserInitiated &&
+                android.os.SystemClock.elapsedRealtime() - roleRequestStartedAt <
+                com.myphone.dialer.system.SettingsFallback.INSTANT_DENIAL_MILLIS
+
             val defaultDialerLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartActivityForResult(),
             ) {
                 mainViewModel.refreshAll()
-                requestMissingPermissions()
+                if (!DefaultDialerHelper.isDefaultDialer(this@MainActivity) && roleRequestWasSilentlyDenied()) {
+                    com.myphone.dialer.system.SettingsFallback.openDefaultAppsSettings(
+                        this@MainActivity,
+                        "Choose MyPhone under Phone app",
+                    )
+                } else {
+                    requestMissingPermissions()
+                }
             }
 
             val callScreeningLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartActivityForResult(),
             ) {
                 mainViewModel.refreshAll()
+                if (!DefaultDialerHelper.isCallScreeningRoleHeld(this@MainActivity) && roleRequestWasSilentlyDenied()) {
+                    com.myphone.dialer.system.SettingsFallback.openDefaultAppsSettings(
+                        this@MainActivity,
+                        "Choose MyPhone under Caller ID & spam app",
+                    )
+                }
             }
 
-            fun launchDefaultDialerChooser() {
+            fun launchDefaultDialerChooser(userInitiated: Boolean = false) {
                 val intent = DefaultDialerHelper.createDefaultDialerRequestIntent(this@MainActivity)
                 if (intent != null) {
+                    roleRequestUserInitiated = userInitiated
+                    roleRequestStartedAt = android.os.SystemClock.elapsedRealtime()
                     runCatchingLogged { defaultDialerLauncher.launch(intent) }
                 } else {
                     mainViewModel.refreshAll()
                 }
             }
 
-            fun launchCallScreeningChooser() {
+            fun launchCallScreeningChooser(userInitiated: Boolean = false) {
                 val intent = DefaultDialerHelper.createCallScreeningRoleIntent(this@MainActivity)
                 if (intent != null) {
+                    roleRequestUserInitiated = userInitiated
+                    roleRequestStartedAt = android.os.SystemClock.elapsedRealtime()
                     runCatchingLogged { callScreeningLauncher.launch(intent) }
                 } else {
                     mainViewModel.refreshAll()
@@ -121,11 +148,12 @@ class MainActivity : ComponentActivity() {
             MyPhoneTheme(
                 themeMode = settings.themeMode,
                 dynamicColor = settings.dynamicColorEnabled,
+                syncSystemBarIcons = true,
             ) {
                 MainPhoneScreen(
                     viewModel = mainViewModel,
-                    onRequestDefaultDialer = ::launchDefaultDialerChooser,
-                    onRequestCallScreeningRole = ::launchCallScreeningChooser,
+                    onRequestDefaultDialer = { launchDefaultDialerChooser(userInitiated = true) },
+                    onRequestCallScreeningRole = { launchCallScreeningChooser(userInitiated = true) },
                 )
             }
         }

@@ -91,6 +91,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1692,14 +1693,46 @@ fun ContactDetailSheet(
                     Spacer(Modifier.width(6.dp))
                     Text(if (isBlocked) "Unblock" else "Block")
                 }
+                var confirmDelete by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 OutlinedButton(
-                    onClick = onDelete,
+                    // Deleting a synced contact is permanent and propagates to its account: confirm first.
+                    onClick = { confirmDelete = true },
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("contact_detail_delete_button"),
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Delete")
+                }
+                if (confirmDelete) {
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete = false },
+                        modifier = Modifier.testTag("contact_delete_confirm_dialog"),
+                        title = { Text("Delete ${contact.displayName.ifBlank { "this contact" }}?") },
+                        text = {
+                            Text(
+                                if (contact.isLocalOnly) {
+                                    "This removes the contact from MyPhone."
+                                } else {
+                                    "This removes the contact from your phone and from the account it syncs with."
+                                },
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    confirmDelete = false
+                                    onDelete()
+                                },
+                                modifier = Modifier.testTag("contact_delete_confirm_button"),
+                            ) { Text("Delete") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+                        },
+                    )
                 }
             }
             if (contact.primaryNumber.isNotBlank() && (onReportSpam != null || onMarkNotSpam != null)) {
@@ -2238,16 +2271,16 @@ fun CreateEditContactDialog(
     onSaveFull: ((name: String, phone: String, label: String, isFavorite: Boolean, email: String, upiId: String, expiresAtMillis: Long?, birthday: String?, anniversary: String?, postalAddress: String, notes: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    var name by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.displayName ?: "") }
-    var phone by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.primaryNumber ?: initialNumber) }
-    var label by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.phones?.firstOrNull()?.label ?: "Mobile") }
-    var isFavorite by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.isFavorite ?: false) }
-    var email by remember(existingContact, initialNumber) { mutableStateOf(existingContact?.email ?: "") }
-    var upiId by remember(initialUpiId) { mutableStateOf(initialUpiId) }
-    var postalAddress by remember(existingContact) { mutableStateOf(existingContact?.postalAddress ?: "") }
-    var notes by remember(existingContact) { mutableStateOf(existingContact?.notes ?: "") }
-    var birthday by remember(existingContact) { mutableStateOf(existingContact?.birthday ?: "") }
-    var anniversary by remember(existingContact) { mutableStateOf(existingContact?.anniversary ?: "") }
+    var name by rememberSaveable(existingContact, initialNumber) { mutableStateOf(existingContact?.displayName ?: "") }
+    var phone by rememberSaveable(existingContact, initialNumber) { mutableStateOf(existingContact?.primaryNumber ?: initialNumber) }
+    var label by rememberSaveable(existingContact, initialNumber) { mutableStateOf(existingContact?.phones?.firstOrNull()?.label ?: "Mobile") }
+    var isFavorite by rememberSaveable(existingContact, initialNumber) { mutableStateOf(existingContact?.isFavorite ?: false) }
+    var email by rememberSaveable(existingContact, initialNumber) { mutableStateOf(existingContact?.email ?: "") }
+    var upiId by rememberSaveable(initialUpiId) { mutableStateOf(initialUpiId) }
+    var postalAddress by rememberSaveable(existingContact) { mutableStateOf(existingContact?.postalAddress ?: "") }
+    var notes by rememberSaveable(existingContact) { mutableStateOf(existingContact?.notes ?: "") }
+    var birthday by rememberSaveable(existingContact) { mutableStateOf(existingContact?.birthday ?: "") }
+    var anniversary by rememberSaveable(existingContact) { mutableStateOf(existingContact?.anniversary ?: "") }
 
     LaunchedEffect(scannedCard) {
         if (scannedCard != null) {
