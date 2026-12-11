@@ -13,7 +13,8 @@ tags:
 - scrollUntilVisible:
     element:
       text: "Settings"
-    direction: DOWN
+    # Settings is the first item of the More options menu.
+    direction: UP
     timeout: 6000
 - tapOn: "Settings"
 - assertVisible: "Settings"
@@ -21,6 +22,12 @@ tags:
     id: "settings_search_input"
 - inputText: "drive"
 - hideKeyboard
+# Below the backup reminder card on a small phone at large font sizes.
+- scrollUntilVisible:
+    element:
+      id: "settings_google_drive_backup_hub_row"
+    direction: DOWN
+    timeout: 10000
 - assertVisible:
     id: "settings_google_drive_backup_hub_row"
 - tapOn:

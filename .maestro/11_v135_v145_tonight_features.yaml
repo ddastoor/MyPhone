@@ -25,7 +25,8 @@ tags:
 - scrollUntilVisible:
     element:
       text: "Settings"
-    direction: DOWN
+    # Settings is the first item of the More options menu.
+    direction: UP
     timeout: 6000
 - tapOn: "Settings"
 - tapOn:
