@@ -19,6 +19,10 @@ wait_until() {
 }
 telecom_mentions() { adb -s "$SERIAL" shell dumpsys telecom 2>/dev/null | grep -q "$1"; }
 incall_visible() { adb -s "$SERIAL" shell dumpsys window windows 2>/dev/null | grep -q "InCallActivity"; }
+screen_contains() {
+  adb -s "$SERIAL" shell uiautomator dump /sdcard/e2e_probe.xml >/dev/null 2>&1 &&
+    adb -s "$SERIAL" shell cat /sdcard/e2e_probe.xml 2>/dev/null | grep -q "$1"
+}
 
 VERSION_NAME="$(grep -E '^VERSION_NAME=' version.properties | cut -d= -f2- | tr -d '[:space:]')"
 APK_PATH="${1:-dist/MyPhone-v${VERSION_NAME}.apk}"
@@ -206,6 +210,19 @@ adb -s "$SERIAL" shell am start -W -n com.myphone.dialer/.MainActivity >/dev/nul
 sleep 2
 maestro --platform android --udid "$SERIAL" test --no-ansi scripts/maestro_post_gsm_delete_once.yaml
 adb -s "$SERIAL" exec-out screencap -p > "$REPORT_DIR/after_single_delete.png"
+
+# 3c. "Send to contact" share target: text shared from another app opens MyPhone's recipient picker.
+echo "==> [Share Test] Sharing text to MyPhone's \"Send to contact\" must open the recipient picker..."
+adb -s "$SERIAL" shell am start -W -a android.intent.action.SEND -t text/plain \
+  --es android.intent.extra.TEXT "E2E shared address" -n com.myphone.dialer/.SendToContactActivity >/dev/null 2>&1 || true
+if ! wait_until 15 screen_contains "E2E shared address"; then
+  echo "ERROR: Sharing text to Send to contact did not open MyPhone's recipient picker!" >&2
+  dump_screen "share_send_to_contact"
+  dump_diagnostics
+  exit 1
+fi
+adb -s "$SERIAL" shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+sleep 1
 
 # 4. OS AlarmManager check for Callback Reminder scheduled in Flow 04 (without Calendar)
 echo "==> [OS Test 4] Verifying Callback Reminder AlarmManager registration..."

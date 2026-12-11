@@ -65,7 +65,12 @@ tags:
 - inputText: "E2E Telemarketer"
 - hideKeyboard
 - tapOn: "Block"
-- assertVisible: "140*"
+# On a small phone at large font sizes the new rule is below the fold.
+- scrollUntilVisible:
+    element: "140\\*"
+    direction: DOWN
+    timeout: 8000
+- assertVisible: "140\\*"
 
 # Scroll to interactive Test a Number verifier and confirm 140* blocks +911409998888
 - scrollUntilVisible:

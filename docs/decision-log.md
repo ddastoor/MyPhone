@@ -53,3 +53,8 @@ You hadn't chosen from my last two idea lists (7 integrations, 4 conveniences) b
 - Send my location by SMS: needs the location permission.
 - One-tap group call: merging several calls depends on the carrier, and it's risky to build without testing on your phone.
 - Fully automatic logging of Client calls to the calendar: needs calendar write access.
+
+## v1.45.0
+- **Quiet hours for Work contacts is off by default** (Settings → Sounds & calling). It uses the same hours as "Work SIM quiet hours" (7 PM–9 AM and weekends unless you change them there), on any SIM. Contacts tagged Work ring silently then, and if you don't answer they get "Off work right now. I'll call you back tomorrow." by SMS. Calling again within 5 minutes rings normally (for urgent cases). VIPs, emergency numbers and Delivery Pass always ring.
+- **Gentle ringing was not built.** MyPhone doesn't play the normal ringtone (Android does), so ramping it up would mean changing your ring volume during each call; if anything went wrong it could stay quiet and you'd miss calls. Most phones have this built in: Settings → Sound → "Vibrate first, then ring gradually".
+- **Emulator test suite (GitHub).** It had been failing since mid-afternoon; I traced it while you slept: on the Pixel 7 the notification shade covered the app, and on the small phone the app ended up behind the home screen. The script now resets the screen before each flow and prints crashes and the foreground app when a flow fails. A new flow checks tonight's Settings rows, the backup dialog and the SIM toolbox, and a device check checks "Send to contact".

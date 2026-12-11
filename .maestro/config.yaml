@@ -9,6 +9,7 @@ flows:
   - 08_v123_encrypted_vault_and_nudge.yaml
   - 09_v124_ui_polish_and_settings_search.yaml
   - 10_v131_v132_features_and_settings.yaml
+  - 11_v135_v145_tonight_features.yaml
 executionOrder:
   continueOnFailure: true
   flowsOrder:
@@ -22,3 +23,4 @@ executionOrder:
     - 08_v123_encrypted_vault_and_nudge
     - 09_v124_ui_polish_and_settings_search
     - 10_v131_v132_features_and_settings
+    - 11_v135_v145_tonight_features

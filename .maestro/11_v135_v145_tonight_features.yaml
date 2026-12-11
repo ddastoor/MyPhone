@@ -1,0 +1,73 @@
+appId: com.myphone.dialer
+tags:
+  - v145
+  - regression
+---
+# Features added in v1.35–v1.45: their Settings rows, the automatic backup dialog and the SIM toolbox.
+- launchApp
+- assertVisible:
+    id: "search_bar_lens_button"
+
+# SIM toolbox from the overflow menu
+- tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "SIM toolbox"
+    direction: DOWN
+    timeout: 6000
+- tapOn: "SIM toolbox"
+- assertVisible: "SIM toolbox"
+- tapOn: "Close"
+- assertNotVisible: "Balance & validity"
+
+# Settings: the new switches are findable by search
+- tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    timeout: 6000
+- tapOn: "Settings"
+- tapOn:
+    id: "settings_search_input"
+- inputText: "weekly"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Automatic weekly backup"
+    direction: DOWN
+    timeout: 8000
+- tapOn: "Automatic weekly backup"
+- assertVisible: "Choose folder"
+- assertVisible: "Backup passphrase"
+- tapOn: "Cancel"
+- assertNotVisible: "Choose folder"
+
+- tapOn:
+    id: "settings_search_clear"
+- tapOn:
+    id: "settings_search_input"
+- inputText: "client"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Client calls to Calendar"
+    direction: DOWN
+    timeout: 8000
+- assertVisible: "Client calls to Calendar"
+
+- tapOn:
+    id: "settings_search_clear"
+- tapOn:
+    id: "settings_search_input"
+- inputText: "colleague"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Quiet hours for Work contacts"
+    direction: DOWN
+    timeout: 8000
+- assertVisible: "Quiet hours for Work contacts"
+- tapOn: "Back"
+- assertVisible:
+    id: "search_bar_lens_button"
