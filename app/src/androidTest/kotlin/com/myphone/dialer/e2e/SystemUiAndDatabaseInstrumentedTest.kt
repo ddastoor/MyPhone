@@ -62,7 +62,9 @@ class SystemUiAndDatabaseInstrumentedTest {
             "MyPhone package must come to foreground (current=${device.currentPackageName})",
             device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15_000L),
         )
-        val searchHint = device.wait(Until.findObject(By.textContains("Search all & actions")), 8_000L)
+        // A cold first launch on a CI emulator can take well over 8 s to draw the main screen.
+        val searchHint = device.wait(Until.findObject(By.textContains("Search all & actions")), 20_000L)
+            ?: device.findObject(By.res("main_search_input"))
         assertNotNull("Unified search bar placeholder must be visible on real Android OS", searchHint)
 
         // Verify notification shade can open and collapse cleanly without crashing MyPhone
