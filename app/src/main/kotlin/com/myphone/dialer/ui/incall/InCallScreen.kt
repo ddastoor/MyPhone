@@ -7,6 +7,7 @@ import android.os.Build
 import android.telecom.Call
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -304,6 +305,8 @@ fun InCallScreen(
         showKeypad = visible
         onKeypadVisibilityChanged(visible)
     }
+    // Back closes the keypad instead of leaving the call screen with the keypad still marked open.
+    BackHandler(enabled = showKeypad) { setKeypadVisible(false) }
 
     fun playLocalDtmfFeedback(ch: Char) {
         com.myphone.dialer.ui.components.DialpadHapticHelper.performKeyTap(
@@ -402,8 +405,18 @@ fun InCallScreen(
                             .testTag("incall_scrollable_content"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                    // Secondary held call pill if present
+                    // Second call pill. During call waiting the other call is still live (not on hold),
+                    // so it is labelled by its real state and Swap is offered only for a held call.
                     state.secondaryCall?.let { sec ->
+                        val secondaryHeld = sec.state == Call.STATE_HOLDING
+                        val primaryRinging = primary.state == Call.STATE_RINGING ||
+                            primary.state == Call.STATE_SIMULATED_RINGING
+                        val canSwap = secondaryHeld && !primaryRinging
+                        val secondaryLabel = when {
+                            secondaryHeld -> "On hold"
+                            sec.state == Call.STATE_ACTIVE -> "On call"
+                            else -> "Connecting"
+                        }
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = InCallBannerContainer,
@@ -411,7 +424,7 @@ fun InCallScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("incall_held_banner")
-                                .clickable(onClick = onSwapCalls),
+                                .then(if (canSwap) Modifier.clickable(onClick = onSwapCalls) else Modifier),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -419,16 +432,18 @@ fun InCallScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "On hold: ${sec.displayName ?: sec.number}",
+                                    text = "$secondaryLabel: ${sec.displayName ?: sec.number}",
                                     color = InCallOnBackground,
                                     style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                                 )
-                                Text(
-                                    text = "Swap",
-                                    color = InCallStatusAccent,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                if (canSwap) {
+                                    Text(
+                                        text = "Swap",
+                                        color = InCallStatusAccent,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
@@ -1863,7 +1878,9 @@ fun InCallScreen(
     }
 
     if (showNoteDialog && !isPrivateContextRedacted) {
-        var noteDraft by androidx.compose.runtime.saveable.rememberSaveable(primary?.id, currentNote) {
+        // Keyed on the call only: the saved note is trimmed, and re-keying on it would reset the draft
+        // mid-typing and drop a trailing space ("Call back " + "tomorrow" -> "Call backtomorrow").
+        var noteDraft by androidx.compose.runtime.saveable.rememberSaveable(primary?.id) {
             mutableStateOf(currentNote)
         }
         var lastPersistedDraft by remember(primary?.id) { mutableStateOf(currentNote) }
@@ -1873,9 +1890,9 @@ fun InCallScreen(
         val latestCancelledState = androidx.compose.runtime.rememberUpdatedState(userCancelledNote)
 
         LaunchedEffect(noteDraft) {
-            if (noteDraft.isNotBlank() && noteDraft != lastPersistedDraft) {
+            if (noteDraft.isNotBlank() && noteDraft.trim() != lastPersistedDraft.trim()) {
                 kotlinx.coroutines.delay(500L)
-                if (!userCancelledNote && noteDraft != lastPersistedDraft) {
+                if (!userCancelledNote && noteDraft.trim() != lastPersistedDraft.trim()) {
                     onSaveNote(noteDraft)
                     lastPersistedDraft = noteDraft
                 }
@@ -1884,7 +1901,9 @@ fun InCallScreen(
         DisposableEffect(Unit) {
             onDispose {
                 val pending = latestDraftState.value
-                if (!latestCancelledState.value && pending.isNotBlank() && pending != latestPersistedState.value) {
+                if (!latestCancelledState.value && pending.isNotBlank() &&
+                    pending.trim() != latestPersistedState.value.trim()
+                ) {
                     onSaveNote(pending)
                 }
             }

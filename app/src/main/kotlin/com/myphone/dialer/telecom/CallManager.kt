@@ -11,6 +11,7 @@ import android.telecom.TelecomManager
 import android.telephony.SubscriptionManager
 import androidx.core.os.BundleCompat
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.CalendarEventSnapshot
 import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.domain.calllog.CallContextSummarizer
 import com.myphone.dialer.domain.calllog.CallContextSummary
@@ -182,6 +183,9 @@ object CallManager {
 
     private var inCallService: InCallService? = null
     private val trackedCalls = linkedMapOf<String, Call>()
+
+    /** Calls paused on a "w" in their dialled number, with the digits still to send. */
+    private val postDialWaits = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val callCallbacks = mutableMapOf<String, Call.Callback>()
     private val callAddedTimes = mutableMapOf<String, Long>()
     private val callSessions = mutableMapOf<String, CallSessionRecord>()
@@ -281,6 +285,7 @@ object CallManager {
         }
         stopTimer()
         drainDtmfQueue()
+        postDialWaits.clear()
         _uiState.value = InCallUiState()
     }
 
@@ -403,8 +408,15 @@ object CallManager {
             }
 
             override fun onPostDialWait(call: Call, remainingPostDialSequence: String) {
+                // Remember which call is waiting: the prompt is shown (and answered) only while that
+                // call is the one on screen, so a call-waiting ring can't take it over.
+                if (remainingPostDialSequence.isBlank()) {
+                    postDialWaits.remove(id)
+                } else {
+                    postDialWaits[id] = remainingPostDialSequence
+                }
                 _uiState.value = _uiState.value.copy(
-                    pendingPostDialWait = remainingPostDialSequence.ifBlank { null },
+                    pendingPostDialWait = _uiState.value.primaryCall?.id?.let { postDialWaits[it] },
                 )
             }
         }
@@ -420,6 +432,7 @@ object CallManager {
         }
         callerContextCache.remove(id)
         callerNameCache.remove(id)
+        postDialWaits.remove(id)
         if (serviceUnbinding) {
             // Not a hang-up: skip call-log recording, follow-up cards, "no answer" note prompts,
             // auto-redial and Focus Shield auto-replies. The call is re-added if Telecom rebinds.
@@ -666,8 +679,10 @@ object CallManager {
     }
 
     fun continuePostDial(proceed: Boolean) {
+        val waitingId = _uiState.value.primaryCall?.id?.takeIf { postDialWaits.containsKey(it) }
         _uiState.value = _uiState.value.copy(pendingPostDialWait = null)
-        findPrimaryCall()?.postDialContinue(proceed)
+        val waitingCall = waitingId?.let { postDialWaits.remove(it); trackedCalls[it] }
+        (waitingCall ?: findPrimaryCall())?.postDialContinue(proceed)
     }
 
     fun setKeypadOpen(open: Boolean) {
@@ -687,8 +702,12 @@ object CallManager {
         val number: String,
         val callContext: CallContextSummary?,
         val busyDeclineMessage: String?,
-        val nextMeetingWarning: String?,
-    )
+        /** Today's events, kept so "Next: X in 5m" is worked out again at each call event. */
+        val meetingEvents: List<CalendarEventSnapshot> = emptyList(),
+    ) {
+        fun nextMeetingWarning(): String? =
+            if (meetingEvents.isEmpty()) null else CalendarRepository.findImminentMeetingWarningLabel(meetingEvents)
+    }
 
     private val callerContextCache = java.util.concurrent.ConcurrentHashMap<String, CallerContextSnapshot>()
     private val callerContextInFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -702,7 +721,7 @@ object CallManager {
         if (!callerContextInFlight.add(key)) return
         callerContextScope.launch {
             val snapshot = runCatchingLogged { computeCallerContext(appContext, primaryUi) }.getOrNull()
-                ?: CallerContextSnapshot(primaryUi.number, null, null, null)
+                ?: CallerContextSnapshot(primaryUi.number, null, null)
             withContext(Dispatchers.Main) {
                 callerContextInFlight.remove(key)
                 if (!trackedCalls.containsKey(primaryUi.id)) return@withContext
@@ -715,7 +734,7 @@ object CallManager {
                     _uiState.value = current.copy(
                         callContext = snapshot.callContext,
                         busyDeclineMessage = if (ringing) snapshot.busyDeclineMessage else null,
-                        nextMeetingWarning = snapshot.nextMeetingWarning,
+                        nextMeetingWarning = snapshot.nextMeetingWarning(),
                     )
                     (inCallService as? PhoneInCallService)?.onCallStateUpdated(currentPrimary)
                 }
@@ -735,7 +754,7 @@ object CallManager {
 
         var calendarContext: String? = null
         var busyDeclineMessage: String? = null
-        var nextMeetingWarning: String? = null
+        var meetingEvents: List<CalendarEventSnapshot> = emptyList()
         if (app != null && app.container.calendarRepository.hasReadCalendarPermission()) {
             val events = runCatchingLogged {
                 app.container.calendarRepository.queryTodayAndUpcomingEvents()
@@ -753,7 +772,10 @@ object CallManager {
                 busyDeclineMessage = CalendarRepository.findActiveBusyEvent(events)?.let {
                     CalendarRepository.buildBusySmartDeclineMessage(it)
                 }
-                nextMeetingWarning = CalendarRepository.findImminentMeetingWarningLabel(events)
+                // Meeting titles are calendar context: only shown when that setting is on.
+                if (app.container.settingsRepository.currentSettings.showCalendarContextOnInCall) {
+                    meetingEvents = events
+                }
             }
         }
 
@@ -792,7 +814,7 @@ object CallManager {
             number = primaryUi.number,
             callContext = callContext,
             busyDeclineMessage = busyDeclineMessage,
-            nextMeetingWarning = nextMeetingWarning,
+            meetingEvents = meetingEvents,
         )
     }
 
@@ -849,7 +871,7 @@ object CallManager {
         }
         val callContext = cachedContext?.callContext
         val busyDeclineMessage = if (isRinging) cachedContext?.busyDeclineMessage else null
-        val nextMeetingWarning = cachedContext?.nextMeetingWarning
+        val nextMeetingWarning = cachedContext?.nextMeetingWarning()
 
         val previousPrimaryId = _uiState.value.primaryCall?.id
         val primaryChanged = previousPrimaryId != null && previousPrimaryId != primaryUi.id
@@ -864,6 +886,7 @@ object CallManager {
             isInCallKeypadOpen = if (primaryChanged || isRinging) false else _uiState.value.isInCallKeypadOpen,
             canAddCall = inCallService?.canAddCall() ?: true,
             canMergeConference = canMerge,
+            pendingPostDialWait = postDialWaits[primaryUi.id],
             elapsedSeconds = elapsed,
             callContext = callContext,
             busyDeclineMessage = busyDeclineMessage,

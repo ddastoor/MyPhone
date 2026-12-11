@@ -425,11 +425,15 @@ class ContactsRepository(
         }
 
         // 2. Check Android ContactsContract PhoneLookup (only when sync is enabled)
-        if (!syncEnabled || !hasReadContactsPermission()) return false
+        return isNumberInSystemContacts(sanitized)
+    }
+
+    private fun isNumberInSystemContacts(sanitizedNumber: String): Boolean {
+        if (sanitizedNumber.isEmpty() || !syncEnabled || !hasReadContactsPermission()) return false
         return runCatchingLogged {
             val lookupUri = Uri.withAppendedPath(
                 ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-                Uri.encode(sanitized),
+                Uri.encode(sanitizedNumber),
             )
             context.contentResolver.query(
                 lookupUri,
@@ -686,6 +690,8 @@ class ContactsRepository(
                 val key = cleanName.lowercase(Locale.ROOT) to
                     PhoneNumberNormalizer.sanitizeIncomingHandle(cleanPhone)
                 if (key in existingKeys) continue
+                // Already saved in the phone's contacts (e.g. moved to Google since the backup).
+                if (isNumberInSystemContacts(key.second)) continue
 
                 val values = ContentValues().apply {
                     put("display_name", cleanName)

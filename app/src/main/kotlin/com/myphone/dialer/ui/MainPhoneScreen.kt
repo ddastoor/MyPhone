@@ -117,11 +117,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -147,6 +150,7 @@ import com.myphone.dialer.data.CalendarRepository
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.VaultBackupRepository
+import com.myphone.dialer.domain.export.VaultInventorySnapshot
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoiceNotesRepository
 import kotlin.math.abs
@@ -355,7 +359,14 @@ fun MainPhoneScreen(
     var selectedContactForDetail by remember { mutableStateOf<PhoneContact?>(null) }
     var showCreateContactDialog by rememberSaveable { mutableStateOf(false) }
     var createContactInitialNumber by rememberSaveable { mutableStateOf("") }
-    var editingContact by remember { mutableStateOf<PhoneContact?>(null) }
+    var editingContactState by remember { mutableStateOf<PhoneContact?>(null) }
+    // Which contact is being edited survives rotation / process death; without it the restored
+    // dialog would come back as "Create contact" and Save would add a duplicate.
+    var editingContactKey by rememberSaveable { mutableStateOf<String?>(null) }
+    fun setEditingContact(contact: PhoneContact?) {
+        editingContactState = contact
+        editingContactKey = contact?.let { (if (it.isLocalOnly) "L:" else "S:") + it.id }
+    }
     var deviceInfoDialogMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showReceiveUpiQrDialog by rememberSaveable { mutableStateOf(false) }
     var showHelplinesDialog by rememberSaveable { mutableStateOf(false) }
@@ -565,7 +576,7 @@ fun MainPhoneScreen(
     var pendingPreCallSms by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
     var dueReminderAlert by remember { mutableStateOf<CallbackReminder?>(null) }
     var showLensHubDialog by rememberSaveable { mutableStateOf(false) }
-    var lensForContactForm by remember { mutableStateOf(false) }
+    var lensForContactForm by rememberSaveable { mutableStateOf(false) }
     var createContactScannedCard by remember { mutableStateOf<ParsedBusinessCard?>(null) }
     var awaitingLensClipboardReturn by remember { mutableStateOf(false) }
     var lensBaselineClipText by remember { mutableStateOf("") }
@@ -627,7 +638,7 @@ fun MainPhoneScreen(
             unlockedBiometricHubs = emptySet()
             selectedContactForDetail = null
             showCreateContactDialog = false
-            editingContact = null
+            setEditingContact(null)
             deviceInfoDialogMessage = null
             showReceiveUpiQrDialog = false
             showHelplinesDialog = false
@@ -1468,7 +1479,8 @@ fun MainPhoneScreen(
                             activeReminders.isNotEmpty()
                     },
                     onDismissVaultBackupNudge = viewModel::dismissVaultBackupNudge,
-                    vaultInventory = remember(
+                    vaultInventory = produceState<VaultInventorySnapshot?>(
+                        null,
                         blockRules,
                         callNotes,
                         paymentLedger,
@@ -1489,8 +1501,9 @@ fun MainPhoneScreen(
                         quickAliases,
                         tempAllowlistEntries,
                     ) {
-                        viewModel.readLocalVaultInventory()
-                    },
+                        // About 20 database counts: read them off the main thread.
+                        value = withContext(Dispatchers.IO) { viewModel.readLocalVaultInventory() }
+                    }.value,
                     onSaveVaultToDriveWithOptions = { categories, passphrase ->
                         coroutineScope.launch {
                             viewModel.buildVaultBackupPayloadForDrive(
@@ -1598,7 +1611,7 @@ fun MainPhoneScreen(
                         onEditBeforeCall = { viewModel.openDialpad(it) },
                         onCreateContact = { num ->
                             createContactInitialNumber = num
-                            editingContact = null
+                            setEditingContact(null)
                             showCreateContactDialog = true
                         },
                         onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
@@ -2707,7 +2720,7 @@ fun MainPhoneScreen(
                                             onEditBeforeCall = { viewModel.openDialpad(it) },
                                             onCreateContact = { num ->
                                                 createContactInitialNumber = num
-                                                editingContact = null
+                                                setEditingContact(null)
                                                 showCreateContactDialog = true
                                             },
                                             onBlockWithPattern = viewModel::openBlockedRulesWithPattern,
@@ -2842,7 +2855,7 @@ fun MainPhoneScreen(
                                             sortOrder = settings.contactSortOrder,
                                             onCreateContact = {
                                                 createContactInitialNumber = ""
-                                                editingContact = null
+                                                setEditingContact(null)
                                                 showCreateContactDialog = true
                                             },
                                             onOpenContactDetail = { selectedContactForDetail = it },
@@ -2918,7 +2931,7 @@ fun MainPhoneScreen(
                             },
                             onCreateContact = { num ->
                                 createContactInitialNumber = num
-                                editingContact = null
+                                setEditingContact(null)
                                 showCreateContactDialog = true
                             },
                             onDismiss = viewModel::closeDialpad,
@@ -3109,7 +3122,7 @@ fun MainPhoneScreen(
             },
             onMessageNumber = { num -> DialerCallController.openSms(context, num) },
             onEdit = {
-                editingContact = freshContact
+                setEditingContact(freshContact)
                 createContactInitialNumber = freshContact.primaryNumber
                 selectedContactForDetail = null
                 showCreateContactDialog = true
@@ -3392,7 +3405,11 @@ fun MainPhoneScreen(
         )
     }
 
-    if (showCreateContactDialog) {
+    val editingContact = editingContactState ?: editingContactKey?.let { key ->
+        contacts.firstOrNull { (if (it.isLocalOnly) "L:" else "S:") + it.id == key }
+    }
+    // While a restored edit's contact is still loading, wait rather than show an empty "Create" form.
+    if (showCreateContactDialog && (editingContactKey == null || editingContact != null)) {
         val initialUpi = remember(editingContact, contactUpis) {
             editingContact?.let { viewModel.getUpiIdForContact(it) }.orEmpty()
         }
@@ -3401,7 +3418,7 @@ fun MainPhoneScreen(
             existingContact = editingContact,
             onDismiss = {
                 showCreateContactDialog = false
-                editingContact = null
+                setEditingContact(null)
                 createContactScannedCard = null
             },
             onSave = { name, phone, label, isFav, email ->
@@ -3414,7 +3431,7 @@ fun MainPhoneScreen(
                     existing = editingContact,
                 )
                 showCreateContactDialog = false
-                editingContact = null
+                setEditingContact(null)
                 createContactScannedCard = null
             },
             onSaveWithExpiry = { name, phone, label, isFav, email, expiresAtMillis ->
@@ -3428,7 +3445,7 @@ fun MainPhoneScreen(
                     expiresAtMillis = expiresAtMillis,
                 )
                 showCreateContactDialog = false
-                editingContact = null
+                setEditingContact(null)
                 createContactScannedCard = null
             },
             onScanWithLens = { openLensHub(forContactForm = true) },
@@ -3445,7 +3462,7 @@ fun MainPhoneScreen(
                     upiId = upiId,
                 )
                 showCreateContactDialog = false
-                editingContact = null
+                setEditingContact(null)
                 createContactScannedCard = null
             },
             scannedCard = createContactScannedCard,
@@ -3463,7 +3480,7 @@ fun MainPhoneScreen(
                     anniversary = anniversary,
                 )
                 showCreateContactDialog = false
-                editingContact = null
+                setEditingContact(null)
                 createContactScannedCard = null
             },
             onSaveFull = { name, phone, label, isFav, email, upiId, expiresAtMillis, birthday, anniversary, postalAddress, notes ->
@@ -3482,7 +3499,7 @@ fun MainPhoneScreen(
                     anniversary = anniversary,
                 )
                 showCreateContactDialog = false
-                editingContact = null
+                setEditingContact(null)
                 createContactScannedCard = null
             },
         )
@@ -4025,7 +4042,7 @@ fun MainPhoneScreen(
                 TextButton(
                     onClick = {
                         dueReminderAlert = null
-                        viewModel.completeCallbackReminder(reminder.id)
+                        viewModel.completeCallbackReminder(reminder.id, dueOccurrenceMillis = reminder.remindAtMillis)
                         placeCall(reminder.phoneNumber)
                     },
                     modifier = Modifier.testTag("callback_due_call_button"),
@@ -4047,7 +4064,7 @@ fun MainPhoneScreen(
                     TextButton(
                         onClick = {
                             dueReminderAlert = null
-                            viewModel.completeCallbackReminder(reminder.id)
+                            viewModel.completeCallbackReminder(reminder.id, dueOccurrenceMillis = reminder.remindAtMillis)
                         },
                         modifier = Modifier.testTag("callback_due_done_button"),
                     ) {

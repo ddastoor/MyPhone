@@ -19,6 +19,11 @@ object ExternalActivityLaunchTracker {
 
     fun isLaunchInFlight(): Boolean = launchedAtMillis > 0L
 
+    /** Forgets a launch that never happened (the target activity was not found). */
+    fun clear() {
+        launchedAtMillis = 0L
+    }
+
     /** Clears the in-flight mark when MyPhone is resumed; true when protected hubs must re-lock now. */
     fun consumeOnReturn(nowMillis: Long = System.currentTimeMillis()): Boolean {
         val at = launchedAtMillis

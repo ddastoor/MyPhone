@@ -3,6 +3,7 @@ package com.myphone.dialer.data
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.data.db.upsertUnlessLocalIsNewer
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallLogEntry
@@ -169,13 +170,9 @@ class StayInTouchRepository(
                     put("cadence_days", record.cadenceDays)
                     put("updated_at_millis", record.updatedAtMillis)
                 }
-                db.insertWithOnConflict(
-                    AppDatabaseHelper.TABLE_STAY_IN_TOUCH_CADENCES,
-                    null,
-                    values,
-                    SQLiteDatabase.CONFLICT_REPLACE,
-                )
-                changed = true
+                if (db.upsertUnlessLocalIsNewer(AppDatabaseHelper.TABLE_STAY_IN_TOUCH_CADENCES, "contact_key", values)) {
+                    changed = true
+                }
             }
             db.setTransactionSuccessful()
         } finally {

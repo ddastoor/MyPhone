@@ -496,9 +496,10 @@ class PhoneInCallService : InCallService() {
         val isActiveEarCall = callState == Call.STATE_DIALING ||
             callState == Call.STATE_CONNECTING ||
             callState == Call.STATE_ACTIVE
+        // The keypad stays covered by the proximity lock too: on an IVR call people type a digit and
+        // raise the phone to listen, and the cheek must not press keys or End.
         val shouldAcquire = isActiveEarCall &&
-            state.audioRoute == AudioRouteOption.EARPIECE &&
-            !state.isInCallKeypadOpen
+            state.audioRoute == AudioRouteOption.EARPIECE
 
         if (shouldAcquire) {
             acquireProximityWakeLock()

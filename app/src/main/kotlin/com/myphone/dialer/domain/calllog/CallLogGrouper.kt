@@ -50,10 +50,24 @@ data class CallLogEntry(
     val spamVerdict: SpamVerdict = SpamVerdict.NONE,
     val spamCategory: SpamCategory = SpamCategory.NONE,
     val spamReason: String? = null,
+    /** The call's real type when Recents files it under Blocked only because the number was blocked later. */
+    val reclassifiedFromType: CallDirectionType? = null,
 ) {
     val isSpamEntry: Boolean
         get() = spamVerdict.isSpam ||
             (type == CallDirectionType.BLOCKED && blockReasonLabel?.contains("spam", ignoreCase = true) == true)
+
+    /**
+     * The type used for talk-time stats and billing. A call the user answered stays an answered call
+     * there, even after the number is blocked and Recents shows it under Blocked.
+     */
+    val typeForStats: CallDirectionType
+        get() = if (isAnsweredBeforeBlocking) CallDirectionType.INCOMING else type
+
+    val isAnsweredBeforeBlocking: Boolean
+        get() = type == CallDirectionType.BLOCKED &&
+            reclassifiedFromType == CallDirectionType.INCOMING &&
+            durationSeconds > 0L
 }
 
 data class GroupedCallLogItem(

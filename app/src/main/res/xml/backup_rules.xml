@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Android 9-11: back up the MyPhone SQLite database and DataStore preferences only when the backup is
-         client-side (end-to-end) encrypted with the device screen lock. voice_notes/ stays excluded to stay
-         within Android's 25 MB cloud quota. -->
+    <!-- Android 10-11: back up the MyPhone SQLite database and DataStore preferences to the cloud only when the
+         backup is client-side (end-to-end) encrypted with the device screen lock. voice_notes/ stays out of the
+         cloud copy to stay within Android's 25 MB quota. -->
     <include domain="database" path="." requireFlags="clientSideEncryption" />
     <include domain="file" path="datastore/" requireFlags="clientSideEncryption" />
+    <!-- A direct cable/Wi-Fi transfer to a new phone carries the same data plus voice memos, as on Android 12+
+         (data_extraction_rules.xml). -->
+    <include domain="database" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="file" path="datastore/" requireFlags="deviceToDeviceTransfer" />
+    <include domain="file" path="voice_notes/" requireFlags="deviceToDeviceTransfer" />
 </full-backup-content>

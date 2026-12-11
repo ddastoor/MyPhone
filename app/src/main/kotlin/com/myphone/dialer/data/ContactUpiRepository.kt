@@ -3,6 +3,7 @@ package com.myphone.dialer.data
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.data.db.upsertUnlessLocalIsNewer
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -158,13 +159,7 @@ class ContactUpiRepository(
                         if (record.updatedAtMillis > 0L) record.updatedAtMillis else System.currentTimeMillis(),
                     )
                 }
-                if (db.insertWithOnConflict(
-                        AppDatabaseHelper.TABLE_CONTACT_UPI_IDS,
-                        null,
-                        values,
-                        SQLiteDatabase.CONFLICT_REPLACE,
-                    ) > 0L
-                ) {
+                if (db.upsertUnlessLocalIsNewer(AppDatabaseHelper.TABLE_CONTACT_UPI_IDS, "phone_key", values)) {
                     restored++
                 }
             }

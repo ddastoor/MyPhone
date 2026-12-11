@@ -2,6 +2,7 @@ package com.myphone.dialer.data
 
 import android.content.ContentValues
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.data.db.upsertUnlessLocalIsNewer
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -170,13 +171,9 @@ class ContactCallPrefsRepository(
                 put("ringtone_uri", item.ringtoneUri)
                 put("updated_at_millis", item.updatedAtMillis)
             }
-            db.insertWithOnConflict(
-                AppDatabaseHelper.TABLE_CONTACT_CALL_PREFS,
-                null,
-                values,
-                android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE,
-            )
-            imported++
+            if (db.upsertUnlessLocalIsNewer(AppDatabaseHelper.TABLE_CONTACT_CALL_PREFS, "target_key", values)) {
+                imported++
+            }
         }
         refresh()
         return imported

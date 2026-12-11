@@ -2,6 +2,7 @@ package com.myphone.dialer.data
 
 import android.content.ContentValues
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.data.db.upsertUnlessLocalIsNewer
 import com.myphone.dialer.domain.blocking.PatternValidationResult
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.blocking.RuleKind
@@ -175,23 +176,27 @@ class TempAllowlistRepository(
         try {
             for (entry in entries) {
                 if (entry.expiresAtMillis <= nowMillis) continue
-                val validation = WildcardPhoneMatcher.validateAndNormalizePattern(entry.rawPattern)
+                // Same rules as adding a pass by hand: at least 3 digits (no bare "*"), and no pass
+                // from a backup file can last longer than the longest pass the app offers.
+                val validation = validatePattern(entry.rawPattern)
                 if (validation !is PatternValidationResult.Valid) continue
+                val expiresAt = entry.expiresAtMillis.coerceAtMost(nowMillis + MAX_PASS_DURATION_MILLIS)
                 val values = ContentValues().apply {
                     put("raw_pattern", entry.rawPattern.trim())
                     put("normalized_pattern", validation.normalizedPattern)
                     put("kind", validation.kind.name)
                     put("label", entry.label.trim())
                     put("break_through_silent", if (entry.breakThroughSilent) 1 else 0)
-                    put("expires_at_millis", entry.expiresAtMillis)
-                    put("created_at_millis", entry.createdAtMillis)
+                    put("expires_at_millis", expiresAt)
+                    put("created_at_millis", entry.createdAtMillis.coerceAtMost(nowMillis))
                 }
-                if (db.insertWithOnConflict(
-                        AppDatabaseHelper.TABLE_TEMP_ALLOWLIST,
-                        null,
-                        values,
-                        android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE,
-                    ) > 0L
+                // A pass already on the phone that lasts longer is kept as it is.
+                if (db.upsertUnlessLocalIsNewer(
+                        table = AppDatabaseHelper.TABLE_TEMP_ALLOWLIST,
+                        keyColumn = "normalized_pattern",
+                        values = values,
+                        timestampColumn = "expires_at_millis",
+                    )
                 ) {
                     inserted++
                 }
@@ -246,6 +251,9 @@ class TempAllowlistRepository(
     }
 
     companion object {
+        /** The longest pass the app can create (the "24 hours" option). */
+        const val MAX_PASS_DURATION_MILLIS = 24L * 3_600_000L
+
         fun validatePattern(rawPattern: String): PatternValidationResult {
             val base = WildcardPhoneMatcher.validateAndNormalizePattern(rawPattern)
             if (base is PatternValidationResult.Invalid) return base

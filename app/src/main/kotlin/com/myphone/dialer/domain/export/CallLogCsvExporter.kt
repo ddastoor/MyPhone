@@ -53,7 +53,7 @@ object CallLogCsvExporter {
 
         return entries.filter { entry ->
             if (entry.timestampMillis < minTimestampMillis) return@filter false
-            if (filter.direction != null && entry.type != filter.direction) return@filter false
+            if (filter.direction != null && entry.typeForStats != filter.direction) return@filter false
             if (cleanSim != null && !entry.simLabel.orEmpty().equals(cleanSim, ignoreCase = true)) {
                 return@filter false
             }
@@ -83,9 +83,10 @@ object CallLogCsvExporter {
                 val time = zoned.format(TIME_FORMATTER)
                 val name = entry.cachedName.orEmpty()
                 val number = entry.number
-                val direction = entry.type.name
+                // A call answered before the number was blocked is still billable time.
+                val direction = entry.typeForStats.name
                 val duration = entry.durationSeconds.coerceAtLeast(0L).toString()
-                val billable = billableMinutesFor(entry.type, entry.durationSeconds).toString()
+                val billable = billableMinutesFor(entry.typeForStats, entry.durationSeconds).toString()
                 val simSlot = entry.simLabel.orEmpty()
                 val spamVerdict = entry.spamVerdict.name
                 val callNote = entry.note.orEmpty()

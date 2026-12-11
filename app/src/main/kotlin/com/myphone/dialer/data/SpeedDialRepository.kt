@@ -3,6 +3,7 @@ package com.myphone.dialer.data
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.data.db.upsertUnlessLocalIsNewer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,13 +80,9 @@ class SpeedDialRepository(
                     put("display_label", entry.displayLabel.trim())
                     put("updated_at_millis", entry.updatedAtMillis)
                 }
-                val rowId = db.insertWithOnConflict(
-                    AppDatabaseHelper.TABLE_SPEED_DIALS,
-                    null,
-                    values,
-                    SQLiteDatabase.CONFLICT_REPLACE,
-                )
-                if (rowId >= 0L) restored++
+                if (db.upsertUnlessLocalIsNewer(AppDatabaseHelper.TABLE_SPEED_DIALS, "digit", values)) {
+                    restored++
+                }
             }
             db.setTransactionSuccessful()
         } finally {

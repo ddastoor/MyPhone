@@ -35,6 +35,8 @@ import com.myphone.dialer.telecom.CallNotificationManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.telecom.DailyDigestScheduler
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.myphone.dialer.telecom.QuickAliasReminderScheduler
 import com.myphone.dialer.telecom.SafeExitCallScheduler
 import com.myphone.dialer.system.runCatchingLogged
@@ -129,6 +131,18 @@ class MyPhoneApplication : Application() {
         container = AppContainer(this)
         com.myphone.dialer.ui.components.PhoneDisplayFormatter.homeCountryIso =
             container.settingsRepository.resolveHomeCountryIso()
+        // Settings load after start-up: re-apply the country once the user's override is known
+        // (and whenever it changes), so numbers are displayed in the right national format.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+            .launch {
+                container.settingsRepository.settingsFlow
+                    .map { it.defaultCountryIsoOverride }
+                    .distinctUntilChanged()
+                    .collect {
+                        com.myphone.dialer.ui.components.PhoneDisplayFormatter.homeCountryIso =
+                            container.settingsRepository.resolveHomeCountryIso()
+                    }
+            }
         CallNotificationManager.ensureChannels(this)
         CallbackReminderScheduler.syncPendingReminders(this, container.callbackRemindersRepository)
         QuickAliasReminderScheduler.syncSchedule(this, container.quickAliasesRepository)

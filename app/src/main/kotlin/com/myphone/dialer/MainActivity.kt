@@ -164,8 +164,14 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Deprecated in ComponentActivity; still the single funnel for ActivityResult launches")
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
         com.myphone.dialer.ui.ExternalActivityLaunchTracker.markLaunched()
-        @Suppress("DEPRECATION")
-        super.startActivityForResult(intent, requestCode, options)
+        try {
+            @Suppress("DEPRECATION")
+            super.startActivityForResult(intent, requestCode, options)
+        } catch (e: RuntimeException) {
+            // Nothing opened (e.g. no app handles it): a stale mark would skip the next privacy re-lock.
+            com.myphone.dialer.ui.ExternalActivityLaunchTracker.clear()
+            throw e
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -87,6 +87,7 @@ object CallbackReminderScheduler {
             context = context,
             reminderId = reminder.id,
             flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            remindAtMillis = reminder.remindAtMillis,
         ) ?: return false
 
         val showIntent = PendingIntent.getActivity(
@@ -188,10 +189,15 @@ object CallbackReminderScheduler {
         context: Context,
         reminderId: Long,
         flags: Int,
+        remindAtMillis: Long? = null,
     ): PendingIntent? {
         val intent = Intent(context, CallbackReminderReceiver::class.java).apply {
             action = CallbackReminderReceiver.ACTION_TRIGGER_REMINDER
             putExtra(CallbackReminderReceiver.EXTRA_REMINDER_ID, reminderId)
+            // The occurrence this alarm is for: lets the receiver spot one that was already handled.
+            if (remindAtMillis != null) {
+                putExtra(CallbackReminderReceiver.EXTRA_REMIND_AT_MILLIS, remindAtMillis)
+            }
         }
         return PendingIntent.getBroadcast(
             context,

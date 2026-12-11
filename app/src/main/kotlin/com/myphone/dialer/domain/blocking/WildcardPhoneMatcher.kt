@@ -174,16 +174,22 @@ object WildcardPhoneMatcher {
         rawPattern: String,
         rawIncoming: String?,
         defaultCountryIso: String = "US",
+        homeCountryIso: String? = null,
     ): Boolean {
         val validation = validateAndNormalizePattern(rawPattern)
         if (validation !is PatternValidationResult.Valid) return false
-        return matchesNormalizedPattern(validation.normalizedPattern, rawIncoming, defaultCountryIso)
+        return matchesNormalizedPattern(validation.normalizedPattern, rawIncoming, defaultCountryIso, homeCountryIso)
     }
 
+    /**
+     * [defaultCountryIso] follows the network; [homeCountryIso] is the SIM's (or the user's override)
+     * when known, so numbers from the home country stay "local" while roaming.
+     */
     fun matchesNormalizedPattern(
         normalizedPattern: String,
         rawIncoming: String?,
         defaultCountryIso: String = "US",
+        homeCountryIso: String? = null,
     ): Boolean {
         if (normalizedPattern.isEmpty() || rawIncoming.isNullOrBlank()) return false
         val startsWithPlus = normalizedPattern.startsWith("+")
@@ -199,7 +205,7 @@ object WildcardPhoneMatcher {
         // (San Jose) would be blocked by "140*". Exact numbers keep matching across all formats.
         val isWildcard = normalizedPattern.any { it == '*' || it == '?' }
         val foreignIntlDigits = if (isWildcard && !startsWithPlus) {
-            foreignInternationalDigits(rawIncoming, defaultCountryIso)
+            foreignInternationalDigits(rawIncoming, normalizedPattern, defaultCountryIso, homeCountryIso)
         } else {
             null
         }
@@ -208,15 +214,31 @@ object WildcardPhoneMatcher {
         return usable.any { candidate -> matchesLiteralCandidate(normalizedPattern, candidate) }
     }
 
-    /** Full international digits of a "+CC..."/"00CC..." number from outside the home country, else null. */
-    private fun foreignInternationalDigits(rawIncoming: String, defaultCountryIso: String): String? {
+    /**
+     * Full international digits of a "+CC..."/"00CC..." number from outside the user's country (the
+     * network's or the SIM's), else null. A pattern whose digits before the wildcard are exactly the
+     * caller's country code ("92*" to block a whole country) keeps matching the full digits.
+     */
+    private fun foreignInternationalDigits(
+        rawIncoming: String,
+        normalizedPattern: String,
+        defaultCountryIso: String,
+        homeCountryIso: String?,
+    ): String? {
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawIncoming)
         val international = when {
             sanitized.startsWith("+") -> sanitized.drop(1)
             sanitized.startsWith("00") && sanitized.length >= 9 -> sanitized.drop(2)
             else -> return null
         }
-        val homeCode = PhoneNumberNormalizer.callingCodeForCountry(defaultCountryIso)
-        return if (homeCode != null && international.startsWith(homeCode)) null else international
+        val localCodes = listOfNotNull(
+            PhoneNumberNormalizer.callingCodeForCountry(defaultCountryIso),
+            homeCountryIso?.let { PhoneNumberNormalizer.callingCodeForCountry(it) },
+        )
+        if (localCodes.any { international.startsWith(it) }) return null
+        val callerCode = PhoneNumberNormalizer.splitCountryCode(international)?.first
+        val patternLiteralPrefix = normalizedPattern.takeWhile { it in '0'..'9' }
+        if (callerCode != null && patternLiteralPrefix == callerCode) return null
+        return international
     }
 }

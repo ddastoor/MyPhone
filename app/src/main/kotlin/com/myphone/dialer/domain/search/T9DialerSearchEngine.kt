@@ -65,15 +65,16 @@ object T9DialerSearchEngine {
             var bestScore = Int.MAX_VALUE
             var bestNumber = primaryNumber
 
-            // 1. Phone number matching
+            // 1. Phone number matching (with or without country code / trunk "0").
+            // Codes with * or # (USSD, MMI) are not phone numbers and match no contact.
+            val isServiceCode = '*' in cleanQuery || '#' in cleanQuery
             for (number in contact.phoneNumbers) {
-                val strippedNum = number.filter { it in '0'..'9' || it == '+' }
-                val digitsNum = strippedNum.removePrefix("+")
-                val score = when {
-                    strippedNum == cleanQuery || (digitsOnlyQuery.isNotEmpty() && digitsNum == digitsOnlyQuery) -> 10
-                    strippedNum.startsWith(cleanQuery) || (digitsOnlyQuery.isNotEmpty() && digitsNum.startsWith(digitsOnlyQuery)) -> 25
-                    digitsOnlyQuery.isNotEmpty() && digitsNum.contains(digitsOnlyQuery) -> 50
-                    else -> Int.MAX_VALUE
+                val strength = if (isServiceCode) null else NumberSearchMatcher.match(cleanQuery, number)
+                val score = when (strength) {
+                    NumberSearchMatcher.Strength.EXACT -> 10
+                    NumberSearchMatcher.Strength.PREFIX -> 25
+                    NumberSearchMatcher.Strength.CONTAINS -> 50
+                    null -> Int.MAX_VALUE
                 }
                 if (score < bestScore) {
                     bestScore = score
@@ -121,13 +122,13 @@ object T9DialerSearchEngine {
     fun filterContactsByText(query: String, contacts: List<SearchableContact>): List<SearchableContact> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return contacts
-        val lower = trimmed.lowercase(Locale.ROOT)
+        val folded = NumberSearchMatcher.foldForTextSearch(trimmed)
         val queryDigits = trimmed.filter { it in '0'..'9' }
         return contacts.filter { contact ->
-            contact.displayName.lowercase(Locale.ROOT).contains(lower) ||
+            NumberSearchMatcher.foldForTextSearch(contact.displayName).contains(folded) ||
                 contact.phoneNumbers.any { num ->
                     num.contains(trimmed, ignoreCase = true) ||
-                        (queryDigits.isNotEmpty() && num.filter { it in '0'..'9' }.contains(queryDigits))
+                        (queryDigits.isNotEmpty() && NumberSearchMatcher.matches(trimmed, num))
                 }
         }
     }

@@ -19,17 +19,24 @@ class CallbackReminderReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext as? MyPhoneApplication ?: return
         val action = intent.action ?: return
+        val alarmOccurrenceMillis = intent.getLongExtra(EXTRA_REMIND_AT_MILLIS, -1L).takeIf { it > 0L }
 
         val work = {
             val repo = app.container.callbackRemindersRepository
             when (action) {
                 ACTION_TRIGGER_REMINDER -> {
                     val reminder = repo.getReminderById(reminderId)
-                    if (reminder != null && reminder.status == CallbackReminderStatus.PENDING) {
+                    val alreadyHandled = reminder != null && alarmOccurrenceMillis != null &&
+                        reminder.remindAtMillis != alarmOccurrenceMillis
+                    if (reminder != null && reminder.status == CallbackReminderStatus.PENDING && alreadyHandled) {
+                        // This occurrence was already alerted and moved on (e.g. by the start-up sync
+                        // when this alarm woke the app): just keep the next occurrence scheduled.
+                        CallbackReminderScheduler.schedule(app, reminder)
+                    } else if (reminder != null && reminder.status == CallbackReminderStatus.PENDING) {
+                        // Not forced: an alert already shown for this occurrence is not repeated.
                         CallbackReminderScheduler.dispatchReminderAlert(
                             context = app,
                             reminder = reminder,
-                            forceNotify = true,
                         )
                         // Advance recurring reminders right away so tapping/ignoring the notification
                         // or rebooting later never strands the recurrence in the past.
@@ -87,6 +94,8 @@ class CallbackReminderReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            // The home-screen widget shows the next reminder: keep it current.
+            com.myphone.dialer.widget.FollowUpWidgetProvider.updateAll(app)
         }
 
         val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
@@ -109,5 +118,6 @@ class CallbackReminderReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE_15M = "com.myphone.dialer.action.CALLBACK_SNOOZE_15M"
         const val ACTION_DISMISS = "com.myphone.dialer.action.CALLBACK_DISMISS"
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
+        const val EXTRA_REMIND_AT_MILLIS = "extra_remind_at_millis"
     }
 }

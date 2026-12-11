@@ -26,6 +26,7 @@ import com.myphone.dialer.domain.telecom.CallQueueState
 import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.CalendarEventSnapshot
 import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.data.CallbackReminderRecurrence
 import com.myphone.dialer.data.CallbackReminderStatus
 import com.myphone.dialer.data.CallerIdAnnouncerMode
 import com.myphone.dialer.data.ContactSortOrder
@@ -70,6 +71,7 @@ import com.myphone.dialer.domain.export.VaultBackupCategory
 import com.myphone.dialer.domain.export.VaultBackupPreview
 import com.myphone.dialer.domain.export.VaultDeviceCapabilities
 import com.myphone.dialer.domain.export.VaultInventorySnapshot
+import com.myphone.dialer.domain.search.NumberSearchMatcher
 import com.myphone.dialer.domain.search.T9DialerSearchEngine
 import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.domain.search.UniversalSearchEngine
@@ -105,6 +107,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -241,7 +244,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             contacts = allContacts,
             defaultCountryIso = container.settingsRepository.resolveHomeCountryIso(),
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactHygieneReport())
+    }
+        // libphonenumber parsing for every contact: off the main thread.
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactHygieneReport())
 
     val inCallState: StateFlow<InCallUiState> = CallManager.uiState
     val recentCompletedCallFollowUp: StateFlow<CompletedCallFollowUp?> = CallManager.lastCompletedCall
@@ -465,9 +471,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val q = query.trim()
         if (q.isEmpty()) return@combine emptyList()
         val iso = container.settingsRepository.resolveDefaultCountryIso()
+        val folded = NumberSearchMatcher.foldForTextSearch(q)
+        val hasDigits = q.count { it.isDigit() } >= 3
         notes.filter { note ->
-            note.noteText.contains(q, ignoreCase = true) ||
-                note.phoneNumber.contains(q, ignoreCase = true)
+            NumberSearchMatcher.foldForTextSearch(note.noteText).contains(folded) ||
+                note.phoneNumber.contains(q, ignoreCase = true) ||
+                (hasDigits && NumberSearchMatcher.matches(q, note.phoneNumber))
         }.map { note ->
             val matchedContact = contacts.firstOrNull { contact ->
                 contact.phones.any { phone ->
@@ -541,7 +550,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 defaultCountryIso = iso,
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }
+        // Contacts x call-log matching is too heavy for the main thread on large address books.
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val callInsightsReport: StateFlow<CallInsightsReport> = combine(
         callLogsFlow,
@@ -555,12 +567,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             contacts = contacts,
             defaultCountryIso = container.settingsRepository.resolveDefaultCountryIso(),
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallInsightsReport())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallInsightsReport())
 
-    private var refreshAllJob: kotlinx.coroutines.Job? = null
-
-    @Volatile
-    private var refreshAllRequestedAgain = false
+    private val refreshAllLock = Any()
+    private var refreshAllRunning = false // guarded by refreshAllLock
+    private var refreshAllRequestedAgain = false // guarded by refreshAllLock
 
     /**
      * Runs on every resume and after permission grants. Role checks and the auto-redial state machine
@@ -571,15 +584,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isDefaultDialer.value = DefaultDialerHelper.isDefaultDialer(app)
         _isCallScreeningHeld.value = DefaultDialerHelper.isCallScreeningRoleHeld(app)
         AutoRedialController.restorePendingIfNeeded(app)
-        if (refreshAllJob?.isActive == true) {
-            refreshAllRequestedAgain = true
-            return
+        synchronized(refreshAllLock) {
+            if (refreshAllRunning) {
+                refreshAllRequestedAgain = true
+                return
+            }
+            refreshAllRunning = true
+            refreshAllRequestedAgain = false
         }
-        refreshAllJob = viewModelScope.launch(Dispatchers.IO) {
-            do {
-                refreshAllRequestedAgain = false
-                refreshRepositoriesBlocking()
-            } while (refreshAllRequestedAgain)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                while (true) {
+                    refreshRepositoriesBlocking()
+                    // Checked and cleared under the same lock as refreshAll(), so a request that
+                    // arrives as this pass finishes is never dropped.
+                    val again = synchronized(refreshAllLock) {
+                        val requested = refreshAllRequestedAgain
+                        refreshAllRequestedAgain = false
+                        if (!requested) refreshAllRunning = false
+                        requested
+                    }
+                    if (!again) break
+                }
+            } catch (e: Throwable) {
+                synchronized(refreshAllLock) { refreshAllRunning = false }
+                throw e
+            }
         }
     }
 
@@ -687,7 +717,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshSystemSurfaces() {
         AppShortcutsPublisher.publish(app)
         SpeedDialWidgetProvider.updateAll(app)
-        FollowUpWidgetProvider.updateAll(app)
+        FollowUpWidgetProvider.updateAllAsync(app)
     }
 
     fun selectTab(tab: PhoneTab) {
@@ -1356,9 +1386,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshSystemSurfaces()
     }
 
-    fun completeCallbackReminder(reminderId: Long) {
-        CallbackReminderScheduler.cancel(app, reminderId)
+    /**
+     * [dueOccurrenceMillis] is the time of the occurrence the user is acting on (from the due-reminder
+     * dialog). If a repeating reminder has already moved past it, it is not advanced a second time.
+     */
+    fun completeCallbackReminder(reminderId: Long, dueOccurrenceMillis: Long? = null) {
         CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+        if (isOccurrenceAlreadyAdvanced(reminderId, dueOccurrenceMillis)) {
+            refreshSystemSurfaces()
+            return
+        }
+        CallbackReminderScheduler.cancel(app, reminderId)
         val nextRecurring = container.callbackRemindersRepository.completeOrAdvanceReminder(reminderId)
         if (nextRecurring != null) {
             CallbackReminderScheduler.schedule(app, nextRecurring)
@@ -1366,14 +1404,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshSystemSurfaces()
     }
 
-    fun dismissCallbackReminder(reminderId: Long) {
-        CallbackReminderScheduler.cancel(app, reminderId)
+    fun dismissCallbackReminder(reminderId: Long, dueOccurrenceMillis: Long? = null) {
         CallNotificationManager.cancelCallbackReminderNotification(app, reminderId)
+        if (isOccurrenceAlreadyAdvanced(reminderId, dueOccurrenceMillis)) {
+            refreshSystemSurfaces()
+            return
+        }
+        CallbackReminderScheduler.cancel(app, reminderId)
         val nextRecurring = container.callbackRemindersRepository.dismissOrAdvanceReminder(reminderId)
         if (nextRecurring != null) {
             CallbackReminderScheduler.schedule(app, nextRecurring)
         }
         refreshSystemSurfaces()
+    }
+
+    private fun isOccurrenceAlreadyAdvanced(reminderId: Long, dueOccurrenceMillis: Long?): Boolean {
+        if (dueOccurrenceMillis == null) return false
+        val current = container.callbackRemindersRepository.getReminderById(reminderId) ?: return false
+        return current.status == CallbackReminderStatus.PENDING &&
+            current.recurrence != CallbackReminderRecurrence.NONE &&
+            current.remindAtMillis != dueOccurrenceMillis
     }
 
     fun deleteCallbackReminder(reminderId: Long) {

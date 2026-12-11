@@ -61,6 +61,9 @@ data class ExportedRuleDto(
     val rawPattern: String,
     val label: String = "",
     val enabled: Boolean = true,
+    // Kept so a "block for 1 hour" rule stays temporary after export and re-import.
+    val createdAtMillis: Long? = null,
+    val expiresAtMillis: Long? = null,
 )
 
 @Serializable
@@ -109,6 +112,16 @@ class BlockedNumbersRepository(
         enabled: Boolean = true,
         createdAtMillis: Long = System.currentTimeMillis(),
         expiresAtMillis: Long? = null,
+    ): AddRuleResult = addRuleInternal(rawPattern, label, enabled, createdAtMillis, expiresAtMillis, refreshAfter = true)
+
+    /** [refreshAfter] = false lets bulk imports publish the rule list once at the end instead of per rule. */
+    private fun addRuleInternal(
+        rawPattern: String,
+        label: String,
+        enabled: Boolean,
+        createdAtMillis: Long,
+        expiresAtMillis: Long?,
+        refreshAfter: Boolean,
     ): AddRuleResult {
         val validation = WildcardPhoneMatcher.validateAndNormalizePattern(rawPattern)
         if (validation is PatternValidationResult.Invalid) {
@@ -153,7 +166,7 @@ class BlockedNumbersRepository(
                     )
                     syncExactNumberToSystem(valid.normalizedPattern, block = shouldBlockInSystem)
                 }
-                refresh()
+                if (refreshAfter) refresh()
                 val reactivated = findRuleById(existing.id) ?: existing.copy(
                     rawPattern = rawPattern.trim(),
                     normalizedPattern = valid.normalizedPattern,
@@ -208,7 +221,7 @@ class BlockedNumbersRepository(
             syncExactNumberToSystem(valid.normalizedPattern, block = shouldBlockInSystem)
         }
 
-        refresh()
+        if (refreshAfter) refresh()
         return AddRuleResult.Success(createdRule, valid.warningMessage)
     }
 
@@ -304,6 +317,16 @@ class BlockedNumbersRepository(
         refresh()
     }
 
+    /** Removes every rule (and its copy in Android's block list) and publishes the change once. */
+    fun deleteAllRules() {
+        val rules = readRulesFromDb()
+        dbHelper.writableDatabase.delete(AppDatabaseHelper.TABLE_BLOCK_RULES, null, null)
+        rules.filter { it.kind == RuleKind.EXACT }.forEach { rule ->
+            syncExactNumberToSystem(rule.normalizedPattern, block = false)
+        }
+        refresh()
+    }
+
     fun unblockExactNumber(rawNumber: String): List<Long> {
         val normalized = PhoneNumberNormalizer.normalizeForExactComparison(rawNumber)
         val defaultCountryIso = settingsRepository.resolveDefaultCountryIso()
@@ -316,6 +339,7 @@ class BlockedNumbersRepository(
                         normalizedPattern = rule.normalizedPattern,
                         rawIncoming = rawNumber,
                         defaultCountryIso = defaultCountryIso,
+                        homeCountryIso = settingsRepository.resolveSimOrOverrideCountryIso(),
                     )
                 )
         }
@@ -353,6 +377,7 @@ class BlockedNumbersRepository(
                         normalizedPattern = it.normalizedPattern,
                         rawIncoming = rawNumber,
                         defaultCountryIso = defaultCountryIso,
+                        homeCountryIso = settingsRepository.resolveSimOrOverrideCountryIso(),
                     ))
         }
     }
@@ -366,9 +391,10 @@ class BlockedNumbersRepository(
     ): BlockRule? {
         val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawNumber)
         if (sanitized.isEmpty() || PhoneNumberNormalizer.isEmergencyNumber(rawNumber)) return null
+        val homeIso = settingsRepository.resolveSimOrOverrideCountryIso()
         for (rule in activeRules) {
             if (rule.kind == RuleKind.EXACT &&
-                WildcardPhoneMatcher.matchesNormalizedPattern(rule.normalizedPattern, rawNumber, defaultCountryIso)
+                WildcardPhoneMatcher.matchesNormalizedPattern(rule.normalizedPattern, rawNumber, defaultCountryIso, homeIso)
             ) {
                 return rule
             }
@@ -376,7 +402,7 @@ class BlockedNumbersRepository(
         if (!(isKnownContact && allowContactsBypassPatterns)) {
             for (rule in activeRules) {
                 if (rule.kind == RuleKind.WILDCARD &&
-                    WildcardPhoneMatcher.matchesNormalizedPattern(rule.normalizedPattern, rawNumber, defaultCountryIso)
+                    WildcardPhoneMatcher.matchesNormalizedPattern(rule.normalizedPattern, rawNumber, defaultCountryIso, homeIso)
                 ) {
                     return rule
                 }
@@ -755,6 +781,7 @@ class BlockedNumbersRepository(
                 isSavedContact = isSavedContact,
                 isEmergency = PhoneNumberNormalizer.isEmergencyNumber(rawNumber),
                 defaultCountryIso = defaultCountryIso,
+                homeCountryIso = settingsRepository.resolveSimOrOverrideCountryIso(),
                 isRepeatCallerRecent = isRepeatRecent,
                 spamAssessment = spamAssessment,
                 isVipContact = resolvedVip,
@@ -821,16 +848,22 @@ class BlockedNumbersRepository(
                     rawPattern = it.rawPattern,
                     label = it.label,
                     enabled = it.enabled,
+                    createdAtMillis = it.createdAtMillis,
+                    expiresAtMillis = it.expiresAtMillis,
                 )
             },
         )
         return json.encodeToString(payload)
     }
 
-    fun exportRulesJson(): String = encodeExportPayload(getRulesSnapshot())
+    /** Rules worth exporting: expired temporary blocks are left out so they cannot come back. */
+    private fun exportableRules(nowMillis: Long = System.currentTimeMillis()): List<BlockRule> =
+        getRulesSnapshot().filter { it.expiresAtMillis == null || it.expiresAtMillis > nowMillis }
+
+    fun exportRulesJson(): String = encodeExportPayload(exportableRules())
 
     fun exportRulesToStream(outputStream: OutputStream): Int {
-        val rules = getRulesSnapshot()
+        val rules = exportableRules()
         val encoded = encodeExportPayload(rules).toByteArray(Charsets.UTF_8)
         outputStream.write(encoded)
         outputStream.flush()
@@ -941,12 +974,13 @@ class BlockedNumbersRepository(
                 continue
             }
             when (
-                addRule(
+                addRuleInternal(
                     rawPattern = dto.rawPattern,
                     label = dto.label,
                     enabled = dto.enabled,
                     createdAtMillis = dto.createdAtMillis,
                     expiresAtMillis = dto.expiresAtMillis,
+                    refreshAfter = false,
                 )
             ) {
                 is AddRuleResult.Success -> imported++
@@ -954,20 +988,37 @@ class BlockedNumbersRepository(
                 is AddRuleResult.ValidationError -> invalid++
             }
         }
+        refresh()
         return ImportResult(imported = imported, skippedDuplicates = skipped, invalid = invalid)
     }
 
-    private fun applyImportedPayload(payload: ExportedRulesPayload): ImportResult {
+    private fun applyImportedPayload(
+        payload: ExportedRulesPayload,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): ImportResult {
         var imported = 0
         var skipped = 0
         var invalid = 0
         for (dto in payload.rules) {
-            when (addRule(dto.rawPattern, dto.label, dto.enabled)) {
+            if (dto.expiresAtMillis != null && dto.expiresAtMillis <= nowMillis) {
+                skipped++
+                continue
+            }
+            val result = addRuleInternal(
+                rawPattern = dto.rawPattern,
+                label = dto.label,
+                enabled = dto.enabled,
+                createdAtMillis = dto.createdAtMillis ?: nowMillis,
+                expiresAtMillis = dto.expiresAtMillis,
+                refreshAfter = false,
+            )
+            when (result) {
                 is AddRuleResult.Success -> imported++
                 is AddRuleResult.Duplicate -> skipped++
                 is AddRuleResult.ValidationError -> invalid++
             }
         }
+        refresh()
         return ImportResult(imported = imported, skippedDuplicates = skipped, invalid = invalid)
     }
 
@@ -1040,21 +1091,23 @@ class BlockedNumbersRepository(
     }
 
     private fun findRuleById(id: Long): BlockRule? =
-        readRulesFromDb().firstOrNull { it.id == id }
+        readRulesFromDb(where = "id = ?", args = arrayOf(id.toString())).firstOrNull()
 
     private fun findRuleByNormalizedPattern(normalized: String): BlockRule? =
-        readRulesFromDb().firstOrNull { it.normalizedPattern == normalized }
+        readRulesFromDb(where = "normalized_pattern = ?", args = arrayOf(normalized)).firstOrNull()
 
-    private fun readRulesFromDb(): List<BlockRule> {
+    private fun readRulesFromDb(where: String? = null, args: Array<String>? = null): List<BlockRule> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<BlockRule>()
+        val whereClause = if (where != null) "WHERE $where" else ""
         db.rawQuery(
             """
             SELECT id, raw_pattern, normalized_pattern, kind, label, enabled, match_count, created_at_millis, expires_at_millis
             FROM ${AppDatabaseHelper.TABLE_BLOCK_RULES}
+            $whereClause
             ORDER BY created_at_millis DESC, id DESC
             """.trimIndent(),
-            null,
+            args,
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val kindName = cursor.getString(3)

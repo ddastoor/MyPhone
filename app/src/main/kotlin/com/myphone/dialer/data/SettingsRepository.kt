@@ -304,6 +304,15 @@ class SettingsRepository(
         return if (localeIso.length == 2) localeIso else "US"
     }
 
+    /** The user's override or the SIM's country; null when neither is known (no SIM, emulator). */
+    fun resolveSimOrOverrideCountryIso(): String? {
+        val override = _settings.value.defaultCountryIsoOverride.trim().uppercase(Locale.ROOT)
+        if (override.length == 2) return override
+        val tm = context.getSystemService(TelephonyManager::class.java)
+        val simIso = tm?.simCountryIso?.trim()?.uppercase(Locale.ROOT).orEmpty()
+        return simIso.takeIf { it.length == 2 }
+    }
+
     /**
      * Country of the user's own SIM (or explicit override) for numbers that will be STORED, e.g.
      * rewriting contacts to E.164. Unlike [resolveDefaultCountryIso] it never follows the roaming

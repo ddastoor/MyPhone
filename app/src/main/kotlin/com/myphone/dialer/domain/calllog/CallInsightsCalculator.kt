@@ -98,7 +98,20 @@ object CallInsightsCalculator {
         defaultCountryIso: String = "US",
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): CallInsightsReport {
-        val nonBlockedCalls = callLogs.filter { it.type != CallDirectionType.BLOCKED }
+        // Calls answered before the number was blocked count as normal calls, and the "blocked"
+        // rows written for them after the fact are not counted as blocked calls.
+        val nonBlockedCalls = callLogs.filter { it.typeForStats != CallDirectionType.BLOCKED }
+        val answeredThenBlocked = callLogs.filter { it.isAnsweredBeforeBlocking }
+        val realBlockedLogs = if (answeredThenBlocked.isEmpty()) {
+            blockedLogs
+        } else {
+            blockedLogs.filterNot { blocked ->
+                answeredThenBlocked.any { call ->
+                    kotlin.math.abs(call.timestampMillis - blocked.timestampMillis) <= 5_000L &&
+                        PhoneNumberNormalizer.numbersMatch(call.number, blocked.rawNumber, defaultCountryIso)
+                }
+            }
+        }
         val simAccumulators = LinkedHashMap<String, MutableSimAccumulator>()
         val contactAccumulators = LinkedHashMap<String, MutableContactAccumulator>()
 
@@ -112,7 +125,7 @@ object CallInsightsCalculator {
             val simAcc = simAccumulators.getOrPut(simName) { MutableSimAccumulator(simName) }
             simAcc.totalCalls++
             simAcc.totalDurationSeconds += dur
-            when (entry.type) {
+            when (entry.typeForStats) {
                 CallDirectionType.INCOMING -> simAcc.incomingCount++
                 CallDirectionType.OUTGOING -> simAcc.outgoingCount++
                 CallDirectionType.MISSED, CallDirectionType.REJECTED -> simAcc.missedOrRejectedCount++
@@ -159,7 +172,7 @@ object CallInsightsCalculator {
         val patternCounts = LinkedHashMap<String, Int>()
         val hourCounts = LinkedHashMap<Int, Int>()
 
-        for (blocked in blockedLogs) {
+        for (blocked in realBlockedLogs) {
             val label = when {
                 !blocked.matchedPattern.isNullOrBlank() -> blocked.matchedPattern
                 blocked.reason == BlockReason.UNKNOWN_OR_PRIVATE -> "Unknown / Private"
@@ -172,7 +185,7 @@ object CallInsightsCalculator {
             hourCounts[hour] = (hourCounts[hour] ?: 0) + 1
         }
 
-        val spamNonBlockedCalls = nonBlockedCalls.filter { it.isSpamEntry }
+        val spamNonBlockedCalls = nonBlockedCalls.filter { it.spamVerdict.isSpam }
         for (spam in spamNonBlockedCalls) {
             val label = spam.spamCategory.displayName.takeIf { it != "None" }
                 ?: spam.spamReason?.takeIf { it.isNotBlank() }
@@ -198,7 +211,7 @@ object CallInsightsCalculator {
         return CallInsightsReport(
             totalCalls = nonBlockedCalls.size,
             totalTalkSeconds = totalTalkSeconds,
-            totalBlockedOrSpam = blockedLogs.size + spamNonBlockedCalls.size,
+            totalBlockedOrSpam = realBlockedLogs.size + spamNonBlockedCalls.size,
             simMetrics = simMetrics,
             topContacts = topContacts,
             spamByPattern = spamByPattern,
@@ -229,7 +242,7 @@ object CallInsightsCalculator {
         for (i in chronological.indices) {
             val current = chronological[i]
             val isConnected = current.durationSeconds > 0L &&
-                (current.type == CallDirectionType.INCOMING || current.type == CallDirectionType.OUTGOING)
+                (current.typeForStats == CallDirectionType.INCOMING || current.type == CallDirectionType.OUTGOING)
             if (!isConnected) continue
 
             val simName = current.simLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Unassigned / Default SIM"

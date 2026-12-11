@@ -217,37 +217,36 @@ object UniversalSearchEngine {
     ): UniversalSearchResults {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return UniversalSearchResults()
-        val qLower = trimmed.lowercase(Locale.ROOT)
+        // Accent-folded, so "jose" finds "José".
+        val qLower = NumberSearchMatcher.foldForTextSearch(trimmed)
         val qDigits = trimmed.filter { it.isDigit() }
+        fun fold(text: String): String = NumberSearchMatcher.foldForTextSearch(text)
 
         fun matchesNumber(raw: String): Boolean {
             if (raw.lowercase(Locale.ROOT).contains(qLower)) return true
-            if (qDigits.length >= 3) {
-                val digits = raw.filter { it.isDigit() }
-                if (digits.contains(qDigits)) return true
-            }
-            return false
+            // Digits match with or without the country code or leading "0".
+            return qDigits.length >= 3 && NumberSearchMatcher.matches(trimmed, raw)
         }
 
         val matchedActions = matchQuickActions(trimmed)
 
         val matchedContacts = contacts.filter { contact ->
-            contact.displayName.lowercase(Locale.ROOT).contains(qLower) ||
-                contact.email.lowercase(Locale.ROOT).contains(qLower) ||
-                contact.notes.lowercase(Locale.ROOT).contains(qLower) ||
-                contact.postalAddress.orEmpty().lowercase(Locale.ROOT).contains(qLower) ||
+            fold(contact.displayName).contains(qLower) ||
+                fold(contact.email).contains(qLower) ||
+                fold(contact.notes).contains(qLower) ||
+                fold(contact.postalAddress.orEmpty()).contains(qLower) ||
                 contact.phones.any { p -> matchesNumber(p.number) } ||
                 contact.phones.any { p ->
                     val pKey = PhoneNumberNormalizer.normalizeLookupKey(p.number, defaultCountryIso)
-                    contactTagsByPhoneKey[pKey].orEmpty().any { it.lowercase(Locale.ROOT).contains(qLower) }
+                    contactTagsByPhoneKey[pKey].orEmpty().any { fold(it).contains(qLower) }
                 }
         }.take(25)
 
         val matchedNotes = callNotes.filter { note ->
-            note.noteText.lowercase(Locale.ROOT).contains(qLower) ||
+            fold(note.noteText).contains(qLower) ||
                 matchesNumber(note.phoneNumber) ||
                 contacts.any { c ->
-                    c.displayName.lowercase(Locale.ROOT).contains(qLower) &&
+                    fold(c.displayName).contains(qLower) &&
                         c.phones.any { p -> PhoneNumberNormalizer.numbersMatch(p.number, note.phoneNumber, defaultCountryIso) }
                 }
         }.take(20)
@@ -263,24 +262,24 @@ object UniversalSearchEngine {
                 "voice memo".contains(qLower) || "memo".startsWith(qLower)
                 )
             matchesMemoKeyword ||
-                resolvedName.lowercase(Locale.ROOT).contains(qLower) ||
+                fold(resolvedName).contains(qLower) ||
                 matchesNumber(memo.normalizedNumber) ||
-                linkedCallNote.lowercase(Locale.ROOT).contains(qLower)
+                fold(linkedCallNote).contains(qLower)
         }.take(20)
 
         val matchedRecents = callLogs.filter { entry ->
-            entry.cachedName.orEmpty().lowercase(Locale.ROOT).contains(qLower) ||
-                entry.note.orEmpty().lowercase(Locale.ROOT).contains(qLower) ||
-                entry.blockReasonLabel.orEmpty().lowercase(Locale.ROOT).contains(qLower) ||
+            fold(entry.cachedName.orEmpty()).contains(qLower) ||
+                fold(entry.note.orEmpty()).contains(qLower) ||
+                fold(entry.blockReasonLabel.orEmpty()).contains(qLower) ||
                 matchesNumber(entry.number)
         }.take(20)
 
         val matchedPayments = payments.filter { p ->
-            p.displayName.lowercase(Locale.ROOT).contains(qLower) ||
-                p.note.lowercase(Locale.ROOT).contains(qLower) ||
-                p.upiAppLabel.lowercase(Locale.ROOT).contains(qLower) ||
-                p.formattedAmount().lowercase(Locale.ROOT).contains(qLower) ||
-                p.amountText.lowercase(Locale.ROOT).contains(qLower) ||
+            fold(p.displayName).contains(qLower) ||
+                fold(p.note).contains(qLower) ||
+                fold(p.upiAppLabel).contains(qLower) ||
+                fold(p.formattedAmount()).contains(qLower) ||
+                fold(p.amountText).contains(qLower) ||
                 matchesNumber(p.rawNumber.ifBlank { p.phoneKey })
         }.take(20)
 

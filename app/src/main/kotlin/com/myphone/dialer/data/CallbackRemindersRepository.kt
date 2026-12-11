@@ -305,6 +305,12 @@ class CallbackRemindersRepository(
         val existingSignatures = existing.map {
             Triple(it.phoneKey, it.remindAtMillis, it.noteText.trim())
         }.toMutableSet()
+        // A repeating or snoozed reminder has moved on since the backup, so its time no longer
+        // matches; the number plus the moment it was created still identifies the same reminder.
+        val existingIdentities = existing
+            .filter { it.createdAtMillis > 0L }
+            .map { it.phoneKey to it.createdAtMillis }
+            .toMutableSet()
 
         val db = dbHelper.writableDatabase
         var inserted = 0
@@ -318,6 +324,8 @@ class CallbackRemindersRepository(
                 }
                 val sig = Triple(key, r.remindAtMillis, r.noteText.trim())
                 if (sig in existingSignatures) continue
+                val identity = key to r.createdAtMillis
+                if (r.createdAtMillis > 0L && identity in existingIdentities) continue
                 val values = ContentValues().apply {
                     put("phone_key", key)
                     put("display_number", cleanNumber)
@@ -332,6 +340,7 @@ class CallbackRemindersRepository(
                 }
                 if (db.insert(AppDatabaseHelper.TABLE_CALLBACK_REMINDERS, null, values) > 0L) {
                     existingSignatures.add(sig)
+                    if (r.createdAtMillis > 0L) existingIdentities.add(identity)
                     inserted++
                 }
             }

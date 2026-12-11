@@ -16,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.Locale
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -242,7 +243,15 @@ data class VaultQuickSnippetDto(
     val sensitive: Boolean = true,
     val sortOrder: Int = 0,
     val updatedAtMillis: Long = 0L,
-)
+    /** True when [value] was masked on export ("Redact sensitive snippets"), so it is not the real value. */
+    val redacted: Boolean = false,
+) {
+    /** Older backups have no [redacted] flag: their masked values look like "••••1234". */
+    fun isMaskedValue(): Boolean =
+        redacted || (sensitive && MASKED_SNIPPET_VALUE_REGEX.matches(value.trim()))
+}
+
+private val MASKED_SNIPPET_VALUE_REGEX = Regex("^••••.{0,4}$")
 
 @Serializable
 data class VaultTalkingPointDto(
@@ -686,16 +695,14 @@ class VaultBackupRepository(
             quickSnippets = if (includeProd) {
                 runCatchingLogged {
                     quickSnippetsRepository?.getAllSnapshot().orEmpty().map { snippet ->
+                        val redact = currentSettings.redactSensitiveSnippetsOnVaultExport && snippet.sensitive
                         VaultQuickSnippetDto(
                             label = snippet.label,
-                            value = if (currentSettings.redactSensitiveSnippetsOnVaultExport && snippet.sensitive) {
-                                snippet.maskedValue()
-                            } else {
-                                snippet.value
-                            },
+                            value = if (redact) snippet.maskedValue() else snippet.value,
                             sensitive = snippet.sensitive,
                             sortOrder = snippet.sortOrder,
                             updatedAtMillis = snippet.updatedAtMillis,
+                            redacted = redact,
                         )
                     }
                 }.getOrDefault(emptyList())
@@ -975,11 +982,7 @@ class VaultBackupRepository(
         var tempAllowlistRestored = 0
         if (VaultBackupCategory.BLOCKING_AND_SPAM in selectedCategories) {
             if (replaceExisting) {
-                runCatchingLogged {
-                    blockedNumbersRepository.getRulesSnapshot().forEach { rule ->
-                        blockedNumbersRepository.deleteRule(rule.id)
-                    }
-                }
+                runCatchingLogged { blockedNumbersRepository.deleteAllRules() }
                 clearTablesSafely(
                     AppDatabaseHelper.TABLE_BLOCK_RULES,
                     AppDatabaseHelper.TABLE_SPAM_REPUTATION,
@@ -1325,19 +1328,31 @@ class VaultBackupRepository(
                 }
             }.onFailure { skipped.add("Payment ledger") }
             runCatchingLogged {
-                quickSnippetsRestored = quickSnippetsRepository?.importSnippets(
-                    payload.quickSnippets.map { dto ->
-                        QuickSnippet(
-                            id = 0L,
-                            label = dto.label,
-                            value = dto.value,
-                            sensitive = dto.sensitive,
-                            sortOrder = dto.sortOrder,
-                            updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
-                        )
-                    },
-                    replaceExisting = replaceExisting,
-                ) ?: 0
+                val repo = quickSnippetsRepository
+                if (repo != null) {
+                    // A masked value ("••••1234") must never replace or sit next to the real one:
+                    // keep the phone's value for that label, or leave the snippet out.
+                    val localValueByLabel = repo.getAllSnapshot()
+                        .associate { it.label.trim().lowercase(Locale.ROOT) to it.value }
+                    quickSnippetsRestored = repo.importSnippets(
+                        payload.quickSnippets.mapNotNull { dto ->
+                            val value = if (dto.isMaskedValue()) {
+                                localValueByLabel[dto.label.trim().lowercase(Locale.ROOT)] ?: return@mapNotNull null
+                            } else {
+                                dto.value
+                            }
+                            QuickSnippet(
+                                id = 0L,
+                                label = dto.label,
+                                value = value,
+                                sensitive = dto.sensitive,
+                                sortOrder = dto.sortOrder,
+                                updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+                            )
+                        },
+                        replaceExisting = replaceExisting,
+                    )
+                }
             }.onFailure { skipped.add("Quick snippets") }
             runCatchingLogged { ivrShortcutsRepository.refresh() }
             runCatchingLogged { contactUpiRepository?.refresh() }

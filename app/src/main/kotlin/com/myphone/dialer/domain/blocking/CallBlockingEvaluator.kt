@@ -52,6 +52,8 @@ data class IncomingCallContext(
     val isSavedContact: Boolean = false,
     val isEmergency: Boolean = false,
     val defaultCountryIso: String = "US",
+    /** The SIM's country (or the user's override) when known; see [WildcardPhoneMatcher.matchesNormalizedPattern]. */
+    val homeCountryIso: String? = null,
     val isRepeatCallerRecent: Boolean = false,
     val spamAssessment: SpamAssessment? = null,
     val isVipContact: Boolean = false,
@@ -178,6 +180,7 @@ object CallBlockingEvaluator {
                     normalizedPattern = rule.normalizedPattern,
                     rawIncoming = context.rawHandle,
                     defaultCountryIso = context.defaultCountryIso,
+                    homeCountryIso = context.homeCountryIso,
                 )
             ) {
                 return BlockDecision.Blocked(reason = BlockReason.EXACT_RULE, matchedRule = rule)
@@ -192,6 +195,7 @@ object CallBlockingEvaluator {
                         normalizedPattern = rule.normalizedPattern,
                         rawIncoming = context.rawHandle,
                         defaultCountryIso = context.defaultCountryIso,
+                        homeCountryIso = context.homeCountryIso,
                     )
                 ) {
                     return BlockDecision.Blocked(reason = BlockReason.WILDCARD_PATTERN, matchedRule = rule)

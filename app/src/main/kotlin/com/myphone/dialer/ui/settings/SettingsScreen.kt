@@ -453,52 +453,52 @@ fun SettingsScreen(
 
     val showScreeningSection = matchesSettingsSection(
         title = "Call screening & blocking",
-        keywords = "block wildcard rules spam caller id stir shaken 140 1600 telemarketer hide blocked repeat caller schedule focus shield default phone role",
+        keywords = SettingsSearchKeywords.SCREENING,
         query = settingsSearchQuery,
     )
     val showDisplaySection = matchesSettingsSection(
         title = "Display options",
-        keywords = "theme dark light system dynamic color material you wallpaper sort contacts first last name sync google contacts phone account migrate local",
+        keywords = SettingsSearchKeywords.DISPLAY,
         query = settingsSearchQuery,
     )
     val showSoundsSection = matchesSettingsSection(
         title = "Sounds & calling",
-        keywords = "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech",
+        keywords = SettingsSearchKeywords.SOUNDS,
         query = settingsSearchQuery,
     )
     val showDeviceSection = matchesSettingsSection(
         title = "Device & background reliability",
-        keywords = "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo exact alarm alarms autostart auto-start doze redial reminder",
+        keywords = SettingsSearchKeywords.DEVICE,
         query = settingsSearchQuery,
     )
     val showInsightsVaultSection = matchesSettingsSection(
         title = "Insights & Vault backup",
-        keywords = "call insights dual sim stats export csv sheets vault backup encrypt encrypted myphone json restore google drive redact snippets monthly reminder nudge",
+        keywords = SettingsSearchKeywords.INSIGHTS_VAULT,
         query = settingsSearchQuery,
     )
     val showPrivacySection = matchesSettingsSection(
         title = "Privacy & Guest Lock",
-        keywords = "guest dialer mode biometric lock fingerprint pin payment ledger voice memos call insights vault backup",
+        keywords = SettingsSearchKeywords.PRIVACY,
         query = settingsSearchQuery,
     )
     val showDigestSafeExitSection = matchesSettingsSection(
         title = "Daily Digest & Safe Exit",
-        keywords = "end of day follow-up digest missed calls pending callbacks talking points preview safe exit fake incoming call ring tile",
+        keywords = SettingsSearchKeywords.DIGEST_SAFE_EXIT,
         query = settingsSearchQuery,
     )
     val showPaymentsHygieneSection = matchesSettingsSection(
         title = "Payments & contact hygiene",
-        keywords = "personal upi id receive qr code contact hygiene cleanup duplicates unformatted e164",
+        keywords = SettingsSearchKeywords.PAYMENTS_HYGIENE,
         query = settingsSearchQuery,
     )
     val showVipSection = matchesSettingsSection(
         title = "VIP & call priority",
-        keywords = "vip urgent ring escalation manage vip contacts silent vibrate bypass priority",
+        keywords = SettingsSearchKeywords.VIP,
         query = settingsSearchQuery,
     )
     val showAboutSection = matchesSettingsSection(
         title = "About",
-        keywords = "version build android compatibility wildcard phone clone github issue bug report feedback screenshot",
+        keywords = SettingsSearchKeywords.ABOUT,
         query = settingsSearchQuery,
     )
     val anySettingsMatch = showScreeningSection || showDisplaySection || showSoundsSection ||
@@ -3161,6 +3161,30 @@ fun SettingsScreen(
     }
 }
 
+/** Words each Settings section is found by: its row titles and subtitles plus extra synonyms. */
+internal object SettingsSearchKeywords {
+    const val SCREENING =
+        "block wildcard rules spam caller id stir shaken 140 1600 telemarketer hide blocked repeat caller schedule focus shield default phone role numbers manage exact patterns display network verification contact lookup info filter suspected calls auto reject failing protection mode strict breakthrough allow 2nd within min unknown 60m saved reply message app required ui enable service grant background"
+    const val DISPLAY =
+        "theme dark light system dynamic color material you wallpaper sort contacts first last name sync google contacts phone account migrate local choose match palette tools"
+    const val SOUNDS =
+        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation"
+    const val DEVICE =
+        "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo exact alarm alarms autostart auto-start doze redial reminder reminders safe exit oem protection"
+    const val INSIGHTS_VAULT =
+        "call insights dual sim stats export csv sheets vault backup encrypt encrypted myphone json restore google drive redact snippets monthly reminder nudge talk time top contacts offline spam analytics log sensitive"
+    const val PRIVACY =
+        "guest dialer mode biometric lock fingerprint pin payment ledger voice memos call insights vault backup require before opening vendor hub"
+    const val DIGEST_SAFE_EXIT =
+        "end of day follow-up digest missed calls pending callbacks talking points preview safe exit fake incoming call ring tile today"
+    const val PAYMENTS_HYGIENE =
+        "personal upi id receive qr code contact hygiene cleanup duplicates unformatted e164 show generate offline optional amount note"
+    const val VIP =
+        "vip urgent ring escalation manage vip contacts silent vibrate bypass priority"
+    const val ABOUT =
+        "version build android compatibility wildcard phone clone github issue bug report feedback screenshot"
+}
+
 internal fun matchesSettingsSection(
     title: String,
     keywords: String,
@@ -3169,9 +3193,10 @@ internal fun matchesSettingsSection(
     val trimmed = query.trim()
     if (trimmed.isEmpty()) return true
     val haystack = "$title $keywords".lowercase()
+    // Split on anything that isn't a letter or digit, so "dual-sim" and "dual sim" both work.
     return trimmed
         .lowercase()
-        .split(Regex("\\s+"))
+        .split(Regex("[^\\p{L}\\p{N}]+"))
         .filter { it.isNotEmpty() }
         .all { token -> haystack.contains(token) }
 }

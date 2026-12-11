@@ -194,6 +194,7 @@ class CallLogRepository(
                         entry.copy(
                             type = CallDirectionType.BLOCKED,
                             blockReasonLabel = reasonLabel,
+                            reclassifiedFromType = entry.type,
                         )
                     } else {
                         entry

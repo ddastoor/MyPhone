@@ -3,6 +3,7 @@ package com.myphone.dialer.domain.export
 import com.myphone.dialer.data.ContactPhone
 import com.myphone.dialer.data.PhoneContact
 import java.util.Locale
+import com.myphone.dialer.system.runCatchingLogged
 
 data class ParsedVCardContact(
     val displayName: String,
@@ -133,11 +134,13 @@ object VCardCodec {
             val colonIdx = trimmed.indexOf(':')
             if (colonIdx <= 0) continue
             val header = trimmed.substring(0, colonIdx)
-            val rawValue = trimmed.substring(colonIdx + 1)
+            val encodedValue = trimmed.substring(colonIdx + 1)
 
             val headerParts = header.split(';')
             val propName = headerParts.first().substringAfterLast('.').uppercase(Locale.ROOT)
             val params = headerParts.drop(1)
+            // vCard 2.1 (Android's default when sharing) encodes non-ASCII text as quoted-printable.
+            val rawValue = decodeQuotedPrintableIfNeeded(encodedValue, params)
 
             when (propName) {
                 "FN" -> {
@@ -155,7 +158,9 @@ object VCardCodec {
                     }
                 }
                 "TEL" -> {
+                    // vCard 4 writes numbers as URIs: "tel:+1-555-0100".
                     val number = unescapeVCardValue(rawValue).trim()
+                        .let { if (it.startsWith("tel:", ignoreCase = true)) it.substring(4).trim() else it }
                     if (number.isNotEmpty()) {
                         val label = resolvePhoneLabel(params)
                         if (phones.none { it.number == number }) {
@@ -216,14 +221,59 @@ object VCardCodec {
         val normalized = raw.replace("\r\n", "\n").replace('\r', '\n')
         val rawLines = normalized.split('\n')
         val out = ArrayList<String>(rawLines.size)
+        var joinNextAsSoftBreak = false
         for (line in rawLines) {
-            if ((line.startsWith(" ") || line.startsWith("\t")) && out.isNotEmpty()) {
+            if (joinNextAsSoftBreak && out.isNotEmpty()) {
+                // Quoted-printable soft line break: the previous line ended with "=".
+                out[out.lastIndex] = out.last().dropLast(1) + line.trimStart()
+            } else if ((line.startsWith(" ") || line.startsWith("\t")) && out.isNotEmpty()) {
                 out[out.lastIndex] = out.last() + line.drop(1)
             } else {
                 out.add(line)
             }
+            val current = out.last()
+            joinNextAsSoftBreak = current.endsWith("=") && isQuotedPrintableLine(current)
         }
         return out
+    }
+
+    private fun isQuotedPrintableLine(line: String): Boolean {
+        val colonIdx = line.indexOf(':')
+        if (colonIdx <= 0) return false
+        return line.substring(0, colonIdx).uppercase(Locale.ROOT).contains("QUOTED-PRINTABLE")
+    }
+
+    /** Decodes a quoted-printable value ("=E0=A4=B0…") with the card's CHARSET (UTF-8 by default). */
+    private fun decodeQuotedPrintableIfNeeded(value: String, params: List<String>): String {
+        val upperParams = params.map { it.trim().uppercase(Locale.ROOT) }
+        val isQuotedPrintable = upperParams.any { it == "ENCODING=QUOTED-PRINTABLE" || it == "QUOTED-PRINTABLE" }
+        if (!isQuotedPrintable) return value
+        val charsetName = params.firstOrNull { it.trim().startsWith("CHARSET=", ignoreCase = true) }
+            ?.substringAfter('=')?.trim()
+        val charset = runCatchingLogged { charsetName?.let { java.nio.charset.Charset.forName(it) } }.getOrNull()
+            ?: Charsets.UTF_8
+        val bytes = java.io.ByteArrayOutputStream(value.length)
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            if (ch == '=' && i + 2 < value.length) {
+                val hex = value.substring(i + 1, i + 3)
+                val decoded = hex.toIntOrNull(16)
+                if (decoded != null) {
+                    bytes.write(decoded)
+                    i += 3
+                    continue
+                }
+            }
+            if (ch == '=' && i == value.length - 1) {
+                i++
+                continue
+            }
+            val encoded = ch.toString().toByteArray(charset)
+            bytes.write(encoded, 0, encoded.size)
+            i++
+        }
+        return String(bytes.toByteArray(), charset)
     }
 
     private fun splitUnescapedSemicolons(raw: String): List<String> {

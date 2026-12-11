@@ -470,8 +470,8 @@ object WorkspaceActionsHelper {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            // Call notes are private: keep the spoken audio on the phone (on-device recognizer only).
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            // No EXTRA_PREFER_OFFLINE: it means "offline engine only" and makes dictation fail outright
+            // on phones without the language's offline pack. The recognizer uses one when installed.
             val cleanLang = languageTag.trim()
             if (cleanLang.isNotEmpty()) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, cleanLang)

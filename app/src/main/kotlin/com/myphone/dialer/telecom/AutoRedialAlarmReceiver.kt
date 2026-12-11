@@ -119,25 +119,12 @@ object AutoRedialAlarmScheduler {
                 true
             }
             if (canExact) {
-                val showIntent = PendingIntent.getActivity(
-                    context,
-                    REQUEST_CODE_OPEN,
-                    Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
+                // A plain exact alarm, not an "alarm clock": a retry a minute away must not show the
+                // alarm icon, become the lock screen's "next alarm" or end a Do Not Disturb schedule.
                 runCatchingLogged {
-                    alarmManager.setAlarmClock(
-                        AlarmManager.AlarmClockInfo(safeTrigger, showIntent),
-                        pendingIntent,
-                    )
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent)
                 }.onFailure {
-                    runCatchingLogged {
-                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent)
-                    }.onFailure {
-                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent)
-                    }
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent)
                 }
             } else {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent)

@@ -14,6 +14,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,13 +23,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calendar.CalendarFreeSlotResolver
@@ -127,11 +132,19 @@ class InCallActivity : ComponentActivity() {
                 val number = primaryCall?.number
                 !number.isNullOrBlank() && app.container.contactTagsRepository.isVipNumber(number, defaultIso)
             }
-            val matchedContact = remember(primaryCall) {
-                val p = primaryCall ?: return@remember null
-                runCatchingLogged {
-                    app.container.contactsRepository.lookupContactByNumber(p.number)
-                }.getOrNull()
+            // Contact and calendar lookups hit providers and the database: keep them off the main
+            // thread so the incoming-call screen draws at once. Keyed on the call and its number only.
+            val matchedContact by produceState<PhoneContact?>(null, primaryCall?.id, primaryCall?.number) {
+                val number = primaryCall?.number
+                value = if (number.isNullOrBlank()) {
+                    null
+                } else {
+                    withContext(Dispatchers.IO) {
+                        runCatchingLogged {
+                            app.container.contactsRepository.lookupContactByNumber(number)
+                        }.getOrNull()
+                    }
+                }
             }
             val matchedContactId = remember(matchedContact) {
                 matchedContact?.takeIf { !it.isLocalOnly }?.id
@@ -199,15 +212,20 @@ class InCallActivity : ComponentActivity() {
                     PhoneNumberNormalizer.numbersMatch(it.phoneKey, number, defaultIso)
                 }
             }
-            val calendarSuggestions = remember(primaryCall?.id) {
-                runCatchingLogged {
-                    if (app.container.calendarRepository.hasReadCalendarPermission()) {
-                        val events = app.container.calendarRepository.queryTodayAndUpcomingEvents()
-                        CalendarFreeSlotResolver.resolveSuggestions(events)
-                    } else {
-                        emptyList()
-                    }
-                }.getOrDefault(emptyList())
+            val calendarSuggestions by produceState(
+                initialValue = emptyList<com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion>(),
+                primaryCall?.id,
+            ) {
+                value = withContext(Dispatchers.IO) {
+                    runCatchingLogged {
+                        if (app.container.calendarRepository.hasReadCalendarPermission()) {
+                            val events = app.container.calendarRepository.queryTodayAndUpcomingEvents()
+                            CalendarFreeSlotResolver.resolveSuggestions(events)
+                        } else {
+                            emptyList()
+                        }
+                    }.getOrDefault(emptyList())
+                }
             }
 
             var unansweredNotePhase by rememberSaveable(activeUnansweredPrompt?.sessionId) {
@@ -346,6 +364,12 @@ class InCallActivity : ComponentActivity() {
                 }
             }
 
+            // Back on the incoming-call screen does nothing (like the stock dialer): it must not hide
+            // a ringing call.
+            val primaryIsRinging = primaryCall?.state == Call.STATE_RINGING ||
+                primaryCall?.state == Call.STATE_SIMULATED_RINGING
+            BackHandler(enabled = primaryIsRinging) { }
+
             // Feature #5: Keep Screen Awake automatically when In-Call keypad is open or call is on Hold
             val shouldKeepScreenAwake = settings.keepScreenAwakeOnKeypadOrHold &&
                 (callState.isInCallKeypadOpen || primaryCall?.state == Call.STATE_HOLDING)
@@ -429,7 +453,8 @@ class InCallActivity : ComponentActivity() {
                     )
                 } else {
                 InCallScreen(
-                    state = callState,
+                    // The next meeting's title is private: hidden on the lock screen and in Guest mode.
+                    state = if (redactPrivateContext) callState.copy(nextMeetingWarning = null) else callState,
                     quickResponses = settings.quickResponses,
                     onAnswer = { CallManager.answerPrimaryCall() },
                     onDecline = { message -> CallManager.rejectPrimaryCall(message) },
@@ -471,7 +496,10 @@ class InCallActivity : ComponentActivity() {
                             noteText = text,
                             callTimestampMillis = startedAt,
                         )
-                        app.container.callLogRepository.refresh()
+                        // Re-reading the call log is slow: keep it off the main thread while typing.
+                        activityScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            app.container.callLogRepository.refresh()
+                        }
                     },
                     callContext = if (redactPrivateContext) null else resolvedCallContext,
                     defaultCountryIso = defaultIso,
@@ -775,6 +803,8 @@ class InCallActivity : ComponentActivity() {
     override fun onDestroy() {
         if (isFinishing) {
             CallManager.clearUnansweredOutgoingNotePrompt()
+            // The keypad closes with the screen; a stale "open" flag would keep the screen awake.
+            CallManager.setKeypadOpen(false)
         }
         super.onDestroy()
     }

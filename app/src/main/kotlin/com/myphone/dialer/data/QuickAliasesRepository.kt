@@ -2,6 +2,7 @@ package com.myphone.dialer.data
 
 import android.content.ContentValues
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.data.db.upsertUnlessLocalIsNewer
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -220,13 +221,7 @@ class QuickAliasesRepository(
                     put("created_at_millis", alias.createdAtMillis)
                     put("updated_at_millis", alias.updatedAtMillis)
                 }
-                if (db.insertWithOnConflict(
-                        AppDatabaseHelper.TABLE_QUICK_ALIASES,
-                        null,
-                        values,
-                        android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE,
-                    ) > 0L
-                ) {
+                if (db.upsertUnlessLocalIsNewer(AppDatabaseHelper.TABLE_QUICK_ALIASES, "phone_key", values)) {
                     inserted++
                 }
             }

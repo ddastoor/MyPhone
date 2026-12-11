@@ -12,6 +12,10 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
 import com.myphone.dialer.ui.PhoneTab
 import com.myphone.dialer.system.runCatchingLogged
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Home screen widget showing pending Callback Reminders and overdue Stay-in-Touch contacts.
@@ -23,13 +27,37 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        for (appWidgetId in appWidgetIds) {
-            val views = buildRemoteViews(context)
-            runCatchingLogged { appWidgetManager.updateAppWidget(appWidgetId, views) }
+        // Counting overdue contacts reads the database: do it off the main thread.
+        val appContext = context.applicationContext
+        val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
+        val work = {
+            val views = buildRemoteViews(appContext)
+            for (appWidgetId in appWidgetIds) {
+                runCatchingLogged { appWidgetManager.updateAppWidget(appWidgetId, views) }
+            }
+        }
+        if (pendingResult == null) {
+            work()
+        } else {
+            widgetScope.launch {
+                try {
+                    work()
+                } finally {
+                    pendingResult.finish()
+                }
+            }
         }
     }
 
     companion object {
+        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** Refreshes the widget on a background thread (callers on the main thread use this). */
+        fun updateAllAsync(context: Context) {
+            val appContext = context.applicationContext
+            widgetScope.launch { updateAll(appContext) }
+        }
+
         fun buildRemoteViews(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_followup)
             val app = context.applicationContext as? MyPhoneApplication
@@ -65,7 +93,10 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
                 val contacts = app.container.contactsRepository.contactsFlow.value
                 val callLogs = app.container.callLogRepository.callLogsFlow.value
                 val iso = app.container.settingsRepository.resolveDefaultCountryIso()
-                overdueCount = runCatchingLogged {
+                val hasAnyCadence = runCatchingLogged {
+                    app.container.stayInTouchRepository.getAllRecordsSnapshot().isNotEmpty()
+                }.getOrDefault(false)
+                overdueCount = if (!hasAnyCadence) 0 else runCatchingLogged {
                     contacts.count { contact ->
                         app.container.stayInTouchRepository.computeStatusForContact(
                             contact = contact,

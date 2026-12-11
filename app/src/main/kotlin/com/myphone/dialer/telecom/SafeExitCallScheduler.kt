@@ -69,10 +69,13 @@ object SafeExitCallScheduler {
                 true
             }
             if (canExact) {
+                // Tapping the "next alarm" chip opens MyPhone; it must not start the fake call early.
                 val showIntent = PendingIntent.getActivity(
                     context,
                     REQUEST_CODE_ALARM + 1,
-                    FakeIncomingCallActivity.createIntent(context, cleanName, cleanSubtitle),
+                    Intent(context, com.myphone.dialer.MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
                 runCatchingLogged {

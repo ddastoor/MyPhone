@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.telecom.Connection
 import android.telecom.TelecomManager
 import com.myphone.dialer.data.db.AppDatabaseHelper
+import com.myphone.dialer.data.db.upsertUnlessLocalIsNewer
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.spam.RecentCallSignal
 import com.myphone.dialer.domain.spam.SpamAssessment
@@ -193,13 +194,9 @@ class SpamReputationRepository(
                     put("report_count", record.reportCount)
                     put("updated_at_millis", record.updatedAtMillis)
                 }
-                val rowId = db.insertWithOnConflict(
-                    AppDatabaseHelper.TABLE_SPAM_REPUTATION,
-                    null,
-                    values,
-                    SQLiteDatabase.CONFLICT_REPLACE,
-                )
-                if (rowId >= 0L) restored++
+                if (db.upsertUnlessLocalIsNewer(AppDatabaseHelper.TABLE_SPAM_REPUTATION, "phone_key", values)) {
+                    restored++
+                }
             }
             db.setTransactionSuccessful()
         } finally {
