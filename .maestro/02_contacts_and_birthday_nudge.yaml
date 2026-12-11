@@ -62,6 +62,12 @@ tags:
     direction: DOWN
 - assertVisible: "VIP E2E client"
 - tapOn: "Cancel"
+# The closing dialog can briefly hide the main screen from Maestro: wait for the tabs.
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: "nav_tab_recents"
+    timeout: 15000
 
 # Verify All-Contacts Birthday Today nudge banner renders in Recents & Favorites
 - tapOn:

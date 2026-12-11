@@ -33,6 +33,12 @@ tags:
 - tapOn: "Reveal"
 - assertVisible: "27AABCU9603R1ZM"
 - tapOn: "Close"
+# The closing dialog can briefly hide the main screen from Maestro: wait for the dialpad button.
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: "main_dialpad_fab"
+    timeout: 15000
 
 # 2. Offline Dialpad Area / STD Inspector: 009120255 -> Pune, Maharashtra (SIM-locale independent)
 - tapOn:
