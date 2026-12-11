@@ -27,6 +27,7 @@ class SpamReputationRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         val records = readRecordsFromDb()
         _reputations.value = records.associateBy { it.phoneKey }

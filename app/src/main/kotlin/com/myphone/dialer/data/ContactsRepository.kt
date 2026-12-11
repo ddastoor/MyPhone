@@ -119,12 +119,13 @@ class ContactsRepository(
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var observerRefreshJob: kotlinx.coroutines.Job? = null
+    private val observerJobLock = Any()
 
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             if (!syncEnabled) return
             // Sync bursts trigger many notifications; re-read the contacts provider off the main thread.
-            synchronized(this@ContactsRepository) {
+            synchronized(observerJobLock) {
                 observerRefreshJob?.cancel()
                 observerRefreshJob = syncScope.launch {
                     kotlinx.coroutines.delay(250L)
@@ -292,6 +293,7 @@ class ContactsRepository(
         }.getOrDefault(false)
     }
 
+    @Synchronized
     fun refresh(nowMillis: Long = nowProvider()) {
         syncObserverRegistration()
         val hasRead = hasReadContactsPermission()

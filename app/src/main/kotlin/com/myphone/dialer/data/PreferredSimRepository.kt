@@ -33,6 +33,7 @@ class PreferredSimRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _preferredSims.value = readAllFromDb()
     }

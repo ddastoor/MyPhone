@@ -36,6 +36,7 @@ class QuickSnippetsRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _snippets.value = queryAll()
     }

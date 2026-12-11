@@ -91,6 +91,7 @@ class CallbackRemindersRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _reminders.value = readAllFromDb()
     }

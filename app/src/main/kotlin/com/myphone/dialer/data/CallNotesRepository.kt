@@ -30,6 +30,7 @@ class CallNotesRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _notes.value = readAllFromDb()
     }

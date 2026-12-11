@@ -26,6 +26,7 @@ class IvrShortcutsRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _shortcuts.value = readAllFromDb()
     }

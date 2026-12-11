@@ -82,6 +82,7 @@ class TempAllowlistRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh(nowMillis: Long = nowProvider()) {
         pruneExpiredInternal(nowMillis)
         _entries.value = readAllFromDb().filter { it.isActive(nowMillis) }

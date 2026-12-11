@@ -38,6 +38,7 @@ class VoiceNotesRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _notes.value = readAllFromDb()
     }

@@ -60,6 +60,7 @@ class QuickAliasesRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _aliases.value = readAllFromDb()
     }

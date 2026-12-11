@@ -55,6 +55,7 @@ class StayInTouchRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _cadences.value = readAllFromDb().associateBy { it.contactKey }
     }

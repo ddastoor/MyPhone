@@ -30,6 +30,7 @@ class ContactTagsRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         val records = readAllFromDb()
         val grouped = LinkedHashMap<String, MutableSet<String>>()

@@ -24,6 +24,7 @@ class SpeedDialRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _speedDials.value = readAllFromDb()
     }

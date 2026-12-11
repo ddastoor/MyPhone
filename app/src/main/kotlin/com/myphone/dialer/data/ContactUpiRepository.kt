@@ -30,6 +30,7 @@ class ContactUpiRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _upis.value = readAllFromDb().associateBy { it.phoneKey }
     }

@@ -65,8 +65,11 @@ class CallLogRepository(
      * Every call end writes call-log rows; a full refresh (contact lookups, spam scoring, note
      * matching for up to 300 rows) must not run on the main thread, and bursts are coalesced.
      */
+    private val observerJobLock = Any()
+
     private fun scheduleObserverRefresh() {
-        synchronized(this) {
+        // Separate from refresh()'s monitor: the main thread must never wait for a running refresh.
+        synchronized(observerJobLock) {
             observerRefreshJob?.cancel()
             observerRefreshJob = scope.launch {
                 delay(OBSERVER_REFRESH_DEBOUNCE_MILLIS)
@@ -110,6 +113,7 @@ class CallLogRepository(
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALL_LOG) ==
             PackageManager.PERMISSION_GRANTED
 
+    @Synchronized
     fun refresh() {
         ensureObserverRegistered()
         val defaultCountryIso = settingsRepository?.resolveDefaultCountryIso() ?: "US"

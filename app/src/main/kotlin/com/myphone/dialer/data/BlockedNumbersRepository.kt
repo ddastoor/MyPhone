@@ -93,6 +93,7 @@ class BlockedNumbersRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _rules.value = readRulesFromDb()
         _blockedLogs.value = readBlockedLogsFromDb()

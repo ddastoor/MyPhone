@@ -65,6 +65,7 @@ class ContactCallPrefsRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _prefs.value = queryAll()
     }

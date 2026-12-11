@@ -21,6 +21,7 @@ class UnsavedNudgeRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         val db = dbHelper.readableDatabase
         val keys = mutableSetOf<String>()

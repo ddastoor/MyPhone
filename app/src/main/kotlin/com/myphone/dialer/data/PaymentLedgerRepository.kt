@@ -38,6 +38,7 @@ class PaymentLedgerRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _payments.value = readAll()
     }

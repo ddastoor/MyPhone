@@ -32,6 +32,7 @@ class TalkingPointsRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _talkingPoints.value = queryAll()
     }

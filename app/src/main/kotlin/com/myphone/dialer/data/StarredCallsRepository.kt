@@ -27,6 +27,7 @@ class StarredCallsRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         _starredCalls.value = readAll()
     }

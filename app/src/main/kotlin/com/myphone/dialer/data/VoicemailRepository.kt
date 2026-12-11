@@ -37,6 +37,7 @@ class VoicemailRepository(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         val sys = querySystemVoicemails()
         val local = readLocalVoicemails()
