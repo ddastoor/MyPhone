@@ -191,25 +191,59 @@ class SpamProtectionEngineTest {
     }
 
     @Test
-    fun `behavioral velocity detects short-ring ping calls and 30-minute series bursts`() {
+    fun `behavioral velocity strengthens other spam evidence with ping calls and 30-minute series bursts`() {
         val now = 1_700_000_000_000L
         val signals = listOf(
-            RecentCallSignal("+919820410001", now - 2 * 60_000L, durationSeconds = 1L, isMissedOrRejectedOrBlocked = true),
-            RecentCallSignal("+919820410001", now - 5 * 60_000L, durationSeconds = 2L, isMissedOrRejectedOrBlocked = true),
-            RecentCallSignal("+919820410099", now - 10 * 60_000L, durationSeconds = 0L, isMissedOrRejectedOrBlocked = true),
-            RecentCallSignal("+919820410088", now - 15 * 60_000L, durationSeconds = 0L, isMissedOrRejectedOrBlocked = true),
+            RecentCallSignal("+911600410001", now - 2 * 60_000L, durationSeconds = 1L, isMissedOrRejectedOrBlocked = true),
+            RecentCallSignal("+911600410001", now - 5 * 60_000L, durationSeconds = 2L, isMissedOrRejectedOrBlocked = true),
+            RecentCallSignal("+911600410099", now - 10 * 60_000L, durationSeconds = 0L, isMissedOrRejectedOrBlocked = true),
+            RecentCallSignal("+911600410088", now - 15 * 60_000L, durationSeconds = 0L, isMissedOrRejectedOrBlocked = true),
         )
 
         val assessment = SpamProtectionEngine.assess(
-            rawNumber = "+919820410001",
+            rawNumber = "+911600410001",
             defaultCountryIso = "IN",
             recentCalls = signals,
             nowMillis = now,
         )
         assertEquals(SpamVerdict.HIGH_CONFIDENCE_SPAM, assessment.verdict)
         assertTrue(assessment.confidenceScore >= 75)
+        assertTrue(assessment.reasons.any { it.contains("1600") })
         assertTrue(assessment.reasons.any { it.contains("ping", ignoreCase = true) })
         assertTrue(assessment.reasons.any { it.contains("burst", ignoreCase = true) })
+    }
+
+    @Test
+    fun `repeated unanswered calls alone never label a delivery rider or cab driver as spam`() {
+        val now = 1_700_000_000_000L
+        // A rider on a masked number rings five times in 20 minutes while the phone is in a bag; missed
+        // calls are logged with 0 seconds however long they rang. Plus a second masked number from the
+        // same range (another order) - neither may look like spam.
+        val rider = "+918047112233"
+        val signals = (1..5).map { i ->
+            RecentCallSignal(rider, now - i * 4 * 60_000L, durationSeconds = 0L, isMissedOrRejectedOrBlocked = true)
+        } + RecentCallSignal("+918047112299", now - 6 * 60_000L, durationSeconds = 0L, isMissedOrRejectedOrBlocked = true)
+
+        val assessment = SpamProtectionEngine.assess(
+            rawNumber = rider,
+            defaultCountryIso = "IN",
+            recentCalls = signals,
+            nowMillis = now,
+        )
+        assertEquals(SpamVerdict.NONE, assessment.verdict)
+        assertTrue(assessment.reasons.isEmpty())
+
+        // ...so even "Auto-reject spam" + "Filter suspected spam" let the next ring through.
+        val decision = CallBlockingEvaluator.evaluate(
+            IncomingCallContext(rider, defaultCountryIso = "IN", spamAssessment = assessment),
+            rules = emptyList(),
+            settings = BlockingSettings(
+                spamProtectionMode = SpamProtectionMode.AUTO_REJECT_SPAM,
+                filterSuspectedSpam = true,
+                strictTelemarketerScreening = true,
+            ),
+        )
+        assertEquals(BlockDecision.Allowed, decision)
     }
 
     @Test

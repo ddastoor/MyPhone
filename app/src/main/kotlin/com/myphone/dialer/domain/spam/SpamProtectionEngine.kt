@@ -190,8 +190,14 @@ object SpamProtectionEngine {
             }
         }
 
-        // 5. Behavioral call velocity & short ping-ring detection
-        if (recentCalls.isNotEmpty() && !rawNumber.isNullOrBlank()) {
+        // 5. Behavioral call velocity & short ping-ring detection.
+        // Repeated calls only ever strengthen other evidence (a 140/1600 header, spoofed digits, a
+        // high-risk prefix...): on their own they are what a delivery rider, cab driver or anyone
+        // urgently trying to reach you looks like, usually from a masked number. Missed calls are also
+        // logged with 0 seconds however long they rang, so "short ring" can't be told apart from
+        // "nobody picked up".
+        val hasNonBehavioralSignal = reasons.isNotEmpty()
+        if (hasNonBehavioralSignal && recentCalls.isNotEmpty() && !rawNumber.isNullOrBlank()) {
             val dayCutoff = nowMillis - DAY_MILLIS
             val pingCount = recentCalls.count { signal ->
                 signal.timestampMillis in dayCutoff..nowMillis &&
