@@ -288,37 +288,37 @@ fun SettingsScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showThemeDialog by remember { mutableStateOf(false) }
-    var showVoicemailDialog by remember { mutableStateOf(false) }
-    var showQuickResponseDialog by remember { mutableStateOf(false) }
-    var showScheduleDialog by remember { mutableStateOf(false) }
-    var showAnnouncerDialog by remember { mutableStateOf(false) }
-    var showSpamModeDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by rememberSaveable { mutableStateOf(false) }
+    var showVoicemailDialog by rememberSaveable { mutableStateOf(false) }
+    var showQuickResponseDialog by rememberSaveable { mutableStateOf(false) }
+    var showScheduleDialog by rememberSaveable { mutableStateOf(false) }
+    var showAnnouncerDialog by rememberSaveable { mutableStateOf(false) }
+    var showSpamModeDialog by rememberSaveable { mutableStateOf(false) }
     var showSpeedDialManager by remember { mutableStateOf(false) }
     var editingSpeedDialDigit by remember { mutableStateOf<Int?>(null) }
     var showCsvExportDialog by rememberSaveable { mutableStateOf(false) }
-    var showPersonalUpiDialog by remember { mutableStateOf(false) }
-    var showLocalReceiveQrDialog by remember { mutableStateOf(false) }
-    var showHeadsetAutoAnswerDialog by remember { mutableStateOf(false) }
-    var showContactCleanupDialog by remember { mutableStateOf(false) }
-    var showSimRoutingDialog by remember { mutableStateOf(false) }
-    var showFocusAutoReplyMessageDialog by remember { mutableStateOf(false) }
-    var showCalendarContextDialog by remember { mutableStateOf(false) }
-    var showVipUrgentRingDialog by remember { mutableStateOf(false) }
-    var showVipContactsManagerDialog by remember { mutableStateOf(false) }
-    var showCallDurationNudgeDialog by remember { mutableStateOf(false) }
-    var showMyCardDialog by remember { mutableStateOf(false) }
-    var showWorkSimQuietDialog by remember { mutableStateOf(false) }
-    var showFlashOnRingDialog by remember { mutableStateOf(false) }
-    var showReminderDestinationDialog by remember { mutableStateOf(false) }
-    var showQuickAliasCadenceDialog by remember { mutableStateOf(false) }
-    var showAccidentalDialGuardDialog by remember { mutableStateOf(false) }
-    var showPolitePingDialog by remember { mutableStateOf(false) }
-    var showContactsSyncDialog by remember { mutableStateOf(false) }
-    var showVoiceDictationLanguageDialog by remember { mutableStateOf(false) }
-    var showReportIssueDialog by remember { mutableStateOf(false) }
-    var showTagVibrationDialog by remember { mutableStateOf(false) }
-    var showVaultExportPassphraseDialog by remember { mutableStateOf(false) }
+    var showPersonalUpiDialog by rememberSaveable { mutableStateOf(false) }
+    var showLocalReceiveQrDialog by rememberSaveable { mutableStateOf(false) }
+    var showHeadsetAutoAnswerDialog by rememberSaveable { mutableStateOf(false) }
+    var showContactCleanupDialog by rememberSaveable { mutableStateOf(false) }
+    var showSimRoutingDialog by rememberSaveable { mutableStateOf(false) }
+    var showFocusAutoReplyMessageDialog by rememberSaveable { mutableStateOf(false) }
+    var showCalendarContextDialog by rememberSaveable { mutableStateOf(false) }
+    var showVipUrgentRingDialog by rememberSaveable { mutableStateOf(false) }
+    var showVipContactsManagerDialog by rememberSaveable { mutableStateOf(false) }
+    var showCallDurationNudgeDialog by rememberSaveable { mutableStateOf(false) }
+    var showMyCardDialog by rememberSaveable { mutableStateOf(false) }
+    var showWorkSimQuietDialog by rememberSaveable { mutableStateOf(false) }
+    var showFlashOnRingDialog by rememberSaveable { mutableStateOf(false) }
+    var showReminderDestinationDialog by rememberSaveable { mutableStateOf(false) }
+    var showQuickAliasCadenceDialog by rememberSaveable { mutableStateOf(false) }
+    var showAccidentalDialGuardDialog by rememberSaveable { mutableStateOf(false) }
+    var showPolitePingDialog by rememberSaveable { mutableStateOf(false) }
+    var showContactsSyncDialog by rememberSaveable { mutableStateOf(false) }
+    var showVoiceDictationLanguageDialog by rememberSaveable { mutableStateOf(false) }
+    var showReportIssueDialog by rememberSaveable { mutableStateOf(false) }
+    var showTagVibrationDialog by rememberSaveable { mutableStateOf(false) }
+    var showVaultExportPassphraseDialog by rememberSaveable { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
     LaunchedEffect(initialOpenDriveBackupHub) {
         if (initialOpenDriveBackupHub) {

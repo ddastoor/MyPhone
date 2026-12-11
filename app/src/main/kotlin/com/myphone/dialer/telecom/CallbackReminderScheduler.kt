@@ -25,8 +25,11 @@ object CallbackReminderScheduler {
     const val ALERT_PREFS_NAME = "myphone_callback_reminder_alerts"
     const val DEFAULT_OVERDUE_CATCHUP_WINDOW_MS = 12L * 3_600_000L
 
+    // replay = 1: a reminder that falls due while the main screen isn't showing (during a call, app
+    // in the background) still pops up when it comes back. The screen only shows it if that occurrence
+    // is still pending, so a handled or snoozed one is not shown again.
     private val _dueReminderEvents = MutableSharedFlow<CallbackReminder>(
-        replay = 0,
+        replay = 1,
         extraBufferCapacity = 8,
     )
     val dueReminderEvents: SharedFlow<CallbackReminder> = _dueReminderEvents.asSharedFlow()
