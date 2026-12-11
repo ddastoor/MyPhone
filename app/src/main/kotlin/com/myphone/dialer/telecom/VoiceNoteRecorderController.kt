@@ -23,6 +23,9 @@ interface VoiceRecorderBackend {
     fun start(outputFile: File): Boolean
     fun stop(): Boolean
     fun release()
+
+    /** Loudness since the last call (0 to 32767), for a level meter; 0 when unknown. */
+    fun maxAmplitude(): Int = 0
 }
 
 interface VoicePlayerBackend {
@@ -40,6 +43,8 @@ class VoiceNoteRecorderController(
     private val recorderFactory: () -> VoiceRecorderBackend = { AndroidMediaRecorderBackend(context) },
     private val playerFactory: () -> VoicePlayerBackend = { AndroidMediaPlayerBackend() },
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    /** Recording stops by itself after this long (voice memos: 60 s; voice messages: 2 min). */
+    private val maxDurationSeconds: Int = MAX_DURATION_SECONDS,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -107,9 +112,9 @@ class VoiceNoteRecorderController(
             while (isActive && _isRecording.value) {
                 delay(1000L)
                 val elapsed = ((nowProvider() - recordingStartedMillis) / 1000L).toInt()
-                    .coerceIn(0, MAX_DURATION_SECONDS)
+                    .coerceIn(0, maxDurationSeconds)
                 _recordingSeconds.value = elapsed
-                if (elapsed >= MAX_DURATION_SECONDS) {
+                if (elapsed >= maxDurationSeconds) {
                     val saved = stopRecording()
                     if (saved != null) {
                         onAutoStopCallback?.invoke(currentTargetNumber, saved.first.absolutePath, saved.second)
@@ -127,7 +132,7 @@ class VoiceNoteRecorderController(
         recordingTickerJob = null
 
         val elapsed = ((nowProvider() - recordingStartedMillis) / 1000L).toInt()
-            .coerceIn(1, MAX_DURATION_SECONDS)
+            .coerceIn(1, maxDurationSeconds)
         val file = currentOutputFile
         val backend = recorderBackend
 
@@ -155,6 +160,10 @@ class VoiceNoteRecorderController(
         }
         return file to elapsed
     }
+
+    /** Current input loudness, 0 to 32767 (0 when not recording). */
+    fun currentAmplitude(): Int =
+        if (_isRecording.value) runCatchingLogged { recorderBackend?.maxAmplitude() ?: 0 }.getOrDefault(0) else 0
 
     fun togglePlayback(
         noteId: Long,
@@ -206,6 +215,10 @@ class VoiceNoteRecorderController(
 
     private class AndroidMediaRecorderBackend(
         private val context: Context,
+        private val maxDurationSeconds: Int = MAX_DURATION_SECONDS,
+        private val samplingRate: Int = 44_100,
+        private val bitRate: Int = 96_000,
+        private val channels: Int = 0,
     ) : VoiceRecorderBackend {
         private var recorder: MediaRecorder? = null
 
@@ -223,12 +236,13 @@ class VoiceNoteRecorderController(
                 created.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 created.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 runCatchingLogged {
-                    created.setAudioSamplingRate(44_100)
-                    created.setAudioEncodingBitRate(96_000)
+                    created.setAudioSamplingRate(samplingRate)
+                    created.setAudioEncodingBitRate(bitRate)
+                    if (channels > 0) created.setAudioChannels(channels)
                 }
                 // Give MediaRecorder a 2s buffer beyond the coroutine auto-stop ticker so
                 // recorder.stop() finishes cleanly at 60s instead of throwing after internal auto-stop.
-                created.setMaxDuration(MAX_DURATION_SECONDS * 1000 + 2_000)
+                created.setMaxDuration(maxDurationSeconds * 1000 + 2_000)
                 created.setOutputFile(outputFile.absolutePath)
                 created.prepare()
                 created.start()
@@ -246,6 +260,8 @@ class VoiceNoteRecorderController(
                 true
             }.getOrDefault(false)
         }
+
+        override fun maxAmplitude(): Int = runCatchingLogged { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
 
         override fun release() {
             runCatchingLogged { recorder?.release() }
@@ -291,5 +307,26 @@ class VoiceNoteRecorderController(
 
     companion object {
         const val MAX_DURATION_SECONDS = 60
+
+        /** Voice messages after an unanswered call can be longer than a memo. */
+        const val VOICE_MESSAGE_MAX_SECONDS = 120
+
+        /**
+         * A recorder for voice messages: up to 2 minutes, mono speech-quality AAC (about 360 KB a
+         * minute), small enough to send quickly over WhatsApp on a weak connection.
+         */
+        fun forVoiceMessages(context: Context): VoiceNoteRecorderController = VoiceNoteRecorderController(
+            context = context,
+            recorderFactory = {
+                AndroidMediaRecorderBackend(
+                    context = context,
+                    maxDurationSeconds = VOICE_MESSAGE_MAX_SECONDS,
+                    samplingRate = 32_000,
+                    bitRate = 48_000,
+                    channels = 1,
+                )
+            },
+            maxDurationSeconds = VOICE_MESSAGE_MAX_SECONDS,
+        )
     }
 }

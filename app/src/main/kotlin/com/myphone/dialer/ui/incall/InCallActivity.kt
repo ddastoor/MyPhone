@@ -42,6 +42,8 @@ import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.UnansweredCallNoteDispatcher
 import com.myphone.dialer.domain.telecom.UnansweredCallNoteFormatter
+import com.myphone.dialer.domain.telecom.VoiceMessageSender
+import com.myphone.dialer.telecom.VoiceNoteRecorderController
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
@@ -251,14 +253,213 @@ class InCallActivity : ComponentActivity() {
                 mutableStateOf(false)
             }
 
-            fun cancelUnansweredNoteFlow() {
+            // Voice note: recorded in MyPhone and sent as the exact audio clip, with an SMS heads-up.
+            val voiceRecorder = remember { VoiceNoteRecorderController.forVoiceMessages(applicationContext) }
+            val isVoiceRecording by voiceRecorder.isRecordingFlow.collectAsStateWithLifecycle()
+            val voiceRecordingSeconds by voiceRecorder.recordingSecondsFlow.collectAsStateWithLifecycle()
+            val voicePlayingId by voiceRecorder.playingNoteIdFlow.collectAsStateWithLifecycle()
+            var voiceLevel by remember { mutableStateOf(0f) }
+            var voiceClipPath by rememberSaveable(activeUnansweredPrompt?.sessionId) { mutableStateOf<String?>(null) }
+            var voiceClipSeconds by rememberSaveable(activeUnansweredPrompt?.sessionId) { mutableStateOf(0) }
+            var voiceAudioRoute by rememberSaveable(activeUnansweredPrompt?.sessionId) {
+                mutableStateOf(VoiceMessageSender.AudioRoute.NONE)
+            }
+            val whatsAppAvailable = remember { VoiceMessageSender.isWhatsAppInstalled(this@InCallActivity) }
+            LaunchedEffect(isVoiceRecording) {
+                while (isVoiceRecording) {
+                    voiceLevel = (voiceRecorder.currentAmplitude() / VOICE_LEVEL_FULL_SCALE).coerceIn(0f, 1f)
+                    kotlinx.coroutines.delay(100L)
+                }
+                voiceLevel = 0f
+            }
+
+            fun discardVoiceClip() {
+                voiceRecorder.stopPlayback()
+                voiceClipPath?.let { path -> runCatchingLogged { java.io.File(path).delete() } }
+                voiceClipPath = null
+                voiceClipSeconds = 0
+            }
+
+            /** Stops a recording in progress and throws it away. */
+            fun abandonVoiceRecording() {
+                if (voiceRecorder.isRecordingFlow.value) {
+                    voiceRecorder.stopRecording()?.first?.let { runCatchingLogged { it.delete() } }
+                }
+            }
+
+            fun onVoiceRecorded(path: String, seconds: Int) {
+                voiceClipPath = path
+                voiceClipSeconds = seconds
+                voiceAudioRoute = if (whatsAppAvailable) {
+                    VoiceMessageSender.AudioRoute.WHATSAPP
+                } else {
+                    VoiceMessageSender.AudioRoute.OTHER_APP
+                }
+                unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+            }
+
+            fun startVoiceRecording(prompt: UnansweredOutgoingNotePrompt) {
+                discardVoiceClip()
+                val file = app.container.voiceNotesRepository.allocateOutputFile(prompt.number)
+                val started = voiceRecorder.startRecording(
+                    rawNumber = prompt.number,
+                    outputFile = file,
+                    callTimestampMillis = prompt.callStartedAtMillis,
+                    onAutoCompleted = { _, path, seconds -> onVoiceRecorded(path, seconds) },
+                )
+                if (started) {
+                    unansweredNotePhase = UnansweredNoteFlowPhase.RECORDING
+                } else {
+                    Toast.makeText(
+                        this@InCallActivity,
+                        "Couldn't start recording. Type your note or use voice typing.",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+                }
+            }
+
+            fun stopVoiceRecording() {
+                val recorded = voiceRecorder.stopRecording()
+                if (recorded != null) {
+                    onVoiceRecorded(recorded.first.absolutePath, recorded.second)
+                } else {
+                    Toast.makeText(this@InCallActivity, "Nothing was recorded", Toast.LENGTH_SHORT).show()
+                    unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+                }
+            }
+
+            val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                val prompt = activeUnansweredPrompt
+                when {
+                    prompt == null -> Unit
+                    granted -> startVoiceRecording(prompt)
+                    else -> {
+                        Toast.makeText(
+                            this@InCallActivity,
+                            "Microphone not allowed. Type your note instead.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+                    }
+                }
+            }
+
+            fun requestVoiceRecording(prompt: UnansweredOutgoingNotePrompt) {
+                val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+                    this@InCallActivity,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (hasMic) {
+                    startVoiceRecording(prompt)
+                } else {
+                    unansweredNotePhase = UnansweredNoteFlowPhase.DICTATING
+                    recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+
+            // After the screen is recreated mid-recording the recorder is gone: show the note editor.
+            LaunchedEffect(unansweredNotePhase) {
+                if (unansweredNotePhase == UnansweredNoteFlowPhase.RECORDING && !voiceRecorder.isRecordingFlow.value) {
+                    unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+                }
+            }
+            DisposableEffect(voiceRecorder) {
+                onDispose {
+                    abandonVoiceRecording()
+                    voiceRecorder.release()
+                }
+            }
+
+            fun cancelUnansweredNoteFlow(keepVoiceClip: Boolean = false) {
+                abandonVoiceRecording()
+                if (keepVoiceClip) {
+                    voiceRecorder.stopPlayback()
+                    voiceClipPath = null
+                } else {
+                    discardVoiceClip()
+                }
                 CallManager.clearUnansweredOutgoingNotePrompt()
                 if (!CallManager.uiState.value.hasActiveOrRingingCall) {
                     finish()
                 }
             }
 
+            fun dispatchVoiceMessage(prompt: UnansweredOutgoingNotePrompt, clip: java.io.File) {
+                val typed = unansweredNoteDraft.trim()
+                val route = voiceAudioRoute
+                val targetName = prompt.displayName?.takeIf { it.isNotBlank() } ?: prompt.number
+                // Keep the clip in Voice Memos for this call (and so WhatsApp can still read it).
+                runCatchingLogged {
+                    app.container.voiceNotesRepository.saveVoiceNote(
+                        rawNumber = prompt.number,
+                        filePath = clip.absolutePath,
+                        durationSeconds = voiceClipSeconds,
+                        defaultCountryIso = defaultIso,
+                        callTimestampMillis = prompt.callStartedAtMillis,
+                    )
+                    if (typed.isNotEmpty()) {
+                        app.container.callNotesRepository.saveInCallNote(
+                            sessionKey = prompt.sessionId,
+                            rawNumber = prompt.number,
+                            noteText = typed,
+                            callTimestampMillis = prompt.callStartedAtMillis,
+                        )
+                    }
+                    app.container.callLogRepository.refresh()
+                }
+                val smsBody = VoiceMessageSender.smsBody(typed, route)
+                val smsFeedback = if (unansweredSendSms && smsBody.isNotBlank()) {
+                    val smsResult = UnansweredCallNoteDispatcher.sendSmsSmart(
+                        context = this@InCallActivity,
+                        rawNumber = prompt.number,
+                        fullMessage = UnansweredCallNoteFormatter.formatOutgoingNote(
+                            noteBody = smsBody,
+                            callStartedAtMillis = prompt.callStartedAtMillis,
+                        ),
+                        defaultCountryIso = defaultIso,
+                        subscriptionId = prompt.subscriptionId,
+                    )
+                    when {
+                        smsResult.sentDirectly -> "Sending SMS…"
+                        smsResult.openedComposerFallback -> "SMS composer opened"
+                        else -> "Could not send SMS"
+                    }
+                } else {
+                    null
+                }
+                val audioFeedback = when (route) {
+                    VoiceMessageSender.AudioRoute.WHATSAPP ->
+                        if (VoiceMessageSender.openWhatsAppWithAudio(
+                                context = this@InCallActivity,
+                                rawNumber = prompt.number,
+                                audioFile = clip,
+                                defaultCountryIso = defaultIso,
+                            )
+                        ) {
+                            "Voice note ready in WhatsApp, tap Send"
+                        } else {
+                            "WhatsApp unavailable"
+                        }
+                    VoiceMessageSender.AudioRoute.OTHER_APP ->
+                        if (VoiceMessageSender.shareAudio(this@InCallActivity, clip, targetName)) null else "No app to share with"
+                    VoiceMessageSender.AudioRoute.NONE -> "Voice note saved"
+                }
+                val toastText = listOfNotNull(smsFeedback, audioFeedback).joinToString(" · ")
+                if (toastText.isNotEmpty()) {
+                    Toast.makeText(this@InCallActivity, "$toastText ($targetName)", Toast.LENGTH_SHORT).show()
+                }
+                cancelUnansweredNoteFlow(keepVoiceClip = true)
+            }
+
             fun dispatchUnansweredNote(prompt: UnansweredOutgoingNotePrompt) {
+                val voiceClip = voiceClipPath?.let { java.io.File(it) }?.takeIf { it.exists() && it.length() > 0L }
+                if (voiceClip != null) {
+                    dispatchVoiceMessage(prompt, voiceClip)
+                    return
+                }
                 val trimmedBody = unansweredNoteDraft.trim()
                 if (trimmedBody.isEmpty() || (!unansweredSendSms && !unansweredSendWhatsApp)) {
                     cancelUnansweredNoteFlow()
@@ -419,7 +620,7 @@ class InCallActivity : ComponentActivity() {
                                     object : KeyguardManager.KeyguardDismissCallback() {
                                         override fun onDismissSucceeded() {
                                             isKeyguardLocked = false
-                                            launchVoiceDictationForPrompt(activeUnansweredPrompt)
+                                            requestVoiceRecording(activeUnansweredPrompt)
                                         }
 
                                         override fun onDismissCancelled() {
@@ -432,12 +633,12 @@ class InCallActivity : ComponentActivity() {
                                     },
                                 )
                             } else {
-                                launchVoiceDictationForPrompt(activeUnansweredPrompt)
+                                requestVoiceRecording(activeUnansweredPrompt)
                             }
                         },
                         onRedictate = { launchVoiceDictationForPrompt(activeUnansweredPrompt) },
                         onProceedToChannels = {
-                            if (unansweredNoteDraft.trim().isNotEmpty()) {
+                            if (unansweredNoteDraft.trim().isNotEmpty() || voiceClipPath != null) {
                                 unansweredNotePhase = UnansweredNoteFlowPhase.CHOOSE_CHANNEL
                             }
                         },
@@ -462,6 +663,29 @@ class InCallActivity : ComponentActivity() {
                                 app.container.settingsRepository.setVoiceDictationLanguageTag(newTag)
                             }
                         },
+                        voiceMessage = voiceClipPath?.let {
+                            VoiceMessageDraft(
+                                durationSeconds = voiceClipSeconds,
+                                isPlaying = voicePlayingId == VOICE_CLIP_PLAYBACK_ID,
+                            )
+                        },
+                        recordingSeconds = voiceRecordingSeconds,
+                        recordingLevel = voiceLevel,
+                        maxRecordingSeconds = VoiceNoteRecorderController.VOICE_MESSAGE_MAX_SECONDS,
+                        audioRoute = voiceAudioRoute,
+                        whatsAppAvailable = whatsAppAvailable,
+                        onAudioRouteChange = { voiceAudioRoute = it },
+                        onStopRecording = { stopVoiceRecording() },
+                        onTypeInstead = {
+                            abandonVoiceRecording()
+                            discardVoiceClip()
+                            unansweredNotePhase = UnansweredNoteFlowPhase.EDIT_NOTE
+                        },
+                        onTogglePlayVoiceMessage = {
+                            voiceClipPath?.let { voiceRecorder.togglePlayback(VOICE_CLIP_PLAYBACK_ID, it) }
+                        },
+                        onReRecordVoiceMessage = { requestVoiceRecording(activeUnansweredPrompt) },
+                        onDeleteVoiceMessage = { discardVoiceClip() },
                     )
                 } else {
                 InCallScreen(
@@ -876,3 +1100,9 @@ class InCallActivity : ComponentActivity() {
 
 /** How long the call screen stays after the last call ends, so a "no answer" prompt can arrive. */
 private const val CALL_END_GRACE_MILLIS = 900L
+
+/** Player id for the voice note being reviewed (saved memos use their database ids, all positive). */
+private const val VOICE_CLIP_PLAYBACK_ID = -42L
+
+/** Microphone amplitude shown as a full level bar (normal speech peaks around here). */
+private const val VOICE_LEVEL_FULL_SCALE = 12_000f

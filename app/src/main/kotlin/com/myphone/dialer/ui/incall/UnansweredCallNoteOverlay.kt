@@ -51,10 +51,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +73,7 @@ import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.domain.telecom.SmartSmsLengthAnalyzer
 import com.myphone.dialer.domain.telecom.UnansweredCallNoteFormatter
 import com.myphone.dialer.domain.telecom.UnansweredOutgoingNotePolicy
+import com.myphone.dialer.domain.telecom.VoiceMessageSender
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.UnansweredOutgoingNotePrompt
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -82,10 +83,18 @@ import kotlinx.coroutines.delay
 
 enum class UnansweredNoteFlowPhase {
     PILL_COUNTDOWN,
+    /** Recording a voice note inside MyPhone (no Google speech dialog). */
+    RECORDING,
     DICTATING,
     EDIT_NOTE,
     CHOOSE_CHANNEL,
 }
+
+/** A recorded voice note waiting to be sent. */
+data class VoiceMessageDraft(
+    val durationSeconds: Int,
+    val isPlaying: Boolean = false,
+)
 
 /**
  * Pure-white post-call overlay shown briefly (2 seconds) after an unanswered/rejected outgoing call,
@@ -112,6 +121,20 @@ fun UnansweredCallNoteOverlay(
     modifier: Modifier = Modifier,
     voiceDictationLanguageTag: String = AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE,
     onSelectVoiceDictationLanguage: ((String) -> Unit)? = null,
+    /** The recorded voice note, if any: it is sent as an audio clip with the note. */
+    voiceMessage: VoiceMessageDraft? = null,
+    recordingSeconds: Int = 0,
+    /** Microphone level while recording, 0 to 1. */
+    recordingLevel: Float = 0f,
+    maxRecordingSeconds: Int = 120,
+    audioRoute: VoiceMessageSender.AudioRoute = VoiceMessageSender.AudioRoute.NONE,
+    whatsAppAvailable: Boolean = true,
+    onAudioRouteChange: (VoiceMessageSender.AudioRoute) -> Unit = {},
+    onStopRecording: () -> Unit = {},
+    onTypeInstead: () -> Unit = {},
+    onTogglePlayVoiceMessage: () -> Unit = {},
+    onReRecordVoiceMessage: () -> Unit = {},
+    onDeleteVoiceMessage: () -> Unit = {},
 ) {
     var showLanguagePicker by remember { mutableStateOf(false) }
     val calleeLabel = remember(prompt.displayName, prompt.number) {
@@ -121,9 +144,11 @@ fun UnansweredCallNoteOverlay(
     val notePrefix = remember(prompt.callStartedAtMillis) {
         UnansweredCallNoteFormatter.formatPrefix(prompt.callStartedAtMillis)
     }
-    val fullOutgoingMessage = remember(draftText, prompt.callStartedAtMillis) {
+    // With a voice note the SMS says where to find it (or carries what you typed).
+    val smsBodyText = if (voiceMessage != null) VoiceMessageSender.smsBody(draftText, audioRoute) else draftText
+    val fullOutgoingMessage = remember(smsBodyText, prompt.callStartedAtMillis) {
         UnansweredCallNoteFormatter.formatOutgoingNote(
-            noteBody = draftText,
+            noteBody = smsBodyText,
             callStartedAtMillis = prompt.callStartedAtMillis,
         )
     }
@@ -256,6 +281,18 @@ fun UnansweredCallNoteOverlay(
         }
     }
 
+    if (phase == UnansweredNoteFlowPhase.RECORDING) {
+        VoiceNoteRecordingDialog(
+            calleeLabel = calleeLabel,
+            recordingSeconds = recordingSeconds,
+            maxRecordingSeconds = maxRecordingSeconds,
+            level = recordingLevel,
+            onStop = onStopRecording,
+            onTypeInstead = onTypeInstead,
+            onCancel = onCancelAll,
+        )
+    }
+
     if (phase == UnansweredNoteFlowPhase.EDIT_NOTE) {
         val languageShortCode = remember(voiceDictationLanguageTag) {
             WorkspaceActionsHelper.resolveVoiceDictationShortCode(voiceDictationLanguageTag)
@@ -285,7 +322,7 @@ fun UnansweredCallNoteOverlay(
             },
             title = {
                 Text(
-                    text = "Note for $calleeLabel",
+                    text = if (voiceMessage != null) "Voice note for $calleeLabel" else "Note for $calleeLabel",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -322,11 +359,27 @@ fun UnansweredCallNoteOverlay(
                             )
                         }
                     }
+                    if (voiceMessage != null) {
+                        VoiceMessageClipRow(
+                            draft = voiceMessage,
+                            onTogglePlay = onTogglePlayVoiceMessage,
+                            onReRecord = onReRecordVoiceMessage,
+                            onDelete = onDeleteVoiceMessage,
+                        )
+                    }
                     OutlinedTextField(
                         value = draftText,
                         onValueChange = onDraftTextChange,
-                        label = { Text("Your note") },
-                        placeholder = { Text("Dictate or type your message...") },
+                        label = { Text(if (voiceMessage != null) "Add a text (optional)" else "Your note") },
+                        placeholder = {
+                            Text(
+                                if (voiceMessage != null) {
+                                    "Goes by SMS with the voice note"
+                                } else {
+                                    "Dictate or type your message..."
+                                },
+                            )
+                        },
                         shape = RoundedCornerShape(14.dp),
                         minLines = 3,
                         maxLines = 5,
@@ -461,7 +514,7 @@ fun UnansweredCallNoteOverlay(
             confirmButton = {
                 Button(
                     onClick = onProceedToChannels,
-                    enabled = draftText.trim().isNotEmpty(),
+                    enabled = draftText.trim().isNotEmpty() || voiceMessage != null,
                     modifier = Modifier.testTag("unanswered_note_edit_next"),
                 ) {
                     Text("Next")
@@ -519,6 +572,15 @@ fun UnansweredCallNoteOverlay(
                         )
                     }
 
+                    if (voiceMessage != null) {
+                        VoiceMessageRoutePicker(
+                            durationSeconds = voiceMessage.durationSeconds,
+                            selected = audioRoute,
+                            whatsAppAvailable = whatsAppAvailable,
+                            onSelect = onAudioRouteChange,
+                        )
+                    }
+
                     // SMS option (checked by default)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -564,8 +626,9 @@ fun UnansweredCallNoteOverlay(
                         }
                     }
 
-                    // WhatsApp option (unchecked by default)
-                    Surface(
+                    // WhatsApp text option (unchecked by default); with a voice note, WhatsApp is
+                    // picked above as where the clip goes.
+                    if (voiceMessage == null) Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (sendWhatsApp) {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -610,7 +673,7 @@ fun UnansweredCallNoteOverlay(
                     }
 
                     // Intelligent Long-SMS nudge (> 4 SMS parts)
-                    if (sendSms && smsAnalysis.isLongSms) {
+                    if (sendSms && smsAnalysis.isLongSms && voiceMessage == null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
@@ -688,10 +751,14 @@ fun UnansweredCallNoteOverlay(
             confirmButton = {
                 Button(
                     onClick = onConfirmSend,
-                    enabled = (sendSms || sendWhatsApp) && draftText.trim().isNotEmpty(),
+                    enabled = if (voiceMessage != null) {
+                        audioRoute != VoiceMessageSender.AudioRoute.NONE || (sendSms && smsBodyText.isNotBlank())
+                    } else {
+                        (sendSms || sendWhatsApp) && draftText.trim().isNotEmpty()
+                    },
                     modifier = Modifier.testTag("unanswered_note_channel_ok"),
                 ) {
-                    Text("OK")
+                    Text(if (voiceMessage != null) "Send" else "OK")
                 }
             },
         )

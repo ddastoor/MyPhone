@@ -27,9 +27,11 @@ import com.myphone.dialer.domain.calllog.RecentsFilter
 import com.myphone.dialer.domain.dialing.WrongNumberCheck
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.domain.telecom.VoiceMessageSender
 import com.myphone.dialer.telecom.HoldReminder
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.ManagedCallUi
+import com.myphone.dialer.telecom.UnansweredOutgoingNotePrompt
 import com.myphone.dialer.ui.MainPhoneScreen
 import com.myphone.dialer.ui.MainViewModel
 import com.myphone.dialer.ui.PhoneTab
@@ -38,6 +40,9 @@ import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.dialpad.WrongNumberDialog
 import com.myphone.dialer.ui.incall.BatteryStatus
 import com.myphone.dialer.ui.incall.InCallScreen
+import com.myphone.dialer.ui.incall.UnansweredCallNoteOverlay
+import com.myphone.dialer.ui.incall.UnansweredNoteFlowPhase
+import com.myphone.dialer.ui.incall.VoiceMessageDraft
 import com.myphone.dialer.ui.tabs.RecentsScreen
 import com.myphone.dialer.ui.theme.MyPhoneTheme
 import org.junit.Assert.fail
@@ -407,6 +412,59 @@ abstract class UiLayoutAuditTests {
             }
         }
         auditNow("In-call (active + held call)")
+    }
+
+    private fun voiceNoteOverlay(phase: UnansweredNoteFlowPhase) {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                UnansweredCallNoteOverlay(
+                    prompt = UnansweredOutgoingNotePrompt(
+                        sessionId = "audit-voice",
+                        number = "+447946095812",
+                        displayName = longName,
+                        callStartedAtMillis = System.currentTimeMillis() - 60_000L,
+                        endedAtMillis = System.currentTimeMillis() - 30_000L,
+                        simLabel = "Jio 5G",
+                    ),
+                    phase = phase,
+                    draftText = longNote,
+                    sendSms = true,
+                    sendWhatsApp = false,
+                    defaultCountryIso = "IN",
+                    onDraftTextChange = {},
+                    onSendSmsChange = {},
+                    onSendWhatsAppChange = {},
+                    onTapSendNotePill = {},
+                    onRedictate = {},
+                    onProceedToChannels = {},
+                    onBackToEdit = {},
+                    onConfirmSend = {},
+                    onCancelAll = {},
+                    voiceMessage = if (phase == UnansweredNoteFlowPhase.RECORDING) null else VoiceMessageDraft(118),
+                    recordingSeconds = 97,
+                    recordingLevel = 0.7f,
+                    audioRoute = VoiceMessageSender.AudioRoute.WHATSAPP,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun voiceNoteRecording() {
+        voiceNoteOverlay(UnansweredNoteFlowPhase.RECORDING)
+        auditNow("Voice note (recording)")
+    }
+
+    @Test
+    fun voiceNoteReview() {
+        voiceNoteOverlay(UnansweredNoteFlowPhase.EDIT_NOTE)
+        auditNow("Voice note (review)")
+    }
+
+    @Test
+    fun voiceNoteChannels() {
+        voiceNoteOverlay(UnansweredNoteFlowPhase.CHOOSE_CHANNEL)
+        auditNow("Voice note (send options)")
     }
 
     @Test
