@@ -291,67 +291,21 @@ class UiLayoutGeometryAndBugFixesTest {
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
     fun editNoteDialog_visualAuditCapture_showsHorizontalRedictateAndLanguageChip() {
-        val prompt = UnansweredOutgoingNotePrompt(
-            sessionId = "s-audit",
-            number = "+919892046247",
-            displayName = "Khushnaz",
-            callStartedAtMillis = 1_765_258_260_000L,
-            endedAtMillis = 1_765_258_266_000L,
-            disconnectCauseCode = android.telecom.DisconnectCause.MISSED,
-        )
-        composeRule.setContent {
-            MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
-                UnansweredCallNoteOverlay(
-                    prompt = prompt,
-                    phase = UnansweredNoteFlowPhase.EDIT_NOTE,
-                    draftText = "hello hello this is good this is good this is good this is good this is great I want you to listen carefully",
-                    sendSms = true,
-                    sendWhatsApp = false,
-                    defaultCountryIso = "IN",
-                    onDraftTextChange = {},
-                    onSendSmsChange = {},
-                    onSendWhatsAppChange = {},
-                    onTapSendNotePill = {},
-                    onRedictate = {},
-                    onProceedToChannels = {},
-                    onBackToEdit = {},
-                    onConfirmSend = {},
-                    onCancelAll = {},
-                    voiceDictationLanguageTag = "en-IN",
-                    onSelectVoiceDictationLanguage = {},
-                )
-            }
-        }
-        val redictateBounds = composeRule
-            .onNodeWithTag("unanswered_note_redictate_button")
-            .assertIsDisplayed()
-            .getBoundsInRoot()
-        assertTrue(
-            "Re-dictate must be horizontal (${redictateBounds.right - redictateBounds.left} x ${redictateBounds.bottom - redictateBounds.top})",
-            (redictateBounds.right - redictateBounds.left) > (redictateBounds.bottom - redictateBounds.top) * 2f,
-        )
-        composeRule.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage(
-            auditPngPath("edit_note_dialog_411x914.png"),
-        )
-    }
-
-    @Test
-    @Config(sdk = [34], qualifiers = "w360dp-h640dp-xhdpi")
-    fun editNoteDialog_compactAndLargeFont_keepsHorizontalRedictateAndActionsUnclipped() {
-        val prompt = UnansweredOutgoingNotePrompt(
-            sessionId = "s-audit-compact",
-            number = "+919892046247",
-            displayName = "Khushnaz",
-            callStartedAtMillis = 1_765_258_260_000L,
-            endedAtMillis = 1_765_258_266_000L,
-            disconnectCauseCode = android.telecom.DisconnectCause.MISSED,
-        )
-        composeRule.setContent {
-            val baseDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(baseDensity.density, fontScale = 1.3f),
-            ) {
-                MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
+        // The note prefix shows the call time in the device time zone; the golden images were recorded
+        // in India Standard Time, so pin it to keep the screenshot identical on UTC CI machines.
+        val previousTimeZone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+        try {
+            val prompt = UnansweredOutgoingNotePrompt(
+                sessionId = "s-audit",
+                number = "+919892046247",
+                displayName = "Khushnaz",
+                callStartedAtMillis = 1_765_258_260_000L,
+                endedAtMillis = 1_765_258_266_000L,
+                disconnectCauseCode = android.telecom.DisconnectCause.MISSED,
+            )
+            composeRule.setContent {
+                MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
                     UnansweredCallNoteOverlay(
                         prompt = prompt,
                         phase = UnansweredNoteFlowPhase.EDIT_NOTE,
@@ -373,21 +327,85 @@ class UiLayoutGeometryAndBugFixesTest {
                     )
                 }
             }
+            val redictateBounds = composeRule
+                .onNodeWithTag("unanswered_note_redictate_button")
+                .assertIsDisplayed()
+                .getBoundsInRoot()
+            assertTrue(
+                "Re-dictate must be horizontal (${redictateBounds.right - redictateBounds.left} x ${redictateBounds.bottom - redictateBounds.top})",
+                (redictateBounds.right - redictateBounds.left) > (redictateBounds.bottom - redictateBounds.top) * 2f,
+            )
+            composeRule.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage(
+                auditPngPath("edit_note_dialog_411x914.png"),
+            )
+    
+        } finally {
+            java.util.TimeZone.setDefault(previousTimeZone)
         }
-        val redictateBounds = composeRule
-            .onNodeWithTag("unanswered_note_redictate_button")
-            .assertIsDisplayed()
-            .getBoundsInRoot()
-        assertTrue(
-            "Re-dictate must stay horizontal on compact 1.3x font (${redictateBounds.right - redictateBounds.left} x ${redictateBounds.bottom - redictateBounds.top})",
-            (redictateBounds.right - redictateBounds.left) > (redictateBounds.bottom - redictateBounds.top) * 1.5f,
-        )
-        composeRule.onNodeWithTag("unanswered_note_edit_next").assertIsDisplayed()
-        composeRule.onNodeWithTag("unanswered_note_edit_cancel").assertIsDisplayed()
-        composeRule.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage(
-            auditPngPath("edit_note_dialog_compact_font130.png"),
-        )
-    }
+}
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h640dp-xhdpi")
+    fun editNoteDialog_compactAndLargeFont_keepsHorizontalRedictateAndActionsUnclipped() {
+        // The note prefix shows the call time in the device time zone; the golden images were recorded
+        // in India Standard Time, so pin it to keep the screenshot identical on UTC CI machines.
+        val previousTimeZone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+        try {
+            val prompt = UnansweredOutgoingNotePrompt(
+                sessionId = "s-audit-compact",
+                number = "+919892046247",
+                displayName = "Khushnaz",
+                callStartedAtMillis = 1_765_258_260_000L,
+                endedAtMillis = 1_765_258_266_000L,
+                disconnectCauseCode = android.telecom.DisconnectCause.MISSED,
+            )
+            composeRule.setContent {
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(baseDensity.density, fontScale = 1.3f),
+                ) {
+                    MyPhoneTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
+                        UnansweredCallNoteOverlay(
+                            prompt = prompt,
+                            phase = UnansweredNoteFlowPhase.EDIT_NOTE,
+                            draftText = "hello hello this is good this is good this is good this is good this is great I want you to listen carefully",
+                            sendSms = true,
+                            sendWhatsApp = false,
+                            defaultCountryIso = "IN",
+                            onDraftTextChange = {},
+                            onSendSmsChange = {},
+                            onSendWhatsAppChange = {},
+                            onTapSendNotePill = {},
+                            onRedictate = {},
+                            onProceedToChannels = {},
+                            onBackToEdit = {},
+                            onConfirmSend = {},
+                            onCancelAll = {},
+                            voiceDictationLanguageTag = "en-IN",
+                            onSelectVoiceDictationLanguage = {},
+                        )
+                    }
+                }
+            }
+            val redictateBounds = composeRule
+                .onNodeWithTag("unanswered_note_redictate_button")
+                .assertIsDisplayed()
+                .getBoundsInRoot()
+            assertTrue(
+                "Re-dictate must stay horizontal on compact 1.3x font (${redictateBounds.right - redictateBounds.left} x ${redictateBounds.bottom - redictateBounds.top})",
+                (redictateBounds.right - redictateBounds.left) > (redictateBounds.bottom - redictateBounds.top) * 1.5f,
+            )
+            composeRule.onNodeWithTag("unanswered_note_edit_next").assertIsDisplayed()
+            composeRule.onNodeWithTag("unanswered_note_edit_cancel").assertIsDisplayed()
+            composeRule.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage(
+                auditPngPath("edit_note_dialog_compact_font130.png"),
+            )
+    
+        } finally {
+            java.util.TimeZone.setDefault(previousTimeZone)
+        }
+}
 
     // -------------------------------------------------------------------------
     // Bug #3: Calendar strict matching ("Jimmy Dad" must NEVER show for "Dad")
