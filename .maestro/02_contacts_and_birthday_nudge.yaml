@@ -10,6 +10,13 @@ tags:
       visible: "Clear search"
     commands:
       - tapOn: "Clear search"
+# The search field's keyboard can cover the tabs on a small phone.
+- runFlow:
+    when:
+      notVisible:
+        id: "nav_tab_contacts"
+    commands:
+      - hideKeyboard
 - tapOn:
     id: "nav_tab_contacts"
 - assertVisible: "Create new contact"
