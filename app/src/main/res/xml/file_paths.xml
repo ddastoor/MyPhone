@@ -12,4 +12,7 @@
     <files-path
         name="voice_notes"
         path="voice_notes/" />
+    <files-path
+        name="photo_notes"
+        path="photo_notes/" />
 </paths>

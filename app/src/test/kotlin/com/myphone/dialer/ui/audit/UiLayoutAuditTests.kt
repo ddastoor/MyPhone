@@ -589,6 +589,23 @@ abstract class UiLayoutAuditTests {
     }
 
     @Test
+    fun callNoteWithPhotos() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.tabs.CallNoteEditDialog(
+                    initialNote = longNote,
+                    onDismiss = {},
+                    onSave = {},
+                    onDelete = {},
+                    photoNumber = "+919820011223",
+                    photoCallTimestampMillis = 1_765_000_000_000L,
+                )
+            }
+        }
+        auditNow("Call note with photos")
+    }
+
+    @Test
     fun sendToContactDialog() {
         val people = listOf(
             com.myphone.dialer.data.PhoneContact(1, longName, listOf(com.myphone.dialer.data.ContactPhone("+447946095812"))),

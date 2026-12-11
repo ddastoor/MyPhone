@@ -10,4 +10,5 @@
     <include domain="database" path="." requireFlags="deviceToDeviceTransfer" />
     <include domain="file" path="datastore/" requireFlags="deviceToDeviceTransfer" />
     <include domain="file" path="voice_notes/" requireFlags="deviceToDeviceTransfer" />
+    <include domain="file" path="photo_notes/" requireFlags="deviceToDeviceTransfer" />
 </full-backup-content>

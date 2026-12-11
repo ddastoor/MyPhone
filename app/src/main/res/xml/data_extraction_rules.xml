@@ -12,5 +12,6 @@
         <include domain="database" path="." />
         <include domain="file" path="datastore/" />
         <include domain="file" path="voice_notes/" />
+        <include domain="file" path="photo_notes/" />
     </device-transfer>
 </data-extraction-rules>

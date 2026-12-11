@@ -1048,7 +1048,7 @@ fun RecentsScreen(
                         if (onSaveCallNote != null) {
                             add(
                                 ActionPopupItem(
-                                    label = "Note",
+                                    label = "Note & photos",
                                     icon = Icons.Rounded.Edit,
                                     onClick = { editingNoteEntry = entry },
                                     testTag = "recent_action_note_${entry.id}",
@@ -1537,6 +1537,8 @@ fun RecentsScreen(
         if (onSaveCallNote != null) {
             CallNoteEditDialog(
                 initialNote = entry.note.orEmpty(),
+                photoNumber = entry.number,
+                photoCallTimestampMillis = entry.timestampMillis,
                 onDismiss = { editingNoteEntry = null },
                 onSave = { noteText ->
                     onSaveCallNote(entry, noteText)
@@ -1882,6 +1884,8 @@ internal fun CallNoteEditDialog(
     onPolitePing: ((number: String) -> Unit)? = null,
     onSmartCopy: ((number: String, displayName: String) -> Unit)? = null,
     onDialPrivately: ((number: String) -> Unit)? = null,
+    photoNumber: String? = null,
+    photoCallTimestampMillis: Long? = null,
 ) {
     var noteDraft by rememberSaveable(initialNote) { mutableStateOf(initialNote) }
     val extractedActions = remember(noteDraft) { SmartNoteActionExtractor.extract(noteDraft) }
@@ -1921,6 +1925,13 @@ internal fun CallNoteEditDialog(
                         },
                         onLogPayment = onLogExtractedPayment,
                         defaultReminderDestination = defaultReminderDestination,
+                    )
+                }
+                if (!photoNumber.isNullOrBlank() && photoCallTimestampMillis != null && photoCallTimestampMillis > 0L) {
+                    com.myphone.dialer.ui.components.CallPhotoNotesSection(
+                        number = photoNumber,
+                        callTimestampMillis = photoCallTimestampMillis,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }

@@ -2028,6 +2028,8 @@ fun ContactDetailSheet(
         if (onSaveCallNote != null) {
             CallNoteEditDialog(
                 initialNote = entry.note.orEmpty(),
+                photoNumber = entry.number,
+                photoCallTimestampMillis = entry.timestampMillis,
                 onDismiss = { editingCallNoteEntry = null },
                 onSave = { text ->
                     onSaveCallNote(entry, text)
