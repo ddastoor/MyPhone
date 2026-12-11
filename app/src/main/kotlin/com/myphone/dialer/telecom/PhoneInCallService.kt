@@ -518,7 +518,7 @@ class PhoneInCallService : InCallService() {
                     defaultCountryIso = defaultIso,
                 ),
             )
-        if (workContactSilenced) workQuietCallIds.add(primaryCall.id)
+        if (workContactSilenced && !emergencyBypass) workQuietCallIds.add(primaryCall.id)
         if (!emergencyBypass && (workSimSilenced || focusShieldSilenced || busyMeetingSilenced || workContactSilenced)) {
             silencedCallIds.add(primaryCall.id)
             silenceSystemRingerSafely()

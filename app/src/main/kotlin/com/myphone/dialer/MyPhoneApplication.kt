@@ -163,6 +163,9 @@ open class MyPhoneApplication : Application() {
                     minute = settings.dailyDigestMinute,
                 )
             }
+            // A force-stop (or an OEM battery cleaner) cancels every scheduled job, even persisted
+            // ones: put the weekly backup back whenever MyPhone starts (any call starts it too).
+            runCatchingLogged { com.myphone.dialer.system.AutoBackup.ensureScheduled(this@MyPhoneApplication) }
         }
     }
 

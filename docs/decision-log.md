@@ -59,3 +59,14 @@ You hadn't chosen from my last two idea lists (7 integrations, 4 conveniences) b
 - **Gentle ringing was not built.** MyPhone doesn't play the normal ringtone (Android does), so ramping it up would mean changing your ring volume during each call; if anything went wrong it could stay quiet and you'd miss calls. Most phones have this built in: Settings → Sound → "Vibrate first, then ring gradually".
 - **Crash fix (important, existed since v1.11.0).** On phones with older time-zone data (Android 10/11 without a time-zone update), opening the dialpad or a contact crashed MyPhone: the time-zone table used the new name "Europe/Kyiv", which those phones don't know. Unknown names are now skipped, with "Europe/Kiev" as a fallback. Found by the Android 11 emulator run once it printed crash logs.
 - **Emulator test suite (GitHub).** It had been failing since mid-afternoon; I traced it while you slept: on the Pixel 7 the notification shade covered the app, and on the small phone the app ended up behind the home screen. The script now resets the screen before each flow and prints crashes and the foreground app when a flow fails. A new flow checks tonight's Settings rows, the backup dialog and the SIM toolbox, and a device check checks "Send to contact".
+
+## v1.45.1 (fixes from a code review of tonight's work)
+I had a separate reviewer read the night's code. It found no crashes; these were fixed:
+- **Weekly backup could stop for good** after a force-stop or an OEM battery cleaner (Android drops the job, Settings kept saying "On"). MyPhone now puts the job back whenever it starts, which includes any incoming call.
+- **Out-of-office and expected calls now only use your own calendar events.** Before, a public-holiday calendar ("Summer bank holiday"), a partner's shared "Vacation" or a colleague's "annual leave" invitation could trigger "I'm away" texts, and an event on a subscribed calendar could vouch for a caller.
+- **A spoofed caller ID keeps its spam warning** even if the number is in your calendar.
+- **No "Off work" text after an emergency-callback ring.**
+- **Contact photos go on the Google copy of the contact** (not WhatsApp's or Telegram's copy, which those apps overwrite).
+- **"Use as contact photo" only takes pictures from other apps**, so another app can't use it to read MyPhone's private files.
+- **Music resume survives a second call** arriving within 1.5 s; two backups can no longer run at once; deleting a call (or clearing history) deletes its photos.
+- Not changed: Recents still labels an expected caller's past calls as suspected spam (the label is worked out separately there). Minor; can align later.

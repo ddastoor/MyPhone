@@ -19,7 +19,9 @@ class SetContactPhotoActivity : ComponentActivity() {
         val source: Uri? = intent?.data
             ?: intent?.let { IntentCompat.getParcelableExtra(it, Intent.EXTRA_STREAM, Uri::class.java) }
         Thread {
-            val ok = source != null && ContactPhotoWriter.preparePending(applicationContext, source)
+            val ok = source != null &&
+                ContactPhotoWriter.isAcceptableSource(applicationContext, source) &&
+                ContactPhotoWriter.preparePending(applicationContext, source)
             runOnUiThread {
                 if (ok) {
                     startActivity(

@@ -6,7 +6,8 @@ import com.myphone.dialer.data.CalendarEventSnapshot
  * "Expected call": an unsaved number written in one of today's calendar events you made yourself
  * ("Plumber 98200 11223", "Clinic +91 22 2345 6789"). Such a caller isn't labelled or filtered as
  * suspected spam and isn't silenced by meeting auto-silence. Events with other guests are ignored,
- * so a spammer can't get through by sending you an invite with their number in it.
+ * so a spammer can't get through by sending you an invite with their number in it, and so are
+ * events on calendars you don't own (subscribed or shared calendars).
  */
 object ExpectedCallMatcher {
 
@@ -25,7 +26,7 @@ object ExpectedCallMatcher {
         if (caller.length < MIN_DIGITS) return null
         return events
             .asSequence()
-            .filter { it.attendeeEmails.isEmpty() && it.attendeeNames.isEmpty() }
+            .filter { it.isOwnCalendar && it.attendeeEmails.isEmpty() && it.attendeeNames.isEmpty() }
             .filter { it.endMillis >= nowMillis - PAST_WINDOW_MILLIS && it.beginMillis <= nowMillis + FUTURE_WINDOW_MILLIS }
             .firstOrNull { event -> numbersIn(event).any { sameNumber(it, caller) } }
     }

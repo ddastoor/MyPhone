@@ -26,9 +26,14 @@ object MusicResumer {
     @Volatile
     internal var resumesSent = 0
 
+    private var pending: Pair<Handler, Runnable>? = null
+
     fun onCallAdded(context: Context, callCount: Int) {
         if (callCount != 1) return
-        wasPlayingBeforeCalls = runCatchingLogged {
+        // Another call came in before the music was resumed: the music still counts as "playing
+        // before calls", and resumes after this call instead of into its ringing.
+        val resumeWasPending = cancelPending()
+        wasPlayingBeforeCalls = resumeWasPending || runCatchingLogged {
             context.getSystemService(AudioManager::class.java)?.isMusicActive == true
         }.getOrDefault(false)
     }
@@ -38,7 +43,20 @@ object MusicResumer {
         wasPlayingBeforeCalls = false
         if (!shouldResume) return
         val appContext = context.applicationContext
-        handler.postDelayed({ resumeIfStillPaused(appContext) }, RESUME_DELAY_MILLIS)
+        cancelPending()
+        val runnable = Runnable {
+            pending = null
+            resumeIfStillPaused(appContext)
+        }
+        pending = handler to runnable
+        handler.postDelayed(runnable, RESUME_DELAY_MILLIS)
+    }
+
+    private fun cancelPending(): Boolean {
+        val (handler, runnable) = pending ?: return false
+        handler.removeCallbacks(runnable)
+        pending = null
+        return true
     }
 
     internal fun resumeIfStillPaused(context: Context): Boolean {
@@ -54,6 +72,7 @@ object MusicResumer {
     }
 
     internal fun clear() {
+        cancelPending()
         wasPlayingBeforeCalls = false
         resumesSent = 0
     }

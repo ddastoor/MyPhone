@@ -36,6 +36,9 @@ object OutOfOfficeDetector {
     ): Away? {
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         return events
+            // Only your own away events: not public-holiday calendars, a partner's shared "Vacation"
+            // or a colleague's "annual leave" invitation.
+            .filter { it.isOwnCalendar && (it.isOrganizer || (it.attendeeEmails.isEmpty() && it.attendeeNames.isEmpty())) }
             .filter { looksAway(it.title) }
             .mapNotNull { event ->
                 if (event.isAllDay) {

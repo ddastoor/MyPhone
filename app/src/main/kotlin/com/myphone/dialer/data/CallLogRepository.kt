@@ -509,6 +509,9 @@ class CallLogRepository(
 
     fun deleteEntries(entries: List<CallLogEntry>) {
         if (entries.isEmpty()) return
+        entries.forEach { entry ->
+            runCatchingLogged { PhotoNotesStore.deleteFor(context, entry.number, entry.timestampMillis) }
+        }
         val defaultCountryIso = settingsRepository?.resolveDefaultCountryIso() ?: "US"
         val incomingCompatTypes = setOf(
             CallDirectionType.INCOMING,
@@ -725,6 +728,7 @@ class CallLogRepository(
     }
 
     fun clearAll() {
+        runCatchingLogged { PhotoNotesStore.deleteAll(context) }
         dbHelper.writableDatabase.delete(AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS, null, null)
         blockedNumbersRepository.clearBlockedLogs()
         if (hasWriteCallLogPermission()) {

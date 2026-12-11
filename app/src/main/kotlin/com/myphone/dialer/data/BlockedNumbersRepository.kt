@@ -772,6 +772,8 @@ class BlockedNumbersRepository(
         val spamAssessment = if (rawSpamAssessment.isSpam &&
             !isSavedContact &&
             rawSpamAssessment.verdict != SpamVerdict.USER_REPORTED_SPAM &&
+            // A failed carrier caller-ID check means the number may be spoofed: keep the warning.
+            verificationStatus != Connection.VERIFICATION_STATUS_FAILED &&
             runCatchingLogged { expectedCallLookup?.invoke(rawNumber) == true }.getOrDefault(false)
         ) {
             SpamAssessment(reasons = listOf(EXPECTED_FROM_CALENDAR_REASON))

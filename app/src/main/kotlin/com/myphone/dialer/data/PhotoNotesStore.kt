@@ -86,6 +86,14 @@ object PhotoNotesStore {
 
     fun delete(file: File): Boolean = file.parentFile?.name == DIR_NAME && file.delete()
 
+    /** The call was deleted from Recents: its photos go too. */
+    fun deleteFor(context: Context, number: String, callTimestampMillis: Long): Int =
+        photosFor(context, number, callTimestampMillis).count { it.delete() }
+
+    /** Call history cleared: every call photo goes. */
+    fun deleteAll(context: Context): Int =
+        dir(context).listFiles { f -> f.isFile }.orEmpty().count { it.delete() }
+
     private fun decodeUpright(open: () -> InputStream?, maxEdge: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         // Reading just the size returns no bitmap by design; only the stream itself can be missing.

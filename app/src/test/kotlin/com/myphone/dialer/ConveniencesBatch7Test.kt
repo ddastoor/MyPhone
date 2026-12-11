@@ -78,7 +78,11 @@ class ConveniencesBatch7Test {
 
     @Test
     fun `Use as from the gallery hands the photo to MyPhone to pick the contact`() {
-        val attach = Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(Uri.fromFile(image(800, 800)), "image/jpeg")
+        // As Gallery hands it over: a content:// picture from another app.
+        val picture = image(800, 800)
+        val galleryUri = Uri.parse("content://media/external/images/media/42")
+        shadowOf(app.contentResolver).registerInputStreamSupplier(galleryUri) { picture.inputStream() }
+        val attach = Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(galleryUri, "image/jpeg")
         val activity = Robolectric.buildActivity(SetContactPhotoActivity::class.java, attach).create().get()
         val deadline = System.currentTimeMillis() + 5_000
         var forwarded: Intent? = null

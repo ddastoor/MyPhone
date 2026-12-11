@@ -26,6 +26,10 @@ data class CalendarEventSnapshot(
     val attendeeNames: List<String> = emptyList(),
     val attendeeEmails: List<String> = emptyList(),
     val isAllDay: Boolean = false,
+    /** On a calendar you own (not a subscribed holiday calendar or someone else's shared calendar). */
+    val isOwnCalendar: Boolean = true,
+    /** You organised it (false for an invitation from someone else). */
+    val isOrganizer: Boolean = true,
 )
 
 data class UpcomingMeetingDialIn(
@@ -73,7 +77,7 @@ class CalendarRepository(
             ContentUris.appendId(builder, startOfToday)
             ContentUris.appendId(builder, endWindow)
 
-            val projection = arrayOf(
+            val baseProjection = arrayOf(
                 CalendarContract.Instances.EVENT_ID,
                 CalendarContract.Instances.TITLE,
                 CalendarContract.Instances.BEGIN,
@@ -83,15 +87,24 @@ class CalendarRepository(
                 CalendarContract.Instances.DESCRIPTION,
                 CalendarContract.Instances.ALL_DAY,
             )
+            // Whose event it is, so auto-replies never act on holiday, shared or invited calendars.
+            val ownershipProjection = baseProjection + arrayOf(
+                CalendarContract.Instances.CALENDAR_ACCESS_LEVEL,
+                CalendarContract.Instances.IS_ORGANIZER,
+            )
 
             val rawEvents = mutableListOf<CalendarEventSnapshot>()
-            context.contentResolver.query(
+            val cursor = runCatching {
+                context.contentResolver.query(builder.build(), ownershipProjection, null, null, "${CalendarContract.Instances.BEGIN} ASC")
+            }.getOrNull() ?: context.contentResolver.query(
                 builder.build(),
-                projection,
+                baseProjection,
                 null,
                 null,
                 "${CalendarContract.Instances.BEGIN} ASC",
-            )?.use { cursor ->
+            )
+            cursor?.use { cursor ->
+                val hasOwnership = cursor.columnCount > baseProjection.size
                 while (cursor.moveToNext()) {
                     val eventId = cursor.getLong(0)
                     val title = cursor.getString(1)?.trim().orEmpty()
@@ -102,6 +115,9 @@ class CalendarRepository(
                     val location = cursor.getString(5)?.trim().orEmpty()
                     val description = cursor.getString(6)?.trim().orEmpty()
                     val allDay = cursor.getInt(7) != 0
+                    val ownCalendar = !hasOwnership || cursor.isNull(8) ||
+                        cursor.getInt(8) >= CalendarContract.Calendars.CAL_ACCESS_OWNER
+                    val organizer = !hasOwnership || cursor.isNull(9) || cursor.getInt(9) != 0
                     rawEvents.add(
                         CalendarEventSnapshot(
                             eventId = eventId,
@@ -112,6 +128,8 @@ class CalendarRepository(
                             location = location,
                             description = description,
                             isAllDay = allDay,
+                            isOwnCalendar = ownCalendar,
+                            isOrganizer = organizer,
                         )
                     )
                 }

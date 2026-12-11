@@ -132,7 +132,16 @@ object AutoBackup {
         }
     }
 
-    /** Makes a backup now. Returns the file name, or the reason it failed (also kept for Settings). */
+    /** Re-creates the weekly job if backup is on but the job was lost (force-stop clears jobs). */
+    fun ensureScheduled(context: Context) {
+        if (status(context).enabled) schedule(context)
+    }
+
+    /**
+     * Makes a backup now. Returns the file name, or the reason it failed (also kept for Settings).
+     * One at a time: "Back up now" and the weekly job never write or prune at once.
+     */
+    @Synchronized
     fun runNow(context: Context, folder: Folder? = null, nowMillis: Long = System.currentTimeMillis()): Result<String> {
         val status = status(context)
         val result = runCatching {
@@ -276,5 +285,6 @@ class AutoBackupJobService : JobService() {
         return true
     }
 
-    override fun onStopJob(params: JobParameters?): Boolean = true
+    // The backup thread finishes on its own; the weekly schedule carries on, so no extra retry.
+    override fun onStopJob(params: JobParameters?): Boolean = false
 }

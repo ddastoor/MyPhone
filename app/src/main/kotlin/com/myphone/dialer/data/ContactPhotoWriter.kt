@@ -25,6 +25,17 @@ object ContactPhotoWriter {
 
     fun pendingFile(context: Context): File = File(context.cacheDir, PENDING_FILE)
 
+    /**
+     * Only pictures another app hands over (content:// from Gallery, Photos, Files). Never file://
+     * paths or MyPhone's own providers, so this exported entry point can't be used to read
+     * MyPhone's private files (backups, notes) into a contact.
+     */
+    fun isAcceptableSource(context: Context, uri: Uri): Boolean {
+        if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT) return false
+        val authority = uri.authority ?: return false
+        return !authority.startsWith(context.packageName)
+    }
+
     /** Square-crops and shrinks [source] into the pending file. False if it isn't a readable image. */
     fun preparePending(context: Context, source: Uri): Boolean = runCatchingLogged {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -50,6 +61,18 @@ object ContactPhotoWriter {
         return if (side > edge) Bitmap.createScaledBitmap(cropped, edge, edge, true) else cropped
     }
 
+    /** Account types whose copies their own apps rewrite (a photo saved there wouldn't last or sync). */
+    private val APP_MANAGED_ACCOUNT_TYPES = setOf(
+        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "com.viber.voip", "org.thoughtcrime.securesms",
+        "com.google.android.apps.tachyon", "com.skype.raider", "com.android.sim", "vnd.sec.contact.sim",
+    )
+
+    /** The contact's main entry: Google first, then a phone-only one, never a messaging app's copy. */
+    internal fun pickRawContact(candidates: List<Pair<Long, String?>>): Long? =
+        candidates.firstOrNull { it.second == "com.google" }?.first
+            ?: candidates.firstOrNull { it.second.isNullOrBlank() || it.second!!.contains("phone", ignoreCase = true) }?.first
+            ?: candidates.firstOrNull { it.second !in APP_MANAGED_ACCOUNT_TYPES }?.first
+
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
@@ -57,13 +80,16 @@ object ContactPhotoWriter {
     fun apply(context: Context, contactId: Long, photo: File = pendingFile(context)): Boolean {
         if (!hasPermission(context) || !photo.exists()) return false
         return runCatchingLogged {
-            val rawId = context.contentResolver.query(
+            val candidates = context.contentResolver.query(
                 ContactsContract.RawContacts.CONTENT_URI,
-                arrayOf(ContactsContract.RawContacts._ID),
+                arrayOf(ContactsContract.RawContacts._ID, ContactsContract.RawContacts.ACCOUNT_TYPE),
                 "${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
                 arrayOf(contactId.toString()),
-                null,
-            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: return@runCatchingLogged false
+                "${ContactsContract.RawContacts._ID} ASC",
+            )?.use { c ->
+                buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) }
+            }.orEmpty()
+            val rawId = pickRawContact(candidates) ?: return@runCatchingLogged false
             val target = Uri.withAppendedPath(
                 ContentUris.withAppendedId(ContactsContract.RawContacts.CONTENT_URI, rawId),
                 ContactsContract.RawContacts.DisplayPhoto.CONTENT_DIRECTORY,
