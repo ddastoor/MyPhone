@@ -88,11 +88,16 @@ tags:
     timeout: 6000
 - tapOn: "Settings"
 - assertVisible: "Settings"
+# Jump with Settings search: on a small phone at large font sizes the list is very long.
+- tapOn:
+    id: "settings_search_input"
+- inputText: "VIP"
+- hideKeyboard
 - scrollUntilVisible:
     element: "VIP & call priority"
     direction: DOWN
     speed: 65
-    timeout: 60000
+    timeout: 30000
     centerElement: true
 - assertVisible: "VIP urgent ring escalation"
 - scrollUntilVisible:
@@ -104,9 +109,16 @@ tags:
 - tapOn: "Manage VIP contacts"
 - assertVisible: "Manage VIP contacts"
 - tapOn: "Done"
+- tapOn:
+    id: "settings_search_clear"
+- tapOn:
+    id: "settings_search_input"
+- inputText: "version"
+- hideKeyboard
 - scrollUntilVisible:
     element: ".*Version v.*"
     direction: DOWN
+    timeout: 30000
 - assertVisible: ".*Version v.*"
 - tapOn: "Back"
 - assertVisible:
