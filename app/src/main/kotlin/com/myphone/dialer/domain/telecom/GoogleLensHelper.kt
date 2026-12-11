@@ -194,10 +194,38 @@ object GoogleLensHelper {
             }
         }
 
-        val msg = "Google Lens is not installed on this device"
+        // No Google Lens (common outside Pixels / Google builds): offer the phone's own scanner
+        // (Bixby Vision, Xiaomi Scanner...) through the share sheet instead of throwing away the
+        // photo the user just picked.
+        val genericShare = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType.ifBlank { "image/*" }
+            putExtra(Intent.EXTRA_STREAM, shareUri)
+            clipData = ClipData.newRawUri("Scan", shareUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val startedChooser = runCatchingLogged {
+            context.startActivity(
+                Intent.createChooser(genericShare, "Scan with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            true
+        }.getOrDefault(false)
+        val msg = if (startedChooser) LENS_MISSING_PICK_SCANNER_MESSAGE else "Google Lens is not installed on this device"
         onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        return false
+        return startedChooser
     }
+
+    const val LENS_MISSING_PICK_SCANNER_MESSAGE = "Google Lens isn't installed: pick your phone's scanner app"
+
+    /** True when Google Lens (its app or the Google app) can take an image or open its camera. */
+    fun isLensAvailable(context: Context): Boolean =
+        buildLensLaunchIntent(context) != null ||
+            isResolvable(
+                context,
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "image/*"
+                    setPackage(GOOGLE_LENS_PACKAGE)
+                },
+            )
 
     fun launchGoogleLens(
         context: Context,

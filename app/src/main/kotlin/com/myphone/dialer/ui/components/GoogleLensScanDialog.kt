@@ -64,6 +64,11 @@ fun GoogleLensScanDialog(
 ) {
     var rawInput by remember { mutableStateOf("") }
     var parseError by remember { mutableStateOf(false) }
+    val lensContext = androidx.compose.ui.platform.LocalContext.current
+    // Without Google Lens the image tiles hand the picture to the phone's own scanner app instead.
+    val lensAvailable = remember {
+        com.myphone.dialer.domain.telecom.GoogleLensHelper.isLensAvailable(lensContext)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -180,21 +185,29 @@ fun GoogleLensScanDialog(
 
                 LensHubActionTile(
                     icon = Icons.Rounded.Image,
-                    title = "Scan Screenshot or Photo in Lens",
-                    subtitle = "Send a card, signboard, or QR image directly to Google Lens",
+                    title = if (lensAvailable) "Scan Screenshot or Photo in Lens" else "Scan Screenshot or Photo",
+                    subtitle = if (lensAvailable) {
+                        "Send a card, signboard, or QR image directly to Google Lens"
+                    } else {
+                        "Send a card or QR image to your phone's scanner app (Google Lens isn't installed)"
+                    },
                     testTag = "lens_hub_pick_image_button",
                     onClick = onPickImageForLens,
                 )
                 LensHubActionTile(
                     icon = Icons.Rounded.CameraAlt,
-                    title = "Take Photo for Google Lens",
-                    subtitle = "Snap a photo with Camera and analyze it in Google Lens",
+                    title = if (lensAvailable) "Take Photo for Google Lens" else "Take Photo to Scan",
+                    subtitle = if (lensAvailable) {
+                        "Snap a photo with Camera and analyze it in Google Lens"
+                    } else {
+                        "Snap a photo, then pick your phone's scanner app"
+                    },
                     testTag = "lens_hub_take_photo_button",
                     onClick = onTakePhotoForLens,
                 )
                 LensHubActionTile(
                     icon = Icons.Rounded.CenterFocusStrong,
-                    title = "Open Google Lens Camera",
+                    title = if (lensAvailable) "Open Google Lens Camera" else "Open Camera to Scan",
                     subtitle = "Scan live and auto-import copied text when you return",
                     testTag = "lens_hub_open_live_button",
                     onClick = onOpenLiveLens,

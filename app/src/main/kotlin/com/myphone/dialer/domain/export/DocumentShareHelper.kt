@@ -149,7 +149,7 @@ object DocumentShareHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val startedChooser = runCatchingLogged {
-            val chooser = Intent.createChooser(genericSend, "Open brief in Google Docs").apply {
+            val chooser = Intent.createChooser(genericSend, "Open brief with").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

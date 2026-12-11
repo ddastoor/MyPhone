@@ -356,6 +356,10 @@ fun MainPhoneScreen(
         viewModel.resolveDefaultCountryIso()
     }
 
+    // The user's voicemail number, or the one the carrier put on the SIM.
+    val effectiveVoicemailNumber = remember(settings.voicemailNumber) {
+        com.myphone.dialer.telecom.VoicemailNumberResolver.resolve(context, settings.voicemailNumber).orEmpty()
+    }
     var selectedContactForDetail by remember { mutableStateOf<PhoneContact?>(null) }
     var showCreateContactDialog by rememberSaveable { mutableStateOf(false) }
     var createContactInitialNumber by rememberSaveable { mutableStateOf("") }
@@ -2886,8 +2890,14 @@ fun MainPhoneScreen(
 
                                         PhoneTab.VOICEMAIL -> VoicemailScreen(
                                             voicemails = voicemails,
-                                            voicemailNumber = settings.voicemailNumber,
-                                            onCallVoicemail = { placeCall(settings.voicemailNumber) },
+                                            voicemailNumber = effectiveVoicemailNumber,
+                                            onCallVoicemail = {
+                                                if (effectiveVoicemailNumber.isBlank()) {
+                                                    Toast.makeText(context, NO_VOICEMAIL_NUMBER_HINT, Toast.LENGTH_LONG).show()
+                                                } else {
+                                                    placeCall(effectiveVoicemailNumber)
+                                                }
+                                            },
                                             onCallNumber = ::placeCall,
                                             onMarkRead = viewModel::markVoicemailRead,
                                             onDeleteVoicemail = viewModel::deleteVoicemail,
@@ -2921,7 +2931,7 @@ fun MainPhoneScreen(
                             t9Matches = t9Matches,
                             tonesEnabled = settings.dialpadTonesEnabled,
                             vibrateEnabled = settings.vibrateOnCallActions,
-                            voicemailNumber = settings.voicemailNumber,
+                            voicemailNumber = effectiveVoicemailNumber,
                             onDigitClick = viewModel::appendDialpadChar,
                             onBackspace = viewModel::backspaceDialpad,
                             onClearAll = viewModel::clearDialpad,
@@ -5185,3 +5195,6 @@ internal fun SearchResultsOverlay(
         }
     }
 }
+
+internal const val NO_VOICEMAIL_NUMBER_HINT =
+    "Your carrier didn't provide a voicemail number. Set one in Settings > Sounds & calling > Voicemail number."

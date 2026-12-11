@@ -226,9 +226,16 @@ class ContactsRepository(
                     val type = cursor.getString(1)?.trim().orEmpty()
                     if (name.isEmpty() || type.isEmpty()) continue
                     if (isReadOnlyThirdPartyAccountType(type)) continue
+                    // SIM cards keep only a name and number: never save new contacts there.
+                    if (isSimAccountType(type)) continue
                     val key = name to type
                     counts[key] = (counts[key] ?: 0) + 1
                 }
+            }
+            // A Google account signed in on the phone but still without contacts is a valid target too.
+            runCatchingLogged {
+                android.accounts.AccountManager.get(context).getAccountsByType(GOOGLE_ACCOUNT_TYPE)
+                    .forEach { account -> counts.putIfAbsent(account.name to account.type, 0) }
             }
             counts.entries
                 .map { (pair, count) ->
@@ -237,7 +244,11 @@ class ContactsRepository(
                     SyncContactAccount(
                         accountName = name,
                         accountType = type,
-                        displayLabel = if (isGoogle) "Google · $name" else name,
+                        displayLabel = when {
+                            isGoogle -> "Google · $name"
+                            isDeviceLocalAccountType(type) -> "Phone (this device)"
+                            else -> name
+                        },
                         contactCount = count,
                         isGoogleAccount = isGoogle,
                     )
@@ -1608,5 +1619,19 @@ class ContactsRepository(
 
         fun isReadOnlyThirdPartyAccountType(accountType: String): Boolean =
             accountType.trim().lowercase(Locale.ROOT) in READ_ONLY_ACCOUNT_TYPES
+
+        /** SIM-card contact accounts (Samsung, MediaTek, Oppo/OnePlus, AOSP...). */
+        fun isSimAccountType(accountType: String): Boolean {
+            val type = accountType.trim().lowercase(Locale.ROOT)
+            return type.contains(".sim") || type.contains("usim") || type.contains("sim_account") ||
+                type.contains("simaccount") || type == "sim"
+        }
+
+        /** Phone makers' on-device contact accounts (shown as "Phone" instead of e.g. vnd.sec.contact.phone). */
+        fun isDeviceLocalAccountType(accountType: String): Boolean {
+            val type = accountType.trim().lowercase(Locale.ROOT)
+            return type == "vnd.sec.contact.phone" || type.contains("localphone") ||
+                type.contains("local") || type.endsWith(".phone") || type.endsWith(".device")
+        }
     }
 }

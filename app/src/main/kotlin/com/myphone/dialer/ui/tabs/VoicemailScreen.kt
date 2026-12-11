@@ -123,7 +123,11 @@ fun VoicemailScreen(
         EmptyStatePlaceholder(
             icon = Icons.Rounded.Voicemail,
             title = "No voicemails",
-            subtitle = "Visual voicemails and carrier voicemail access ($voicemailNumber) are available here.",
+            subtitle = if (voicemailNumber.isBlank()) {
+                "Visual voicemails and carrier voicemail access are available here."
+            } else {
+                "Visual voicemails and carrier voicemail access ($voicemailNumber) are available here."
+            },
             actionLabel = "Call Voicemail",
             actionIcon = Icons.Rounded.Call,
             onAction = onCallVoicemail,
@@ -175,7 +179,7 @@ fun VoicemailScreen(
                             Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Dial $voicemailNumber",
+                                text = if (voicemailNumber.isBlank()) "Dial voicemail" else "Dial $voicemailNumber",
                                 style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
                             )
                         }

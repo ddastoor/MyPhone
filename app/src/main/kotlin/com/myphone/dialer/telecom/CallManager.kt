@@ -1268,6 +1268,14 @@ object CallManager {
 
     private fun resolveSubscriptionId(handle: PhoneAccountHandle?, context: Context): Int? {
         if (handle == null) return null
+        // Android 11+ maps a call's phone account to its SIM directly; the account id is an ICCID on
+        // many phones, which apps can no longer read from SubscriptionInfo.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatchingLogged {
+                context.getSystemService(android.telephony.TelephonyManager::class.java)
+                    ?.getSubscriptionId(handle)
+            }.getOrNull()?.takeIf { it != SubscriptionManager.INVALID_SUBSCRIPTION_ID }?.let { return it }
+        }
         val rawId = handle.id?.trim().orEmpty()
         rawId.toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
         return runCatchingLogged {

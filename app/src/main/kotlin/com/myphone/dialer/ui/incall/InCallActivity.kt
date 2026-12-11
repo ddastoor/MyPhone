@@ -301,8 +301,9 @@ class InCallActivity : ComponentActivity() {
                 val targetName = prompt.displayName?.takeIf { it.isNotBlank() } ?: prompt.number
                 val smsFeedback = when {
                     !unansweredSendSms -> null
-                    smsSentDirectly && smsParts > 1 -> "SMS sent ($smsParts parts)"
-                    smsSentDirectly -> "SMS sent"
+                    // "Sending": Android confirms delivery later; a failure posts a "tap to send" notification.
+                    smsSentDirectly && smsParts > 1 -> "Sending SMS ($smsParts parts)…"
+                    smsSentDirectly -> "Sending SMS…"
                     smsOpenedComposer -> "SMS composer opened"
                     else -> "Could not send SMS"
                 }

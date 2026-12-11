@@ -63,7 +63,7 @@ fun CallCalendarActionDialog(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
-        title = { Text("Google Calendar") },
+        title = { Text("Calendar") },
         text = {
             Column(
                 modifier = Modifier

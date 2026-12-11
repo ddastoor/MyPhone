@@ -2,9 +2,12 @@ package com.myphone.dialer.ui.settings
 
 import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.provider.CalendarContract
+import android.widget.Toast
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -142,6 +145,7 @@ import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.DefaultDialerHelper
+import com.myphone.dialer.telecom.VoicemailNumberResolver
 import com.myphone.dialer.telecom.SimAccountOption
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactCleanupDialog
@@ -506,6 +510,8 @@ fun SettingsScreen(
         showDigestSafeExitSection || showPaymentsHygieneSection ||
         showVipSection || showAboutSection
     val isDark = isAppDarkSurface()
+    // Sensor-based options say so on phones that don't have the sensor (they would do nothing).
+    val deviceSensors = remember { DeviceSensors.of(context) }
 
     Scaffold(
         topBar = {
@@ -778,15 +784,22 @@ fun SettingsScreen(
                             onClick = onRequestDefaultDialer,
                         )
                     }
-                    if (!isCallScreeningHeld) {
+                    // Hidden where the phone doesn't offer the role. As the default phone app MyPhone
+                    // already screens calls itself, so the role is only a backup there.
+                    val callScreeningRoleAvailable = remember { DefaultDialerHelper.isCallScreeningRoleAvailable(context) }
+                    if (!isCallScreeningHeld && callScreeningRoleAvailable) {
                         HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
                     )
                         SettingsNavRow(
-                            title = "Enable Call Screening service",
-                            subtitle = "Grant Caller ID & Spam role for background blocking",
+                            title = if (isDefaultDialer) "Call Screening service (optional)" else "Enable Call Screening service",
+                            subtitle = if (isDefaultDialer) {
+                                "MyPhone already blocks calls as your phone app; this adds a backup layer"
+                            } else {
+                                "Grant Caller ID & Spam role for background blocking"
+                            },
                             onClick = onRequestCallScreeningRole,
                         )
                     }
@@ -929,7 +942,11 @@ fun SettingsScreen(
                     )
                     SettingsSwitchRow(
                         title = "Flip to silence",
-                        subtitle = "Place phone face-down to silence incoming ringtone",
+                        subtitle = if (deviceSensors.hasAccelerometer) {
+                            "Place phone face-down to silence incoming ringtone"
+                        } else {
+                            "Not available: this phone has no motion sensor"
+                        },
                         checked = settings.flipToSilenceEnabled,
                         onCheckedChange = onSetFlipToSilence,
                         switchModifier = Modifier.testTag("settings_flip_to_silence_switch"),
@@ -1088,7 +1105,11 @@ fun SettingsScreen(
                     )
                     SettingsSwitchRow(
                         title = "Raise to ear to switch from speaker",
-                        subtitle = "Return active speakerphone call to earpiece when lifted to your ear",
+                        subtitle = if (deviceSensors.hasAccelerometer && deviceSensors.hasProximity) {
+                            "Return active speakerphone call to earpiece when lifted to your ear"
+                        } else {
+                            "Not available: this phone lacks the motion or proximity sensor"
+                        },
                         checked = settings.raiseToEarSwitchEnabled,
                         onCheckedChange = onSetRaiseToEarSwitchEnabled,
                         switchModifier = Modifier.testTag("settings_raise_to_ear_switch"),
@@ -1136,7 +1157,10 @@ fun SettingsScreen(
                     )
                     SettingsNavRow(
                         title = "Voicemail number",
-                        subtitle = settings.voicemailNumber,
+                        subtitle = settings.voicemailNumber.trim()
+                            .takeIf { it.isNotEmpty() && it != VoicemailNumberResolver.LEGACY_DEFAULT }
+                            ?: VoicemailNumberResolver.carrierVoicemailNumber(context)?.let { "From your SIM: $it" }
+                            ?: settings.voicemailNumber.trim().ifEmpty { "Not provided by your carrier — tap to set" },
                         onClick = { showVoicemailDialog = true },
                     )
                     HorizontalDivider(
@@ -1375,9 +1399,22 @@ fun SettingsScreen(
                         )
                         SettingsNavRow(
                             title = "OEM Auto-Start & background protection",
-                            subtitle = "Prevent Samsung, Xiaomi, OnePlus, Oppo & Vivo from freezing call screening or Accessibility",
+                            subtitle = "Stop the phone's battery manager from freezing call screening and reminders (and allow them after a restart)",
                             onClick = { DefaultDialerHelper.openOemAutoStartSettings(context) },
                             modifier = Modifier.testTag("settings_oem_autostart_row"),
+                        )
+                    }
+                    if (DefaultDialerHelper.isXiaomiFamily()) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                        )
+                        SettingsNavRow(
+                            title = "Pop-up & lock-screen permissions (Xiaomi)",
+                            subtitle = "Turn on \"Display pop-up windows while running in the background\", \"Show on lock screen\" and \"Home screen shortcuts\" so calls open full screen",
+                            onClick = { DefaultDialerHelper.openXiaomiOtherPermissions(context) },
+                            modifier = Modifier.testTag("settings_xiaomi_permissions_row"),
                         )
                     }
                 }
@@ -1937,7 +1974,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = vmNum,
                     onValueChange = { vmNum = it },
-                    label = { Text("Speed-dial voicemail number") },
+                    label = { Text("Voicemail number (empty = from your SIM)") },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                     modifier = Modifier.fillMaxWidth(),
@@ -2116,6 +2153,24 @@ fun SettingsScreen(
     }
 
     if (showAnnouncerDialog) {
+        fun selectAnnouncerMode(mode: CallerIdAnnouncerMode) {
+            onSetCallerIdAnnouncerMode(mode)
+            showAnnouncerDialog = false
+            if (mode != CallerIdAnnouncerMode.NEVER) {
+                // Phones without a working text-to-speech voice would stay silent: say so and open
+                // the voice settings.
+                com.myphone.dialer.telecom.TtsAvailabilityProbe.check(context) { available ->
+                    if (!available) {
+                        Toast.makeText(
+                            context,
+                            "No text-to-speech voice is set up on this phone. Install one to hear caller names.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        com.myphone.dialer.telecom.TtsAvailabilityProbe.openTtsSettings(context)
+                    }
+                }
+            }
+        }
         AlertDialog(
             onDismissRequest = { showAnnouncerDialog = false },
             shape = MaterialTheme.shapes.large,
@@ -2138,18 +2193,14 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .testTag(optionTag)
                                 .clickable {
-                                    onSetCallerIdAnnouncerMode(mode)
-                                    showAnnouncerDialog = false
+                                    selectAnnouncerMode(mode)
                                 }
                                 .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
                                 selected = settings.callerIdAnnouncerMode == mode,
-                                onClick = {
-                                    onSetCallerIdAnnouncerMode(mode)
-                                    showAnnouncerDialog = false
-                                },
+                                onClick = { selectAnnouncerMode(mode) },
                             )
                             Text(label)
                         }
@@ -3344,4 +3395,18 @@ private fun launchAppPermissionsSettings(context: Context): Boolean {
         Uri.fromParts("package", context.packageName, null),
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return runCatchingLogged { context.startActivity(intent) }.isSuccess
+}
+
+private data class DeviceSensors(val hasAccelerometer: Boolean, val hasProximity: Boolean) {
+    companion object {
+        fun of(context: Context): DeviceSensors {
+            val manager = context.getSystemService(SensorManager::class.java)
+            return DeviceSensors(
+                hasAccelerometer = runCatchingLogged { manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null }
+                    .getOrDefault(false),
+                hasProximity = runCatchingLogged { manager?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null }
+                    .getOrDefault(false),
+            )
+        }
+    }
 }

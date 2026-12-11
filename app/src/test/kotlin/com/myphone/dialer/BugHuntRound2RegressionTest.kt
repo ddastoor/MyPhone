@@ -298,4 +298,50 @@ class BugHuntRound2RegressionTest {
         ExternalActivityLaunchTracker.clear()
         assertFalse(ExternalActivityLaunchTracker.isLaunchInFlight())
     }
+
+    @Test
+    fun `voicemail uses the number on the SIM unless the user set their own`() {
+        val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
+        shadowOf(tm).setVoiceMailNumber("+919810000000")
+        assertEquals("+919810000000", com.myphone.dialer.telecom.VoicemailNumberResolver.resolve(context, ""))
+        assertEquals(
+            "The old built-in Verizon default gives way to the SIM's number",
+            "+919810000000",
+            com.myphone.dialer.telecom.VoicemailNumberResolver.resolve(context, "*86"),
+        )
+        assertEquals("121", com.myphone.dialer.telecom.VoicemailNumberResolver.resolve(context, "121"))
+        shadowOf(tm).setVoiceMailNumber(null)
+        assertNull(com.myphone.dialer.telecom.VoicemailNumberResolver.resolve(context, ""))
+    }
+
+    @Test
+    fun `SIM card contact accounts are never chosen for new contacts`() {
+        assertTrue(com.myphone.dialer.data.ContactsRepository.isSimAccountType("vnd.sec.contact.sim"))
+        assertTrue(com.myphone.dialer.data.ContactsRepository.isSimAccountType("com.android.contacts.sim2"))
+        assertTrue(com.myphone.dialer.data.ContactsRepository.isSimAccountType("USIM Account"))
+        assertFalse(com.myphone.dialer.data.ContactsRepository.isSimAccountType("com.google"))
+        assertTrue(com.myphone.dialer.data.ContactsRepository.isDeviceLocalAccountType("vnd.sec.contact.phone"))
+    }
+
+    @Test
+    fun `an SMS the phone fails to send posts a tap-to-send notification`() {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val before = shadowOf(nm).allNotifications.size
+        val intent = Intent(context, com.myphone.dialer.telecom.SmsSentReceiver::class.java).apply {
+            action = com.myphone.dialer.telecom.SmsSendReporter.ACTION_SMS_SENT_RESULT
+            putExtra(com.myphone.dialer.telecom.SmsSendReporter.EXTRA_DESTINATION, "+919876543210")
+            putExtra(com.myphone.dialer.telecom.SmsSendReporter.EXTRA_BODY, "In a meeting, will call back")
+            putExtra(com.myphone.dialer.telecom.SmsSendReporter.EXTRA_SEND_ID, 424_242)
+        }
+        com.myphone.dialer.telecom.SmsSendReporter.onSendResult(context, android.app.Activity.RESULT_OK, intent)
+        assertEquals(before, shadowOf(nm).allNotifications.size)
+        com.myphone.dialer.telecom.SmsSendReporter.onSendResult(context, android.telephony.SmsManager.RESULT_ERROR_GENERIC_FAILURE, intent)
+        com.myphone.dialer.telecom.SmsSendReporter.onSendResult(context, android.telephony.SmsManager.RESULT_ERROR_GENERIC_FAILURE, intent)
+        assertEquals("One notification per failed message, not per part", before + 1, shadowOf(nm).allNotifications.size)
+        assertTrue(
+            shadowOf(nm).allNotifications.any {
+                it.extras.getString("android.title")?.contains("wasn't sent") == true && it.contentIntent != null
+            },
+        )
+    }
 }

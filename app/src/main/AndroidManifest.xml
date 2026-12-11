@@ -59,6 +59,18 @@
         <package android:name="com.freecharge.android" />
         <package android:name="money.super.payments" />
         <package android:name="com.naviapp" />
+        <!-- Phone makers' auto-start / battery screens (Settings > Device & background reliability).
+             Without these, Android 11+ hides them from MyPhone and the shortcut can't open them. -->
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.samsung.android.sm" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oplus.safecenter" />
+        <package android:name="com.oneplus.security" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.asus.mobilemanager" />
+        <package android:name="com.huawei.systemmanager" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" android:host="pay" />
@@ -302,6 +314,11 @@
 
         <receiver
             android:name=".telecom.CallbackReminderReceiver"
+            android:exported="false" />
+
+        <!-- "SMS sent / failed" results for SMS MyPhone sends itself. -->
+        <receiver
+            android:name=".telecom.SmsSentReceiver"
             android:exported="false" />
 
         <receiver

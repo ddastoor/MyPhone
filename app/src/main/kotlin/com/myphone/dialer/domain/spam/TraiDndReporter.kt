@@ -110,11 +110,17 @@ object TraiDndReporter {
         if (hasSendSms) {
             val sent = runCatchingLogged {
                 val smsManager = resolveSmsManager(context, subscriptionId) ?: return@runCatchingLogged false
-                smsManager.sendTextMessage(TRAI_SHORTCODE, null, cleanBody, null, null)
+                smsManager.sendTextMessage(
+                    TRAI_SHORTCODE,
+                    null,
+                    cleanBody,
+                    com.myphone.dialer.telecom.SmsSendReporter.sentIntent(context, TRAI_SHORTCODE, cleanBody),
+                    null,
+                )
                 true
             }.getOrDefault(false)
             if (sent) {
-                Toast.makeText(context, "Sent TRAI DND complaint to 1909", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Sending TRAI DND complaint to 1909…", Toast.LENGTH_SHORT).show()
                 return true
             }
         }

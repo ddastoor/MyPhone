@@ -39,7 +39,7 @@ data class VaultAppSettingsDto(
     val nameDisplayFormat: String = NameDisplayFormat.FIRST_LAST.name,
     val dialpadTonesEnabled: Boolean = true,
     val vibrateOnCallActions: Boolean = true,
-    val voicemailNumber: String = "*86",
+    val voicemailNumber: String = "",
     val quickResponses: List<String> = AppSettings.DEFAULT_QUICK_RESPONSES,
     val defaultCountryIsoOverride: String = "",
     val allowRepeatCallerBreakthrough: Boolean = false,

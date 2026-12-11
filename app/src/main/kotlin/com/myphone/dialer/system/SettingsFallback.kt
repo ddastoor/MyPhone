@@ -29,9 +29,19 @@ object SettingsFallback {
     }
 
     private fun launch(context: Context, intent: Intent, hint: String) {
-        val started = runCatchingLogged {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.isSuccess
-        if (started) Toast.makeText(context, hint, Toast.LENGTH_LONG).show()
+        // Phone makers move or remove some settings pages: fall back to MyPhone's App info, then to
+        // the Settings home, and always say what to look for.
+        val candidates = listOf(
+            intent,
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (candidate in candidates) {
+            val started = runCatchingLogged {
+                context.startActivity(candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if (started) break
+        }
+        Toast.makeText(context, hint, Toast.LENGTH_LONG).show()
     }
 }

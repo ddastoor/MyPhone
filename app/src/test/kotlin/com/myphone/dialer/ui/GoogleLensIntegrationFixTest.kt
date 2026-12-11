@@ -86,10 +86,13 @@ class GoogleLensIntegrationFixTest {
         assertEquals("image/jpeg", mime)
         assertEquals("${baseContext.packageName}.fileprovider", preparedUri.authority)
 
-        // Nothing installed -> buildLensImageShareIntent returns null and feedback reported
+        // No Lens -> the image goes to the phone's own scanner through the share sheet (non-Pixel phones)
         assertNull(GoogleLensHelper.buildLensImageShareIntent(baseContext, preparedUri))
-        assertFalse(GoogleLensHelper.launchGoogleLensWithImage(recCtx, preparedUri) { feedback += it })
-        assertEquals("Google Lens is not installed on this device", feedback.single())
+        assertTrue(GoogleLensHelper.launchGoogleLensWithImage(recCtx, preparedUri) { feedback += it })
+        assertEquals(GoogleLensHelper.LENS_MISSING_PICK_SCANNER_MESSAGE, feedback.single())
+        assertEquals(Intent.ACTION_CHOOSER, launched.last().action)
+        launched.clear()
+        feedback.clear()
 
         // Google App image SEND handler registered -> prioritized after standalone Lens
         val quickSearchSend = Intent(Intent.ACTION_SEND).apply {

@@ -92,7 +92,14 @@ object FocusShieldReplyHelper {
                 runCatchingLogged {
                     val smsManager = context.getSystemService(SmsManager::class.java)
                         ?: @Suppress("DEPRECATION") SmsManager.getDefault()
-                    smsManager.sendTextMessage(number, null, cleanMessage, null, null)
+                    // A failed send (no signal, no SMS SIM picked) posts a "tap to send" notification.
+                    smsManager.sendTextMessage(
+                        number,
+                        null,
+                        cleanMessage,
+                        SmsSendReporter.sentIntent(context, number, cleanMessage),
+                        null,
+                    )
                     true
                 }.getOrDefault(false)
             } else {

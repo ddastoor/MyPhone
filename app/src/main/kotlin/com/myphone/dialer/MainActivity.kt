@@ -117,6 +117,13 @@ class MainActivity : ComponentActivity() {
                     roleRequestStartedAt = android.os.SystemClock.elapsedRealtime()
                     runCatchingLogged { callScreeningLauncher.launch(intent) }
                 } else {
+                    if (userInitiated && !DefaultDialerHelper.isCallScreeningRoleHeld(this@MainActivity)) {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "This phone doesn't offer the Caller ID & spam role. As your phone app, MyPhone still blocks calls.",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
                     mainViewModel.refreshAll()
                 }
             }

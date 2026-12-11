@@ -163,7 +163,7 @@ object AppShortcutsPublisher {
         return requestPinShortcutSafe(
             context = context,
             shortcut = shortcut,
-            successMessage = "Pinned ${displayName.trim().ifEmpty { phoneNumber }} to Home screen",
+            successMessage = "Adding ${displayName.trim().ifEmpty { phoneNumber }} to your Home screen",
             onFeedback = onFeedback,
         )
     }
@@ -190,7 +190,7 @@ object AppShortcutsPublisher {
         return requestPinShortcutSafe(
             context = context,
             shortcut = shortcut,
-            successMessage = "Pinned Voice Memos to Home screen",
+            successMessage = "Adding Voice Memos to your Home screen",
             onFeedback = onFeedback,
         )
     }
@@ -212,7 +212,14 @@ object AppShortcutsPublisher {
         val requested = runCatchingLogged {
             ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
         }.getOrDefault(false)
-        val msg = if (requested) successMessage else "Unable to pin shortcut on this launcher"
+        // The launcher may still ask to confirm, and Xiaomi phones silently drop it unless MyPhone's
+        // "Home screen shortcuts" permission is on: don't claim it's already there.
+        val msg = when {
+            !requested -> "Unable to pin shortcut on this launcher"
+            com.myphone.dialer.telecom.DefaultDialerHelper.isXiaomiFamily() ->
+                "$successMessage. If it doesn't appear, allow \"Home screen shortcuts\" for MyPhone in Settings."
+            else -> "$successMessage. Confirm on your launcher if asked."
+        }
         onFeedback?.invoke(msg) ?: Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         return requested
     }

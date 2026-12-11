@@ -756,7 +756,15 @@ fun DialpadSheet(
                                             // mid-number a long press just types the digit instead of calling.
                                             '1' -> if (input.isEmpty()) {
                                                 playFeedback('1')
-                                                onCall(voicemailNumber)
+                                                if (voicemailNumber.isBlank()) {
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        com.myphone.dialer.ui.NO_VOICEMAIL_NUMBER_HINT,
+                                                        android.widget.Toast.LENGTH_LONG,
+                                                    ).show()
+                                                } else {
+                                                    onCall(voicemailNumber)
+                                                }
                                             } else {
                                                 playFeedback('1')
                                                 onDigitClick('1')

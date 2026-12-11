@@ -397,10 +397,18 @@ object UnansweredCallNoteDispatcher {
                     val divided = runCatchingLogged { smsManager.divideMessage(finalText) }.getOrNull()
                         ?.takeIf { it.isNotEmpty() }
                         ?: SmartSmsLengthAnalyzer.fallbackSplitForSms(finalText)
+                    val sentIntents = com.myphone.dialer.telecom.SmsSendReporter
+                        .sentIntents(context, destination, finalText, divided.size)
                     if (divided.size > 1) {
-                        smsManager.sendMultipartTextMessage(destination, null, divided, null, null)
+                        smsManager.sendMultipartTextMessage(destination, null, divided, sentIntents, null)
                     } else {
-                        smsManager.sendTextMessage(destination, null, divided.firstOrNull() ?: finalText, null, null)
+                        smsManager.sendTextMessage(
+                            destination,
+                            null,
+                            divided.firstOrNull() ?: finalText,
+                            sentIntents.firstOrNull(),
+                            null,
+                        )
                     }
                     divided.size.coerceAtLeast(1)
                 }.getOrNull()

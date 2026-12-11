@@ -28,7 +28,7 @@ object PreCallContextHelper {
         "At the gate / outside",
     )
 
-    const val MSG_SMS_SENT_CALLING = "Context SMS sent - calling..."
+    const val MSG_SMS_SENT_CALLING = "Sending context SMS - calling..."
     const val MSG_WHATSAPP_CALL_NOW_HINT = "Tap Send in WhatsApp, then tap 'Call Now' in the top banner"
 
     fun hasSendSmsPermission(context: Context): Boolean =
@@ -70,10 +70,18 @@ object PreCallContextHelper {
             } else {
                 arrayListOf(cleanMessage)
             }
+            val sentIntents = com.myphone.dialer.telecom.SmsSendReporter
+                .sentIntents(context, destination, cleanMessage, parts.size)
             if (parts.size > 1) {
-                smsManager.sendMultipartTextMessage(destination, null, parts, null, null)
+                smsManager.sendMultipartTextMessage(destination, null, parts, sentIntents, null)
             } else {
-                smsManager.sendTextMessage(destination, null, parts.firstOrNull() ?: cleanMessage, null, null)
+                smsManager.sendTextMessage(
+                    destination,
+                    null,
+                    parts.firstOrNull() ?: cleanMessage,
+                    sentIntents.firstOrNull(),
+                    null,
+                )
             }
             true
         }.getOrDefault(false)

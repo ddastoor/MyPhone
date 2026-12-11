@@ -60,6 +60,11 @@ object DefaultDialerHelper {
         }
     }
 
+    /** Some phone makers' builds don't offer the Caller ID & spam role at all. */
+    fun isCallScreeningRoleAvailable(context: Context): Boolean = runCatchingLogged {
+        context.getSystemService(RoleManager::class.java)?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true
+    }.getOrDefault(false)
+
     fun createCallScreeningRoleIntent(context: Context): Intent? {
         val roleManager = context.getSystemService(RoleManager::class.java) ?: return null
         if (!roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) return null
@@ -188,6 +193,13 @@ object DefaultDialerHelper {
                 "com.samsung.android.sm.battery.ui.BatteryActivity",
             ),
         ),
+        // One UI 5+ moved the battery page.
+        Intent().setComponent(
+            ComponentName(
+                "com.samsung.android.lool",
+                "com.samsung.android.sm.ui.battery.BatteryActivity",
+            ),
+        ),
         // OnePlus / Oppo / Realme (ColorOS / OxygenOS)
         Intent().setComponent(
             ComponentName(
@@ -234,6 +246,32 @@ object DefaultDialerHelper {
             ),
         ),
     )
+
+    /** Xiaomi, Redmi and POCO phones (MIUI / HyperOS). */
+    fun isXiaomiFamily(): Boolean =
+        Build.MANUFACTURER.lowercase(java.util.Locale.ROOT) in setOf("xiaomi", "redmi", "poco")
+
+    /**
+     * MIUI / HyperOS keep their own per-app switches, off by default for apps not installed from
+     * their store: "Display pop-up windows while running in the background" and "Show on lock screen"
+     * (without them the call screen can't open over other apps or the lock screen) and "Home screen
+     * shortcuts". They live on the "Other permissions" page; App info is the fallback.
+     */
+    fun buildXiaomiOtherPermissionsIntents(context: Context): List<Intent> = listOf(
+        Intent("miui.intent.action.APP_PERM_EDITOR")
+            .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+            .putExtra("extra_pkgname", context.packageName),
+        Intent("miui.intent.action.APP_PERM_EDITOR")
+            .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.AppPermissionsEditorActivity")
+            .putExtra("extra_pkgname", context.packageName),
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        ),
+    )
+
+    fun openXiaomiOtherPermissions(context: Context): Boolean =
+        launchFirstResolvable(context, buildXiaomiOtherPermissionsIntents(context))
 
     fun hasDedicatedOemAutoStartScreen(context: Context): Boolean {
         val pm = context.packageManager ?: return false

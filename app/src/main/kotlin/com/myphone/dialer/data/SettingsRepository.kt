@@ -138,7 +138,8 @@ data class AppSettings(
     val nameDisplayFormat: NameDisplayFormat = NameDisplayFormat.FIRST_LAST,
     val dialpadTonesEnabled: Boolean = true,
     val vibrateOnCallActions: Boolean = true,
-    val voicemailNumber: String = "*86",
+    /** Empty: use the voicemail number from the SIM (see VoicemailNumberResolver). */
+    val voicemailNumber: String = "",
     val quickResponses: List<String> = DEFAULT_QUICK_RESPONSES,
     val defaultCountryIsoOverride: String = "",
     val allowRepeatCallerBreakthrough: Boolean = false,
@@ -368,7 +369,7 @@ class SettingsRepository(
     }
 
     suspend fun setVoicemailNumber(number: String) {
-        updatePreference { it[KEY_VOICEMAIL_NUMBER] = number.trim().ifEmpty { "*86" } }
+        updatePreference { it[KEY_VOICEMAIL_NUMBER] = number.trim() }
     }
 
     suspend fun setQuickResponses(responses: List<String>) {
@@ -696,7 +697,7 @@ class SettingsRepository(
             prefs[KEY_NAME_FORMAT] = nameFormat.name
             prefs[KEY_DIALPAD_TONES] = dto.dialpadTonesEnabled
             prefs[KEY_VIBRATE_ACTIONS] = dto.vibrateOnCallActions
-            prefs[KEY_VOICEMAIL_NUMBER] = dto.voicemailNumber.trim().ifEmpty { "*86" }
+            prefs[KEY_VOICEMAIL_NUMBER] = dto.voicemailNumber.trim()
             prefs[KEY_QUICK_RESPONSES] = json.encodeToString(cleanedQuickResponses)
             prefs[KEY_COUNTRY_ISO_OVERRIDE] = dto.defaultCountryIsoOverride.trim().uppercase(Locale.ROOT)
             prefs[KEY_ALLOW_REPEAT_CALLER] = dto.allowRepeatCallerBreakthrough
@@ -844,7 +845,7 @@ class SettingsRepository(
             nameDisplayFormat = nameFormat,
             dialpadTonesEnabled = prefs[KEY_DIALPAD_TONES] ?: true,
             vibrateOnCallActions = prefs[KEY_VIBRATE_ACTIONS] ?: true,
-            voicemailNumber = prefs[KEY_VOICEMAIL_NUMBER] ?: "*86",
+            voicemailNumber = prefs[KEY_VOICEMAIL_NUMBER] ?: "",
             quickResponses = quickResponses,
             defaultCountryIsoOverride = prefs[KEY_COUNTRY_ISO_OVERRIDE] ?: "",
             allowRepeatCallerBreakthrough = prefs[KEY_ALLOW_REPEAT_CALLER] ?: false,

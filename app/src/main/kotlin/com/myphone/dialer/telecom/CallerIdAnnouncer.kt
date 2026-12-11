@@ -1,6 +1,7 @@
 package com.myphone.dialer.telecom
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Bundle
@@ -225,6 +226,47 @@ class CallerIdAnnouncer(
                 cleanNote
             }
             return "$base. Note: $truncated"
+        }
+    }
+}
+
+/**
+ * Some phones ship without a working text-to-speech voice (or without one for any of our languages),
+ * so "announce caller" would stay silent. Checked when the user turns announcements on.
+ */
+object TtsAvailabilityProbe {
+
+    fun check(context: Context, onResult: (Boolean) -> Unit) {
+        val appContext = context.applicationContext
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val holder = arrayOfNulls<TextToSpeech>(1)
+        val created = runCatchingLogged {
+            holder[0] = TextToSpeech(appContext) { status ->
+                val engine = holder[0]
+                val ok = status == TextToSpeech.SUCCESS && engine != null &&
+                    listOf(Locale("en", "IN"), Locale.getDefault(), Locale.US).any { locale ->
+                        runCatchingLogged { engine.isLanguageAvailable(locale) }
+                            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
+                    }
+                runCatchingLogged { engine?.shutdown() }
+                mainHandler.post { onResult(ok) }
+            }
+        }.isSuccess
+        if (!created) mainHandler.post { onResult(false) }
+    }
+
+    /** Opens the phone's text-to-speech settings (or the voice-data installer). */
+    fun openTtsSettings(context: Context) {
+        val candidates = listOf(
+            Intent("com.android.settings.TTS_SETTINGS"),
+            Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA),
+            Intent(android.provider.Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            val started = runCatchingLogged {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if (started) return
         }
     }
 }
