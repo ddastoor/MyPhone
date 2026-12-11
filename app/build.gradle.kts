@@ -19,7 +19,7 @@ detekt {
 }
 
 jacoco {
-  toolVersion = "0.8.13"
+  toolVersion = "0.8.16"
 }
 
 val versionProps = Properties().apply {
@@ -35,7 +35,11 @@ val appVersionCode = ((project.findProperty("versionCode") as String?)
 
 android {
   namespace = "com.myphone.dialer"
-  compileSdk = 36
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 2
+    }
+  }
 
   defaultConfig {
     applicationId = "com.myphone.dialer"
