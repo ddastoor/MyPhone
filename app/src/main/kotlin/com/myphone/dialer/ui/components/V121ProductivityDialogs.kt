@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -69,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -90,9 +93,9 @@ import com.myphone.dialer.data.TalkingPointItem
 import com.myphone.dialer.data.VibrationPatternType
 import com.myphone.dialer.domain.notes.ExtractedNoteActions
 import com.myphone.dialer.domain.telecom.CallQueueState
+import com.myphone.dialer.system.runCatchingLogged
 import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.withPhoneNumerals
-import com.myphone.dialer.system.runCatchingLogged
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -528,8 +531,13 @@ fun CallQueueBanner(
     modifier: Modifier = Modifier,
     defaultReminderDestination: ReminderDestination = ReminderDestination.IN_APP,
     onRemindOneHourCalendar: (() -> Unit)? = null,
+    /** Call list mode: "How did it go?" after each call, with an optional note. */
+    onRecordOutcome: ((com.myphone.dialer.domain.telecom.QueueOutcome, String) -> Unit)? = null,
+    onShareSummary: ((String) -> Unit)? = null,
 ) {
-    val current = state.currentItem ?: return
+    val current = state.currentItem
+    val awaiting = state.awaitingOutcomeItem?.takeIf { onRecordOutcome != null }
+    if (current == null && awaiting == null && !state.isComplete) return
     TonalSurfaceCard(
         modifier = modifier
             .fillMaxWidth()
@@ -543,6 +551,15 @@ fun CallQueueBanner(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (awaiting != null && onRecordOutcome != null) {
+                QueueOutcomeSection(item = awaiting, onRecordOutcome = onRecordOutcome)
+            }
+            if (current == null) {
+                if (state.isComplete) {
+                    QueueSummarySection(state = state, onShareSummary = onShareSummary, onClose = onEndQueue)
+                }
+                return@Column
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -572,7 +589,7 @@ fun CallQueueBanner(
                 }
                 IconButton(
                     onClick = onEndQueue,
-                    modifier = Modifier.size(28.dp).testTag("call_queue_end_button"),
+                    modifier = Modifier.size(40.dp).testTag("call_queue_end_button"),
                 ) {
                     Icon(
                         Icons.Rounded.Close,
@@ -641,6 +658,109 @@ fun CallQueueBanner(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** "How did it go with Aarav?" Done / No answer / Call back, and a note. */
+@Composable
+private fun QueueOutcomeSection(
+    item: com.myphone.dialer.domain.telecom.CallQueueItem,
+    onRecordOutcome: (com.myphone.dialer.domain.telecom.QueueOutcome, String) -> Unit,
+) {
+    var note by rememberSaveable(item.phoneNumber, item.calledAtMillis) { mutableStateOf("") }
+    var showNote by rememberSaveable(item.phoneNumber, item.calledAtMillis) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.testTag("call_queue_outcome"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "How did it go with ${item.displayName}?",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            com.myphone.dialer.domain.telecom.QueueOutcome.entries.forEach { outcome ->
+                FilledTonalButton(
+                    onClick = { onRecordOutcome(outcome, note) },
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .testTag("call_queue_outcome_${outcome.name.lowercase()}"),
+                ) {
+                    Text(outcome.label, maxLines = 1)
+                }
+            }
+            TextButton(
+                onClick = { showNote = !showNote },
+                modifier = Modifier
+                    .heightIn(min = 40.dp)
+                    .testTag("call_queue_outcome_note_toggle"),
+            ) {
+                Text(if (showNote) "Hide note" else "Add note", maxLines = 1)
+            }
+        }
+        if (showNote) {
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                placeholder = { Text("What was agreed?") },
+                minLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("call_queue_outcome_note"),
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))
+    }
+}
+
+/** The list is done: "5 done · 2 to call back · 1 no answer", Share and Close. */
+@Composable
+private fun QueueSummarySection(
+    state: CallQueueState,
+    onShareSummary: ((String) -> Unit)?,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.testTag("call_queue_summary"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "${state.title} finished",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        Text(
+            text = state.summaryLine(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onShareSummary != null) {
+                FilledTonalButton(
+                    onClick = { onShareSummary(state.shareableSummary()) },
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .testTag("call_queue_summary_share"),
+                ) {
+                    Text("Share summary", maxLines = 1)
+                }
+            }
+            TextButton(
+                onClick = onClose,
+                modifier = Modifier
+                    .heightIn(min = 40.dp)
+                    .testTag("call_queue_summary_close"),
+            ) {
+                Text("Close", maxLines = 1)
             }
         }
     }

@@ -154,6 +154,8 @@ object CallManager {
         var accumulatedHoldMillis: Long = 0L,
         var isPrivateDial: Boolean = false,
         var privateMarkedAtMillis: Long = 0L,
+        /** Flash call: rings briefly and hangs up by itself (see [FlashCallController]). */
+        var isFlashCall: Boolean = false,
     )
 
     internal fun updateHoldTracking(
@@ -188,6 +190,7 @@ object CallManager {
 
     /** Calls paused on a "w" in their dialled number, with the digits still to send. */
     private val postDialWaits = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val flashHangUpJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val callCallbacks = mutableMapOf<String, Call.Callback>()
     private val callAddedTimes = mutableMapOf<String, Long>()
     private val callSessions = mutableMapOf<String, CallSessionRecord>()
@@ -343,6 +346,8 @@ object CallManager {
         } else {
             null
         }
+        val isFlashCall = !isIncoming && rawNumber.isNotBlank() &&
+            FlashCallController.consumeIfFlash(rawNumber, defaultIso)
 
         callSessions[id] = CallSessionRecord(
             id = id,
@@ -360,7 +365,14 @@ object CallManager {
             holdStartedAtMillis = if (call.state == Call.STATE_HOLDING) now else 0L,
             isPrivateDial = privateMarkedAt != null,
             privateMarkedAtMillis = privateMarkedAt ?: 0L,
+            isFlashCall = isFlashCall,
         )
+        if (isFlashCall) {
+            flashHangUpJobs[id] = scope.launch {
+                kotlinx.coroutines.delay(FlashCallController.RING_MILLIS)
+                disconnectCallById(id)
+            }
+        }
 
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
@@ -368,6 +380,10 @@ object CallManager {
                 val session = callSessions[id]
                 if (session != null) {
                     updateHoldTracking(session, state, nowStateMillis)
+                    // A flash call that gets picked up ends at once: it was only meant to ring.
+                    if (session.isFlashCall && state == Call.STATE_ACTIVE) {
+                        call.disconnect()
+                    }
                     if (call.parent == null) {
                         CallConvenienceTimers.onHoldStateChanged(
                             context = context,
@@ -467,6 +483,7 @@ object CallManager {
         callerContextCache.remove(id)
         callerNameCache.remove(id)
         postDialWaits.remove(id)
+        flashHangUpJobs.remove(id)?.cancel()
         CallConvenienceTimers.onCallEnded(id)
         if (serviceUnbinding) {
             // Not a hang-up: skip call-log recording, follow-up cards, "no answer" note prompts,
@@ -1261,7 +1278,9 @@ object CallManager {
                         isSavedContact = matchedContact != null,
                     ).second.isSpam
                 }.getOrDefault(false))
+            // A flash call meant to go unanswered: no follow-up card or "send a note" prompt.
             if (!isSpamCall &&
+                !session.isFlashCall &&
                 directionType != CallDirectionType.BLOCKED &&
                 directionType != CallDirectionType.REJECTED
             ) {

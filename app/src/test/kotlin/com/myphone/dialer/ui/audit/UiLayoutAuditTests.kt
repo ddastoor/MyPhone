@@ -505,6 +505,51 @@ abstract class UiLayoutAuditTests {
     }
 
     @Test
+    fun simToolbox() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.components.SimToolboxDialog(
+                    sims = listOf(
+                        com.myphone.dialer.telecom.SimInfo(1, "SIM 1", "Jio True 5G Unlimited Plan Network", 0, "+919820011223"),
+                        com.myphone.dialer.telecom.SimInfo(2, "SIM 2", "Unknown Net", 1),
+                    ),
+                    hasPhoneStatePermission = true,
+                    codeFor = { sim, check -> com.myphone.dialer.domain.sim.SimUssdCodes.defaultsFor(sim.carrierName)[check].orEmpty() },
+                    running = emptySet(),
+                    results = mapOf(1 to com.myphone.dialer.ui.components.SimCheckResult(true, longNote)),
+                    onRun = { _, _ -> },
+                    onSaveCodes = { _, _ -> },
+                    onRequestPermission = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        auditNow("SIM toolbox")
+    }
+
+    @Test
+    fun callQueueOutcome() {
+        val queue = com.myphone.dialer.domain.telecom.CallQueueReducer.start(
+            "Missed calls from this morning",
+            listOf("+447946095812" to longName, "+919820011223" to hindiName),
+        )!!
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.components.CallQueueBanner(
+                    state = com.myphone.dialer.domain.telecom.CallQueueReducer.markCalledAwaitingOutcome(queue)!!,
+                    onCallNext = {},
+                    onSkip = {},
+                    onRemindOneHour = {},
+                    onEndQueue = {},
+                    onRecordOutcome = { _, _ -> },
+                    onShareSummary = {},
+                )
+            }
+        }
+        auditNow("Call queue outcome")
+    }
+
+    @Test
     fun wrongNumberDialog() {
         composeRule.setContent {
             MyPhoneTheme(dynamicColor = false) {

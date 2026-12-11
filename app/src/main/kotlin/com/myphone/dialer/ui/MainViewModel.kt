@@ -440,8 +440,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             RecentsTidy.Result(filtered, 0)
         }
-    }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecentsTidy.Result(emptyList(), 0))
+    // Same thread as before auto-tidy: a filter tap updates the list in the same frame (tidy is a
+    // single pass over the call log).
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecentsTidy.Result(emptyList(), 0))
 
     /** One-off calls auto-tidy is hiding from All (0 when off or when they are being shown). */
     val tidiedRecentsCount: StateFlow<Int> = filteredRecents
@@ -1932,13 +1933,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _callQueueState.value ?: return
         val current = state.currentItem ?: return
         if (onDial(current.phoneNumber)) {
-            _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.CALLED)
+            // Call list mode: move on, and ask "How did it go?" for this call.
+            _callQueueState.value = CallQueueReducer.markCalledAwaitingOutcome(state)
         }
+    }
+
+    /** Marks the current person and moves on; at the end of the list the summary stays on screen. */
+    private fun advanceQueue(state: CallQueueState, status: CallQueueItemStatus): CallQueueState =
+        CallQueueReducer.markCurrentAndAdvance(state, status) ?: state.copy(
+            items = state.items.mapIndexed { i, item -> if (i == state.currentIndex) item.copy(status = status) else item },
+            currentIndex = state.items.size,
+        )
+
+    /** "How did it go?" for the last call from the list: Done, No answer (retry later) or Call back (1h reminder). */
+    fun recordQueueOutcome(outcome: com.myphone.dialer.domain.telecom.QueueOutcome, note: String) {
+        val state = _callQueueState.value ?: return
+        val item = state.awaitingOutcomeItem ?: return
+        val cleanNote = note.trim()
+        if (outcome == com.myphone.dialer.domain.telecom.QueueOutcome.CALL_BACK) {
+            scheduleCallbackReminder(
+                phoneNumber = item.phoneNumber,
+                displayName = item.displayName,
+                noteText = cleanNote.ifEmpty { "From ${state.title}" },
+                remindAtMillis = System.currentTimeMillis() + 60L * 60_000L,
+            )
+        }
+        if (cleanNote.isNotEmpty()) {
+            val iso = container.settingsRepository.resolveDefaultCountryIso()
+            val call = callLogsFlow.value.firstOrNull { entry ->
+                entry.type == CallDirectionType.OUTGOING &&
+                    entry.timestampMillis >= item.calledAtMillis - 60_000L &&
+                    PhoneNumberNormalizer.numbersMatch(entry.number, item.phoneNumber, iso)
+            }
+            if (call != null) {
+                saveCallLogNote(call, cleanNote)
+            } else {
+                container.callNotesRepository.saveInCallNote(
+                    sessionKey = "queue_${item.phoneNumber}_${item.calledAtMillis}",
+                    rawNumber = item.phoneNumber,
+                    noteText = cleanNote,
+                    callTimestampMillis = item.calledAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                )
+            }
+        }
+        _callQueueState.value = CallQueueReducer.recordOutcome(state, outcome, cleanNote)
     }
 
     fun skipCurrentInQueue() {
         val state = _callQueueState.value ?: return
-        _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.SKIPPED)
+        _callQueueState.value = advanceQueue(state, CallQueueItemStatus.SKIPPED)
     }
 
     fun remindCurrentInQueueOneHour() {
@@ -1950,13 +1993,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             noteText = "From ${state.title}",
             remindAtMillis = System.currentTimeMillis() + 60L * 60_000L,
         )
-        _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.REMINDED)
+        _callQueueState.value = advanceQueue(state, CallQueueItemStatus.REMINDED)
     }
 
     fun markCurrentInQueueRemindedAndAdvance(): Triple<String, String, String>? {
         val state = _callQueueState.value ?: return null
         val current = state.currentItem ?: return null
-        _callQueueState.value = CallQueueReducer.markCurrentAndAdvance(state, CallQueueItemStatus.REMINDED)
+        _callQueueState.value = advanceQueue(state, CallQueueItemStatus.REMINDED)
         return Triple(current.phoneNumber, current.displayName, "From ${state.title}")
     }
 

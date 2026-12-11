@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
@@ -261,6 +262,8 @@ fun RecentsScreen(
     /** Long-press to select calls, then text them all at once (each gets their own SMS). */
     quickResponses: List<String> = emptyList(),
     onSendBatchText: ((numbers: List<String>, message: String) -> Unit)? = null,
+    /** "Flash call": ring them briefly and hang up by itself. */
+    onFlashCall: ((number: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var selectedKeys by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -883,6 +886,16 @@ fun RecentsScreen(
                                     testTag = "recent_action_call_with_context",
                                 ),
                             )
+                            if (onFlashCall != null && entry.type != CallDirectionType.BLOCKED) {
+                                add(
+                                    ActionPopupItem(
+                                        label = "Flash call (rings briefly)",
+                                        icon = Icons.Rounded.Bolt,
+                                        onClick = { onFlashCall(entry.number) },
+                                        testTag = "recent_action_flash_call",
+                                    ),
+                                )
+                            }
                             add(
                                 ActionPopupItem(
                                     label = "Meet Video",

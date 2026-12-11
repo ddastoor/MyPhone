@@ -29,6 +29,7 @@ class TestMyPhoneApplication : MyPhoneApplication(), TestLifecycleApplication {
         runCatching { CallManager.resetForTest() }
         runCatching { AutoRedialController.cancel() }
         runCatching { com.myphone.dialer.domain.dialing.DoubleCallGuard.clear() }
+        runCatching { com.myphone.dialer.telecom.FlashCallController.clear() }
         runCatching { PrivateDialSessionTracker.clearAll() }
         runCatching { FocusShieldReplyHelper.clearRecentReplies() }
         runCatching { ExternalActivityLaunchTracker.clear() }

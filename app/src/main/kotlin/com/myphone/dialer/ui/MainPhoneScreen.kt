@@ -90,6 +90,7 @@ import androidx.compose.material.icons.rounded.RingVolume
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Stop
@@ -167,6 +168,7 @@ import com.myphone.dialer.domain.export.VaultInventorySnapshot
 import com.myphone.dialer.domain.notes.SmartNoteActionExtractor
 import com.myphone.dialer.domain.search.AppQuickActionId
 import com.myphone.dialer.domain.search.UniversalSearchResults
+import com.myphone.dialer.domain.sim.SimCheck
 import com.myphone.dialer.domain.telecom.BusinessCardOcrParser
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
@@ -186,6 +188,7 @@ import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.telecom.DailyDigestScheduler
 import com.myphone.dialer.telecom.DialerCallController
 import com.myphone.dialer.telecom.SafeExitCallScheduler
+import com.myphone.dialer.telecom.SimToolbox
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ActionPopupCardDialog
 import com.myphone.dialer.ui.components.ActionPopupItem
@@ -212,6 +215,8 @@ import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.SecureWindowEffect
 import com.myphone.dialer.ui.components.SendMyInfoDialog
 import com.myphone.dialer.ui.components.SharedContactImportDialog
+import com.myphone.dialer.ui.components.SimCheckResult
+import com.myphone.dialer.ui.components.SimToolboxDialog
 import com.myphone.dialer.ui.components.SmartNoteActionChipsRow
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TalkingPointsDialog
@@ -461,6 +466,17 @@ fun MainPhoneScreen(
     var pendingAccidentalDialConfirm by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     /** Double-call guard: the call waiting for "Call again?" (number, private, message). */
     var pendingDoubleCall by remember { mutableStateOf<PendingDoubleCallState?>(null) }
+    var showSimToolbox by rememberSaveable { mutableStateOf(false) }
+    var simToolboxRunning by remember { mutableStateOf(emptySet<Pair<Int, SimCheck>>()) }
+    var simToolboxResults by remember { mutableStateOf(emptyMap<Int, SimCheckResult>()) }
+    var simToolboxCodesVersion by remember { mutableStateOf(0) }
+    var simToolboxPermissionTick by remember { mutableStateOf(0) }
+    val simToolboxSims = remember(showSimToolbox, simToolboxPermissionTick, simToolboxCodesVersion) {
+        if (showSimToolbox) SimToolbox.listSims(context) else emptyList()
+    }
+    val simToolboxPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { simToolboxPermissionTick++ }
     var tempAllowlistTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
     var isAuthenticatingBiometric by remember { mutableStateOf(false) }
@@ -1171,6 +1187,17 @@ fun MainPhoneScreen(
         }
     }
 
+    /** Flash call: rings them briefly and hangs up by itself (a "give me a missed call"). */
+    fun flashCall(number: String) {
+        if (number.isBlank() || PhoneNumberNormalizer.isEmergencyNumber(number)) return
+        com.myphone.dialer.telecom.FlashCallController.markNext(number, defaultCountryIso)
+        if (placeCallWithOptions(number, skipDoubleCallGuard = true)) {
+            Toast.makeText(context, "Flash call: rings briefly, then hangs up", Toast.LENGTH_SHORT).show()
+        } else {
+            com.myphone.dialer.telecom.FlashCallController.clear()
+        }
+    }
+
     fun dialPrivately(number: String) {
         if (number.isBlank()) return
         placeCallWithOptions(number, dialPrivately = true)
@@ -1322,6 +1349,34 @@ fun MainPhoneScreen(
     val isGlobalVoiceMemosLocked = settings.biometricLockVoiceMemos &&
         BiometricHub.VOICE_MEMOS !in unlockedBiometricHubs
     val visibleVoiceNotes = if (isGlobalVoiceMemosLocked) emptyList() else voiceNotes
+
+    if (showSimToolbox) {
+        SimToolboxDialog(
+            sims = simToolboxSims,
+            hasPhoneStatePermission = SimToolbox.hasPhoneStatePermission(context),
+            codeFor = { sim, check -> SimToolbox.codeFor(context, sim, check) },
+            running = simToolboxRunning,
+            results = simToolboxResults,
+            onRun = { sim, check ->
+                val key = sim.subscriptionId to check
+                simToolboxRunning = simToolboxRunning + key
+                SimToolbox.runUssd(context, sim, SimToolbox.codeFor(context, sim, check)) { ok, message ->
+                    simToolboxRunning = simToolboxRunning - key
+                    simToolboxResults = simToolboxResults + (sim.subscriptionId to SimCheckResult(ok, message))
+                }
+            },
+            onSaveCodes = { sim, codes ->
+                codes.forEach { (check, code) -> SimToolbox.saveCode(context, sim, check, code) }
+                simToolboxCodesVersion++
+            },
+            onRequestPermission = {
+                simToolboxPermissionLauncher.launch(
+                    arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE),
+                )
+            },
+            onDismiss = { showSimToolbox = false },
+        )
+    }
 
     pendingDoubleCall?.let { pending ->
         AlertDialog(
@@ -1923,6 +1978,7 @@ fun MainPhoneScreen(
                                     onScanWithLens = { openLensHub(forContactForm = false) },
                                     onOpenReceiveUpiQr = { showReceiveUpiQrDialog = true },
                                     onOpenHelplines = { showHelplinesDialog = true },
+                                    onOpenSimToolbox = { showSimToolbox = true },
                                     onOpenVoiceMemos = {
                                         openProtectedHub(
                                             hub = BiometricHub.VOICE_MEMOS,
@@ -1949,7 +2005,8 @@ fun MainPhoneScreen(
                                     onEnableGuestDialerMode = { viewModel.setGuestDialerModeEnabled(true) },
                                 )
 
-                                callQueueState?.takeIf { !it.isFinished }?.let { queueState ->
+                                // Stays up after the last call for its outcome and the summary, until closed.
+                                callQueueState?.takeIf { it.active }?.let { queueState ->
                                     CallQueueBanner(
                                         state = queueState,
                                         onCallNext = {
@@ -1961,6 +2018,16 @@ fun MainPhoneScreen(
                                             Toast.makeText(context, "Scheduled 1h reminder & moved to next", Toast.LENGTH_SHORT).show()
                                         },
                                         onEndQueue = viewModel::endCallQueue,
+                                        onRecordOutcome = viewModel::recordQueueOutcome,
+                                        onShareSummary = { summary ->
+                                            val share = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, summary)
+                                            }
+                                            runCatching {
+                                                context.startActivity(Intent.createChooser(share, "Share call list summary"))
+                                            }
+                                        },
                                         defaultReminderDestination = settings.defaultReminderDestination,
                                         onRemindOneHourCalendar = {
                                             val target = viewModel.markCurrentInQueueRemindedAndAdvance()
@@ -2882,6 +2949,7 @@ fun MainPhoneScreen(
 
                                         PhoneTab.RECENTS -> RecentsScreen(
                                             groupedCalls = groupedCalls,
+                                            onFlashCall = ::flashCall,
                                             quickResponses = settings.quickResponses,
                                             onSendBatchText = { numbers, message ->
                                                 val canSend = androidx.core.content.ContextCompat.checkSelfPermission(
@@ -4691,6 +4759,7 @@ internal fun GooglePhoneSearchBar(
     onOpenReceiveUpiQr: (() -> Unit)? = null,
     onOpenHelplines: (() -> Unit)? = null,
     onOpenVoiceMemos: (() -> Unit)? = null,
+    onOpenSimToolbox: (() -> Unit)? = null,
     onOpenPaymentLedger: (() -> Unit)? = null,
     onOpenQuickSnippets: (() -> Unit)? = null,
     onOpenCallQueue: (() -> Unit)? = null,
@@ -4892,6 +4961,17 @@ internal fun GooglePhoneSearchBar(
                             onClick = {
                                 menuExpanded = false
                                 onOpenHelplines()
+                            },
+                        )
+                    }
+                    if (onOpenSimToolbox != null) {
+                        DropdownMenuItem(
+                            text = { Text("SIM toolbox") },
+                            leadingIcon = { Icon(Icons.Rounded.SimCard, contentDescription = null) },
+                            modifier = Modifier.testTag("overflow_sim_toolbox"),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenSimToolbox()
                             },
                         )
                     }
