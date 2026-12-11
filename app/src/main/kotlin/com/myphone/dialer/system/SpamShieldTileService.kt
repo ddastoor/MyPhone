@@ -8,7 +8,8 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
 import com.myphone.dialer.widget.FollowUpWidgetProvider
 import com.myphone.dialer.widget.SpeedDialWidgetProvider
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 /**
  * Quick Settings Tile toggling 60-minute Strict Focus / Unknown Shield mode.
@@ -33,17 +34,20 @@ class SpamShieldTileService : TileService() {
                     val nextActive = !currentlyActive
                     applyTileState(qsTile, nextActive)
                     val appContext = applicationContext
-                    app.container.appScope.launch {
-                        runCatchingLogged {
+                    runCatchingLogged {
+                        // Synchronous but on IO: DataStore runs an edit in its caller's context, so an edit
+                        // launched on Main deadlocks whenever the main thread is blocked; quick double taps
+                        // must also each see the previous toggle.
+                        runBlocking(Dispatchers.IO) {
                             app.container.settingsRepository.setStrictFocusShield(
                                 enabled = nextActive,
                                 durationMillis = STRICT_SHIELD_DURATION_MILLIS,
                             )
                         }
-                        AppShortcutsPublisher.publish(appContext)
-                        SpeedDialWidgetProvider.updateAll(appContext)
-                        FollowUpWidgetProvider.updateAll(appContext)
                     }
+                    AppShortcutsPublisher.publish(appContext)
+                    SpeedDialWidgetProvider.updateAll(appContext)
+                    FollowUpWidgetProvider.updateAll(appContext)
                 }
             }
         }

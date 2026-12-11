@@ -8,7 +8,8 @@ import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
 import com.myphone.dialer.widget.FollowUpWidgetProvider
 import com.myphone.dialer.widget.SpeedDialWidgetProvider
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 /**
  * Quick Settings Tile toggling a 30-minute Delivery / Ride Pass on or off so
@@ -44,17 +45,18 @@ class DeliveryPassTileService : TileService() {
                         remainingMinutes = remaining,
                     )
                     val appContext = applicationContext
-                    app.container.appScope.launch {
-                        runCatchingLogged {
+                    runCatchingLogged {
+                        // Synchronous on IO (see SpamShieldTileService): no Main-context DataStore edit.
+                        runBlocking(Dispatchers.IO) {
                             app.container.settingsRepository.setDeliveryPass(
                                 enabled = nextActive,
                                 durationMillis = DEFAULT_PASS_DURATION_MILLIS,
                             )
                         }
-                        AppShortcutsPublisher.publish(appContext)
-                        SpeedDialWidgetProvider.updateAll(appContext)
-                        FollowUpWidgetProvider.updateAll(appContext)
                     }
+                    AppShortcutsPublisher.publish(appContext)
+                    SpeedDialWidgetProvider.updateAll(appContext)
+                    FollowUpWidgetProvider.updateAll(appContext)
                 }
             }
         }

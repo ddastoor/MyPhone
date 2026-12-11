@@ -187,6 +187,13 @@ object WildcardPhoneMatcher {
     ): Boolean {
         if (normalizedPattern.isEmpty() || rawIncoming.isNullOrBlank()) return false
         val startsWithPlus = normalizedPattern.startsWith("+")
+        // A rule written without "+" is a domestic pattern (e.g. India's "140*" telemarketing series).
+        // A number dialled in international form from another country must not match it, otherwise
+        // "+1 404..." (Atlanta) or "+1 408..." (San Jose) would be blocked by "140*". Foreign numbers are
+        // matched only by "+"-prefixed rules.
+        // Exact numbers keep matching across formats (a blocked number stays blocked while roaming).
+        val isWildcard = normalizedPattern.any { it == '*' || it == '?' }
+        if (isWildcard && !startsWithPlus && isForeignInternationalNumber(rawIncoming, defaultCountryIso)) return false
         val candidates = PhoneNumberNormalizer.expandMatchCandidates(
             raw = rawIncoming,
             defaultCountryIso = defaultCountryIso,
@@ -194,5 +201,16 @@ object WildcardPhoneMatcher {
         )
         if (candidates.isEmpty()) return false
         return candidates.any { candidate -> matchesLiteralCandidate(normalizedPattern, candidate) }
+    }
+
+    private fun isForeignInternationalNumber(rawIncoming: String, defaultCountryIso: String): Boolean {
+        val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(rawIncoming)
+        val international = when {
+            sanitized.startsWith("+") -> sanitized.drop(1)
+            sanitized.startsWith("00") && sanitized.length >= 9 -> sanitized.drop(2)
+            else -> return false
+        }
+        val homeCode = PhoneNumberNormalizer.callingCodeForCountry(defaultCountryIso) ?: return false
+        return !international.startsWith(homeCode)
     }
 }
