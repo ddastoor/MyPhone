@@ -69,6 +69,8 @@ tags:
     commands:
       - pressKey: back
 # The closing dialog can briefly hide the main screen from Maestro: wait for the tabs.
+# The keyboard from the dialog's text fields can stay up over the tabs and dialpad button.
+- hideKeyboard
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
