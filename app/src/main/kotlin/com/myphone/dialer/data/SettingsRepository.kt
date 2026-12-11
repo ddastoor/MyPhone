@@ -151,6 +151,7 @@ data class AppSettings(
     val spamProtectionMode: SpamProtectionMode = SpamProtectionMode.WARN_ONLY,
     val strictTelemarketerScreening: Boolean = false,
     val hideBlockedAndSpamInAllRecents: Boolean = false,
+    val clientCallCalendarLogEnabled: Boolean = false,
     val outOfOfficeAutoReplyEnabled: Boolean = false,
     val drivingAutoReplyEnabled: Boolean = false,
     val autoTidyRecentsEnabled: Boolean = false,
@@ -425,6 +426,10 @@ class SettingsRepository(
 
     suspend fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) {
         updatePreference { it[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = enabled }
+    }
+
+    suspend fun setClientCallCalendarLogEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_CLIENT_CALL_CALENDAR_LOG] = enabled }
     }
 
     suspend fun setOutOfOfficeAutoReplyEnabled(enabled: Boolean) {
@@ -749,6 +754,7 @@ class SettingsRepository(
             prefs[KEY_SPAM_PROTECTION_MODE] = spamMode.name
             prefs[KEY_STRICT_TELEMARKETER_SCREENING] = dto.strictTelemarketerScreening
             prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = dto.hideBlockedAndSpamInAllRecents
+            prefs[KEY_CLIENT_CALL_CALENDAR_LOG] = dto.clientCallCalendarLogEnabled
             prefs[KEY_OUT_OF_OFFICE_AUTO_REPLY] = dto.outOfOfficeAutoReplyEnabled
             prefs[KEY_DRIVING_AUTO_REPLY] = dto.drivingAutoReplyEnabled
             prefs[KEY_AUTO_TIDY_RECENTS] = dto.autoTidyRecentsEnabled
@@ -905,6 +911,7 @@ class SettingsRepository(
             spamProtectionMode = spamMode,
             strictTelemarketerScreening = prefs[KEY_STRICT_TELEMARKETER_SCREENING] ?: false,
             hideBlockedAndSpamInAllRecents = prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] ?: false,
+            clientCallCalendarLogEnabled = prefs[KEY_CLIENT_CALL_CALENDAR_LOG] ?: false,
             outOfOfficeAutoReplyEnabled = prefs[KEY_OUT_OF_OFFICE_AUTO_REPLY] ?: false,
             drivingAutoReplyEnabled = prefs[KEY_DRIVING_AUTO_REPLY] ?: false,
             autoTidyRecentsEnabled = prefs[KEY_AUTO_TIDY_RECENTS] ?: false,
@@ -1009,6 +1016,7 @@ class SettingsRepository(
         private val KEY_SPAM_PROTECTION_MODE = stringPreferencesKey("spam_protection_mode")
         private val KEY_STRICT_TELEMARKETER_SCREENING = booleanPreferencesKey("strict_telemarketer_screening")
         private val KEY_HIDE_BLOCKED_SPAM_IN_ALL = booleanPreferencesKey("hide_blocked_and_spam_in_all_recents")
+        private val KEY_CLIENT_CALL_CALENDAR_LOG = booleanPreferencesKey("client_call_calendar_log_enabled")
         private val KEY_OUT_OF_OFFICE_AUTO_REPLY = booleanPreferencesKey("out_of_office_auto_reply_enabled")
         private val KEY_DRIVING_AUTO_REPLY = booleanPreferencesKey("driving_auto_reply_enabled")
         private val KEY_AUTO_TIDY_RECENTS = booleanPreferencesKey("auto_tidy_recents_enabled")

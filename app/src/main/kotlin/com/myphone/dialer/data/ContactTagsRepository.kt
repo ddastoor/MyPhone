@@ -255,6 +255,6 @@ class ContactTagsRepository(
 
     companion object {
         const val VIP_TAG = "VIP"
-        val PREDEFINED_TAGS: List<String> = listOf("VIP", "Family", "Work", "Doctor", "Delivery")
+        val PREDEFINED_TAGS: List<String> = listOf("VIP", "Family", "Work", "Client", "Doctor", "Delivery")
     }
 }

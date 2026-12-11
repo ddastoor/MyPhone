@@ -588,6 +588,53 @@ abstract class UiLayoutAuditTests {
         auditNow("Dialpad (very long number)")
     }
 
+    @Test
+    fun sendToContactDialog() {
+        val people = listOf(
+            com.myphone.dialer.data.PhoneContact(1, longName, listOf(com.myphone.dialer.data.ContactPhone("+447946095812"))),
+            com.myphone.dialer.data.PhoneContact(2, hindiName, listOf(com.myphone.dialer.data.ContactPhone("+919820011223"))),
+        )
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.components.SendToContactDialog(
+                    text = longNote,
+                    contacts = people,
+                    onSendSms = {},
+                    onSendWhatsApp = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        auditNow("Send to contact")
+    }
+
+    @Test
+    fun runningLate() {
+        val people = listOf(
+            com.myphone.dialer.data.PhoneContact(1, longName, listOf(com.myphone.dialer.data.ContactPhone("+447946095812"))),
+            com.myphone.dialer.data.PhoneContact(2, hindiName, listOf(com.myphone.dialer.data.ContactPhone("+919820011223"))),
+        )
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                androidx.compose.foundation.layout.Column {
+                    com.myphone.dialer.ui.components.RunningLateBanner(
+                        title = "Quarterly planning review with the regional sales leadership team",
+                        timeLabel = "4:30 PM",
+                        onTellThem = {},
+                        onDismiss = {},
+                    )
+                }
+                com.myphone.dialer.ui.components.RunningLateDialog(
+                    meetingTitle = "Quarterly planning review with the regional sales leadership team",
+                    recipients = people,
+                    onSend = { _, _ -> },
+                    onDismiss = {},
+                )
+            }
+        }
+        auditNow("Running late")
+    }
+
     @Suppress("unused")
     private val anyNode = SemanticsMatcher("any") { true }
 }

@@ -296,6 +296,35 @@ class PhoneInCallService : InCallService() {
                 }
             }
         }
+        if (app != null && settings?.clientCallCalendarLogEnabled == true && !isPrivateCall &&
+            removedSession != null && !removedSession.isFlashCall
+        ) {
+            logClientCallToCalendar(app, callId, removedSession)
+        }
+    }
+
+    /** Opt-in: a connected call with a contact tagged Client offers "Add to calendar" (worked out off the main thread). */
+    private fun logClientCallToCalendar(
+        app: MyPhoneApplication,
+        callId: String,
+        session: CallManager.CallSessionRecord,
+    ) {
+        val number = session.number.takeIf { it.isNotBlank() } ?: return
+        val connectedAt = session.connectTimeMillis.takeIf { it > 0L } ?: session.activeEnteredAtMillis
+        val endedAt = System.currentTimeMillis()
+        val context = applicationContext
+        Thread {
+            runCatchingLogged {
+                val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
+                val tags = app.container.contactTagsRepository.getTagsForNumber(number, defaultIso)
+                if (!ClientCallCalendarLogger.isClient(tags)) return@runCatchingLogged
+                val name = app.container.contactsRepository.lookupContactByNumber(number)?.displayName
+                val notes = app.container.callNotesRepository.getNotesSnapshot()
+                    .firstOrNull { it.sessionKey == callId }?.noteText
+                ClientCallCalendarLogger.entryFor(name, number, session.wasIncoming, connectedAt, endedAt, notes)
+                    ?.let { ClientCallCalendarLogger.notify(context, it) }
+            }
+        }.apply { name = "client-call-calendar" }.start()
     }
 
     @Suppress("DEPRECATION")

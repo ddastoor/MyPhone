@@ -703,6 +703,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _pendingSharedContact.value = null
     }
 
+    /** Text shared with "Send to contact", waiting for the user to pick who gets it. */
+    private val _pendingShareText = MutableStateFlow<String?>(null)
+    val pendingShareText: StateFlow<String?> = _pendingShareText.asStateFlow()
+
+    fun presentShareTextToContact(text: String) {
+        _pendingShareText.value = text
+    }
+
+    fun dismissShareTextToContact() {
+        _pendingShareText.value = null
+    }
+
     fun requestOpenVoiceMemosHub() {
         _openVoiceMemosRequested.value = true
     }
@@ -1218,6 +1230,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
+    }
+
+    fun setClientCallCalendarLogEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setClientCallCalendarLogEnabled(enabled)
     }
 
     fun setOutOfOfficeAutoReplyEnabled(enabled: Boolean) = viewModelScope.launch {

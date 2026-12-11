@@ -293,6 +293,7 @@ fun MainPhoneScreen(
     val todayCalendarEvents by viewModel.todayCalendarEvents.collectAsStateWithLifecycle()
     val recentCompletedCallFollowUp by viewModel.recentCompletedCallFollowUp.collectAsStateWithLifecycle()
     val pendingSharedContact by viewModel.pendingSharedContact.collectAsStateWithLifecycle()
+    val pendingShareText by viewModel.pendingShareText.collectAsStateWithLifecycle()
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -467,6 +468,18 @@ fun MainPhoneScreen(
     /** Double-call guard: the call waiting for "Call again?" (number, private, message). */
     var pendingDoubleCall by remember { mutableStateOf<PendingDoubleCallState?>(null) }
     var showSimToolbox by rememberSaveable { mutableStateOf(false) }
+    var showRunningLateDialog by rememberSaveable { mutableStateOf(false) }
+    var dismissedRunningLateEventId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Re-checked each minute so the banner appears 30 minutes before a meeting and goes after it starts.
+    val runningLateNow by produceState(System.currentTimeMillis()) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    val runningLateMeeting = remember(todayCalendarEvents, runningLateNow) {
+        com.myphone.dialer.domain.calendar.RunningLate.findSoonMeeting(todayCalendarEvents, runningLateNow)
+    }
     var simToolboxRunning by remember { mutableStateOf(emptySet<Pair<Int, SimCheck>>()) }
     var simToolboxResults by remember { mutableStateOf(emptyMap<Int, SimCheckResult>()) }
     var simToolboxCodesVersion by remember { mutableStateOf(0) }
@@ -1350,6 +1363,58 @@ fun MainPhoneScreen(
         BiometricHub.VOICE_MEMOS !in unlockedBiometricHubs
     val visibleVoiceNotes = if (isGlobalVoiceMemosLocked) emptyList() else voiceNotes
 
+    pendingShareText?.let { sharedText ->
+        com.myphone.dialer.ui.components.SendToContactDialog(
+            text = sharedText,
+            contacts = contacts,
+            onSendSms = { number ->
+                viewModel.dismissShareTextToContact()
+                com.myphone.dialer.domain.telecom.DirectChatHelper
+                    .buildSmsWithBodyIntent(rawNumber = number, message = sharedText, defaultCountryIso = defaultCountryIso)
+                    ?.let { sms -> runCatching { context.startActivity(sms) } }
+            },
+            onSendWhatsApp = { number ->
+                viewModel.dismissShareTextToContact()
+                com.myphone.dialer.domain.telecom.DirectChatHelper.launchWhatsAppWithMessage(
+                    context = context,
+                    rawNumber = number,
+                    message = sharedText,
+                    defaultCountryIso = defaultCountryIso,
+                )
+            },
+            onDismiss = viewModel::dismissShareTextToContact,
+        )
+    }
+
+    if (showRunningLateDialog) {
+        val meeting = runningLateMeeting
+        if (meeting == null) {
+            showRunningLateDialog = false
+        } else {
+            com.myphone.dialer.ui.components.RunningLateDialog(
+                meetingTitle = meeting.title,
+                recipients = remember(meeting, contacts) {
+                    com.myphone.dialer.domain.calendar.RunningLate.recipients(meeting, contacts)
+                },
+                onSend = { numbers, message ->
+                    showRunningLateDialog = false
+                    dismissedRunningLateEventId = meeting.eventId
+                    val canSend = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.SEND_SMS,
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (canSend) {
+                        sendBatchText(numbers, message)
+                    } else {
+                        pendingBatchText = numbers to message
+                        batchSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                    }
+                },
+                onDismiss = { showRunningLateDialog = false },
+            )
+        }
+    }
+
     if (showSimToolbox) {
         SimToolboxDialog(
             sims = simToolboxSims,
@@ -1505,6 +1570,7 @@ fun MainPhoneScreen(
                     onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
                     onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
                     onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onSetClientCallCalendarLogEnabled = viewModel::setClientCallCalendarLogEnabled,
                     onSetOutOfOfficeAutoReplyEnabled = viewModel::setOutOfOfficeAutoReplyEnabled,
                     onSetDrivingAutoReplyEnabled = viewModel::setDrivingAutoReplyEnabled,
                     onSetAutoTidyRecentsEnabled = viewModel::setAutoTidyRecentsEnabled,
@@ -2198,6 +2264,16 @@ fun MainPhoneScreen(
                                             }
                                         }
                                     }
+                                }
+
+                                runningLateMeeting?.takeIf { it.eventId != dismissedRunningLateEventId }?.let { meeting ->
+                                    com.myphone.dialer.ui.components.RunningLateBanner(
+                                        title = meeting.title.ifBlank { "Meeting" },
+                                        timeLabel = android.text.format.DateFormat.getTimeFormat(context)
+                                            .format(java.util.Date(meeting.beginMillis)),
+                                        onTellThem = { showRunningLateDialog = true },
+                                        onDismiss = { dismissedRunningLateEventId = meeting.eventId },
+                                    )
                                 }
 
                                 upcomingMeetingDialIn?.let { meeting ->

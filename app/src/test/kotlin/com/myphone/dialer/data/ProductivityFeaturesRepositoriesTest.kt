@@ -281,7 +281,7 @@ class ProductivityFeaturesRepositoriesTest {
     @Test
     fun `Feature 4 ContactTagsRepository manages predefined VIP and custom tags across number formats`() {
         assertEquals(
-            listOf("VIP", "Family", "Work", "Doctor", "Delivery"),
+            listOf("VIP", "Family", "Work", "Client", "Doctor", "Delivery"),
             ContactTagsRepository.PREDEFINED_TAGS,
         )
 

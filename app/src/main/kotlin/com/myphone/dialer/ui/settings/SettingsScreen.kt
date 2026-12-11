@@ -195,6 +195,7 @@ fun SettingsScreen(
     onSetSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
     onSetStrictTelemarketerScreening: (Boolean) -> Unit = {},
     onSetHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
+    onSetClientCallCalendarLogEnabled: (Boolean) -> Unit = {},
     onSetOutOfOfficeAutoReplyEnabled: (Boolean) -> Unit = {},
     onSetDrivingAutoReplyEnabled: (Boolean) -> Unit = {},
     onSetAutoTidyRecentsEnabled: (Boolean) -> Unit = {},
@@ -978,6 +979,18 @@ fun SettingsScreen(
                         checked = settings.outOfOfficeAutoReplyEnabled,
                         onCheckedChange = onSetOutOfOfficeAutoReplyEnabled,
                         switchModifier = Modifier.testTag("settings_out_of_office_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Client calls to Calendar",
+                        subtitle = "After a call with a contact tagged Client, a notification lets you add it to your calendar with the time, length and your notes",
+                        checked = settings.clientCallCalendarLogEnabled,
+                        onCheckedChange = onSetClientCallCalendarLogEnabled,
+                        switchModifier = Modifier.testTag("settings_client_call_calendar_switch"),
                     )
                     SettingsRowDivider()
                     SettingsNavRow(
