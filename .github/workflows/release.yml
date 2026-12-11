@@ -105,12 +105,11 @@ jobs:
             printf '%s' "$SIGNING_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
               --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
               --output "/tmp/key-main/${ENCRYPTED_KEY_PATH}" "$KEYSTORE_PATH"
-            cd /tmp/key-main
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add "$ENCRYPTED_KEY_PATH"
-            git commit -m "release: add encrypted MyPhone signing key (created by ${TAG} release)"
-            git push origin HEAD:main
+            git -C /tmp/key-main config user.name "github-actions[bot]"
+            git -C /tmp/key-main config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C /tmp/key-main add "$ENCRYPTED_KEY_PATH"
+            git -C /tmp/key-main commit -m "release: add encrypted MyPhone signing key (created by ${TAG} release)"
+            git -C /tmp/key-main push origin HEAD:main
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
           keytool -list -keystore "$KEYSTORE_PATH" -storepass:env SIGNING_PASSPHRASE -alias myphone >/dev/null
