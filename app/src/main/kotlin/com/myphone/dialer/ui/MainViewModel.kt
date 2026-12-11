@@ -1220,6 +1220,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
     }
 
+    fun setOutOfOfficeAutoReplyEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setOutOfOfficeAutoReplyEnabled(enabled)
+    }
+
     fun setDrivingAutoReplyEnabled(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setDrivingAutoReplyEnabled(enabled)
     }

@@ -10,6 +10,7 @@
     <string name="process_text_call_later_label">Call later</string>
     <string name="share_import_label">Import Contact</string>
     <string name="tile_spam_shield_label">Spam Shield</string>
+    <string name="tile_quiet_until_alarm_label">Quiet till alarm</string>
     <string name="tile_delivery_pass_label">Delivery Pass</string>
     <string name="tile_work_sim_quiet_label">Work SIM Quiet</string>
     <string name="tile_guest_dialer_label">Guest Dialer</string>

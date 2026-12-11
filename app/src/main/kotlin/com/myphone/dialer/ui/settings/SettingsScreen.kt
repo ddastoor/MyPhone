@@ -195,6 +195,7 @@ fun SettingsScreen(
     onSetSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
     onSetStrictTelemarketerScreening: (Boolean) -> Unit = {},
     onSetHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
+    onSetOutOfOfficeAutoReplyEnabled: (Boolean) -> Unit = {},
     onSetDrivingAutoReplyEnabled: (Boolean) -> Unit = {},
     onSetAutoTidyRecentsEnabled: (Boolean) -> Unit = {},
     onSetDoubleCallGuardEnabled: (Boolean) -> Unit = {},
@@ -732,6 +733,24 @@ fun SettingsScreen(
                         switchModifier = Modifier.testTag("strict_focus_shield_toggle"),
                     )
                     SettingsRowDivider()
+                    val quietContext = androidx.compose.ui.platform.LocalContext.current
+                    val quietUntil = remember(shieldActive) {
+                        com.myphone.dialer.system.QuietUntilAlarm.quietUntilMillis(quietContext)
+                    }
+                    SettingsNavRow(
+                        title = com.myphone.dialer.system.QuietUntilAlarm.label(quietContext, quietUntil),
+                        subtitle = "Strict Focus Shield until your next alarm (7:00 if none is set). Also a Quick Settings tile.",
+                        onClick = {
+                            val until = com.myphone.dialer.system.QuietUntilAlarm.start(quietContext)
+                            android.widget.Toast.makeText(
+                                quietContext,
+                                com.myphone.dialer.system.QuietUntilAlarm.label(quietContext, until),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        modifier = Modifier.testTag("settings_quiet_until_alarm"),
+                    )
+                    SettingsRowDivider()
                     SettingsSwitchRow(
                         title = "Focus Shield saved-contact reply",
                         subtitle = "Offer or send quick SMS reply when Strict Focus Shield silences a saved contact",
@@ -947,6 +966,18 @@ fun SettingsScreen(
                         checked = settings.drivingAutoReplyEnabled,
                         onCheckedChange = onSetDrivingAutoReplyEnabled,
                         switchModifier = Modifier.testTag("settings_driving_auto_reply_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Out-of-office auto-reply",
+                        subtitle = "When your calendar shows Out of office, Vacation or Leave, text saved contacts you miss that you're away until the date it ends",
+                        checked = settings.outOfOfficeAutoReplyEnabled,
+                        onCheckedChange = onSetOutOfOfficeAutoReplyEnabled,
+                        switchModifier = Modifier.testTag("settings_out_of_office_switch"),
                     )
                     SettingsRowDivider()
                     SettingsNavRow(
@@ -3028,11 +3059,11 @@ fun SettingsScreen(
 /** Words each Settings section is found by: its row titles and subtitles plus extra synonyms. */
 internal object SettingsSearchKeywords {
     const val SCREENING =
-        "block wildcard rules spam caller id stir shaken 140 1600 telemarketer hide blocked repeat caller schedule focus shield default phone role numbers manage exact patterns display network verification contact lookup info filter suspected calls auto reject failing protection mode strict breakthrough allow 2nd within min unknown 60m saved reply message app required ui enable service grant background"
+        "quiet until alarm bedtime night sleep block wildcard rules spam caller id stir shaken 140 1600 telemarketer hide blocked repeat caller schedule focus shield default phone role numbers manage exact patterns display network verification contact lookup info filter suspected calls auto reject failing protection mode strict breakthrough allow 2nd within min unknown 60m saved reply message app required ui enable service grant background"
     const val DISPLAY =
         "theme dark light system dynamic color material you wallpaper sort contacts first last name sync google contacts phone account migrate local choose match palette tools"
     const val SOUNDS =
-        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation voice message voice note audio clip recording driving car android auto bluetooth auto-reply auto tidy recents one-off clean declutter wrong number did you mean typo double call guard twice again repeat abroad roaming travel country code assisted dialing on hold reminder low battery dying"
+        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation voice message voice note audio clip recording out of office vacation leave away calendar driving car android auto bluetooth auto-reply auto tidy recents one-off clean declutter wrong number did you mean typo double call guard twice again repeat abroad roaming travel country code assisted dialing on hold reminder low battery dying"
     const val DEVICE =
         "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo exact alarm alarms autostart auto-start doze redial reminder reminders safe exit oem protection"
     const val INSIGHTS_VAULT =

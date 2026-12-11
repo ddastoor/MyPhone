@@ -1378,6 +1378,18 @@ fun MainPhoneScreen(
         )
     }
 
+    // Looking at Recents counts as seeing the missed calls: clear the notification and Android's count.
+    val missedClearLifecycle = LocalLifecycleOwner.current
+    DisposableEffect(missedClearLifecycle, selectedTab) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && selectedTab == PhoneTab.RECENTS) {
+                com.myphone.dialer.telecom.MissedCallNotifier.clear(context)
+            }
+        }
+        missedClearLifecycle.lifecycle.addObserver(observer)
+        onDispose { missedClearLifecycle.lifecycle.removeObserver(observer) }
+    }
+
     pendingDoubleCall?.let { pending ->
         AlertDialog(
             onDismissRequest = { pendingDoubleCall = null },
@@ -1493,6 +1505,7 @@ fun MainPhoneScreen(
                     onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
                     onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
                     onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onSetOutOfOfficeAutoReplyEnabled = viewModel::setOutOfOfficeAutoReplyEnabled,
                     onSetDrivingAutoReplyEnabled = viewModel::setDrivingAutoReplyEnabled,
                     onSetAutoTidyRecentsEnabled = viewModel::setAutoTidyRecentsEnabled,
                     onSetDoubleCallGuardEnabled = viewModel::setDoubleCallGuardEnabled,

@@ -191,6 +191,44 @@ class PhoneInCallService : InCallService() {
                 defaultCountryIso = defaultIso,
             )
         }
+        // Out-of-office auto-reply: the calendar says you're away; a saved contact gets "I'm away until …".
+        if (wasUnansweredRinging && app != null && settings != null &&
+            settings.outOfOfficeAutoReplyEnabled &&
+            app.container.calendarRepository.hasReadCalendarPermission() &&
+            !EmergencyCallGuard.shouldBypassBlocking(
+                this,
+                call.details,
+                removedSession?.number ?: call.details?.handle?.schemeSpecificPart,
+            )
+        ) {
+            val away = runCatchingLogged {
+                com.myphone.dialer.domain.calendar.OutOfOfficeDetector.findActiveAway(
+                    app.container.calendarRepository.queryTodayAndUpcomingEvents(),
+                )
+            }.getOrNull()
+            if (away != null && focusShieldNotifiedCallIds.add(callId)) {
+                val rawHandle = removedSession?.number?.takeIf { it.isNotBlank() }
+                    ?: call.details?.handle?.schemeSpecificPart
+                val defaultIso = app.container.settingsRepository.resolveDefaultCountryIso()
+                val matchedContact = app.container.contactsRepository.lookupContactByNumber(rawHandle)
+                val isSaved = matchedContact != null || app.container.contactsRepository.isSavedPhoneNumber(rawHandle)
+                FocusShieldReplyHelper.handleShieldedSavedContactCall(
+                    context = this,
+                    rawNumber = rawHandle,
+                    displayName = matchedContact?.displayName,
+                    replyMessage = com.myphone.dialer.domain.calendar.OutOfOfficeDetector.replyMessage(
+                        away,
+                        java.time.LocalDate.now(),
+                    ),
+                    strictFocusShieldActive = true,
+                    autoReplyEnabled = true,
+                    isSavedContact = isSaved,
+                    isSpam = removedSession?.spamAssessment?.isSpam == true || CallManager.isCallSpam(callId),
+                    isVipContact = false,
+                    defaultCountryIso = defaultIso,
+                )
+            }
+        }
         // Driving auto-reply: a saved contact you couldn't answer gets "Driving right now..." (once).
         if (wasUnansweredRinging && app != null && settings != null &&
             settings.drivingAutoReplyEnabled &&

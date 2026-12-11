@@ -316,6 +316,20 @@
             android:name=".telecom.CallbackReminderReceiver"
             android:exported="false" />
 
+        <!-- Android hands the missed-call notification to the default phone app (count only; the
+             notification itself is built from the call log). -->
+        <receiver
+            android:name=".telecom.MissedCallNotificationReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.action.SHOW_MISSED_CALLS_NOTIFICATION" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".telecom.MissedCallActionReceiver"
+            android:exported="false" />
+
         <!-- "SMS sent / failed" results for SMS MyPhone sends itself. -->
         <receiver
             android:name=".telecom.SmsSentReceiver"
@@ -412,6 +426,17 @@
             android:exported="true"
             android:icon="@drawable/ic_shield_tile"
             android:label="@string/tile_spam_shield_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".system.QuietUntilAlarmTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_shield_tile"
+            android:label="@string/tile_quiet_until_alarm_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
