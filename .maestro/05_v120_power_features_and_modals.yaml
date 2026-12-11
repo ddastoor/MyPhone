@@ -58,12 +58,14 @@ tags:
     element:
       id: "settings_whisper_pinned_note_switch"
     direction: DOWN
+    timeout: 45000
 - assertVisible:
     id: "settings_whisper_pinned_note_switch"
 - scrollUntilVisible:
     element:
       id: "settings_call_duration_nudge_row"
     direction: DOWN
+    timeout: 45000
 - assertVisible:
     id: "settings_call_duration_nudge_row"
 - scrollUntilVisible:
@@ -71,6 +73,7 @@ tags:
       id: "settings_my_card_row"
     direction: DOWN
     centerElement: true
+    timeout: 45000
 - tapOn:
     id: "settings_my_card_row"
 - assertVisible:
@@ -86,6 +89,7 @@ tags:
       id: "settings_work_sim_quiet_row"
     direction: DOWN
     centerElement: true
+    timeout: 45000
 - tapOn:
     id: "settings_work_sim_quiet_row"
 - assertVisible:

@@ -24,6 +24,11 @@ tags:
 - hideKeyboard
 - tapOn:
     id: "snippet_add_button"
+# The saved snippet is listed under the form: below the fold on a small phone.
+- scrollUntilVisible:
+    element: "••••R1ZM"
+    direction: DOWN
+    timeout: 10000
 - assertVisible: "••••R1ZM"
 - tapOn: "Reveal"
 - assertVisible: "27AABCU9603R1ZM"

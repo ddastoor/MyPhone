@@ -8,6 +8,12 @@ tags:
 - tapOn:
     id: "search_bar_lens_button"
 - assertVisible: "Google Lens Scan & Import"
+# Below the two Lens buttons on a small phone at large font sizes.
+- scrollUntilVisible:
+    element:
+      id: "lens_hub_paste_input"
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: "lens_hub_paste_input"
 - inputText: "Rohan Desai +919823456789 rohan@acme.in rohan@okicici"
