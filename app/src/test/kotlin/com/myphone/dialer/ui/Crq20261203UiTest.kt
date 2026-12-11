@@ -387,8 +387,8 @@ class Crq20261203UiTest {
 
             composeRule.waitUntil(3_000L) {
                 runCatching {
-                    composeRule.onNodeWithText("+919820417392").assertIsDisplayed()
-                    composeRule.onNodeWithText("+911409123456").assertIsDisplayed()
+                    composeRule.onNodeWithText("+91 98204 17392").assertIsDisplayed()
+                    composeRule.onNodeWithText("+91 140 912 3456").assertIsDisplayed()
                     composeRule.onNodeWithText("+1 (800) 555-9999").assertIsDisplayed()
                     true
                 }.getOrDefault(false)
@@ -398,16 +398,16 @@ class Crq20261203UiTest {
             vm.setHideBlockedAndSpamInAllRecents(true)
             composeRule.waitUntil(3_000L) {
                 runCatching {
-                    composeRule.onNodeWithText("+911409123456").assertDoesNotExist()
+                    composeRule.onNodeWithText("+91 140 912 3456").assertDoesNotExist()
                     composeRule.onNodeWithText("+1 (800) 555-9999").assertDoesNotExist()
                     true
                 }.getOrDefault(false)
             }
-            composeRule.onNodeWithText("+919820417392").assertIsDisplayed()
+            composeRule.onNodeWithText("+91 98204 17392").assertIsDisplayed()
 
             // Spam tab still shows +911409123456
             composeRule.onNodeWithTag("recents_filter_chip_spam").performScrollTo().performClick()
-            composeRule.onNodeWithText("+911409123456").assertIsDisplayed()
+            composeRule.onNodeWithText("+91 140 912 3456").assertIsDisplayed()
 
             // Blocked tab still shows +1 (800) 555-9999
             composeRule.onNodeWithTag("recents_filter_chip_blocked").performScrollTo().performClick()
@@ -628,7 +628,7 @@ class Crq20261203UiTest {
             // Inline contact suggestions MUST be completely absent from the Speed-Dial card
             composeRule.onNodeWithText("Ananya Sharma").assertDoesNotExist()
             composeRule.onNodeWithText("Vikram Patel").assertDoesNotExist()
-            composeRule.onNodeWithText("+919820417392").assertDoesNotExist()
+            composeRule.onNodeWithText("+91 98204 17392").assertDoesNotExist()
             composeRule.onNodeWithText("Suggested contacts").assertDoesNotExist()
 
             // "Select from contacts" button opens searchable contact picker

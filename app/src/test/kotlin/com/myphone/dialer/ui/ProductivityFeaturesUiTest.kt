@@ -29,6 +29,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -548,13 +549,15 @@ class ProductivityFeaturesUiTest {
         }
 
         composeRule.onNodeWithTag("favorite_occasion_badge_31", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Birthday tomorrow", useUnmergedTree = true).assertIsDisplayed()
+        // Shown on the badge and on the occasion card above the list.
+        composeRule.onAllNodesWithText("Birthday tomorrow", useUnmergedTree = true).onFirst().assertIsDisplayed()
         composeRule.onNodeWithTag("favorite_occasion_badge_32", useUnmergedTree = true).assertDoesNotExist()
 
         showInCall = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("incall_occasion_badge").assertIsDisplayed()
-        composeRule.onNodeWithText("Birthday tomorrow", useUnmergedTree = true).assertIsDisplayed()
+        // Shown on the badge and on the occasion card above the list.
+        composeRule.onAllNodesWithText("Birthday tomorrow", useUnmergedTree = true).onFirst().assertIsDisplayed()
 
         inCallOccasion = null
         composeRule.waitForIdle()

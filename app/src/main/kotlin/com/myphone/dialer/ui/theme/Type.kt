@@ -193,9 +193,9 @@ val TabularStatHeroStyle = TextStyle(
 val SectionOverlineStyle = TextStyle(
     fontFamily = AppFontFamily,
     fontWeight = FontWeight.SemiBold,
-    fontSize = 12.sp,
-    lineHeight = 16.sp,
-    letterSpacing = 0.6.sp,
+    fontSize = 13.sp,
+    lineHeight = 18.sp,
+    letterSpacing = 0.2.sp,
 )
 
 val DialKeySublabelStyle = TextStyle(

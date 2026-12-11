@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -352,7 +354,8 @@ class V120FeaturesUiTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Yesterday").assertIsDisplayed()
+        // The day header comes first; rows show "Yesterday" as their time too.
+        composeRule.onAllNodesWithText("Yesterday").onFirst().assertIsDisplayed()
 
         // Prepend a brand-new Today blocked call while the user is at the top of Recents
         val blockedEntry = CallLogEntry(
@@ -407,7 +410,8 @@ class V120FeaturesUiTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Mobile • ", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Mobile", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText(" • ", substring = true, useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("recent_sim_badge_51").assertIsDisplayed()
     }
 

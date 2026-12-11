@@ -9,8 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.view.ViewTreeObserver
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import java.util.Locale
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,7 +53,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.PhoneCallback
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BugReport
@@ -70,7 +73,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.KeyboardVoice
@@ -80,7 +82,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.automirrored.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
@@ -95,6 +96,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Voicemail
+import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -120,13 +122,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -140,26 +139,34 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myphone.dialer.BuildConfig
 import com.myphone.dialer.data.CalendarRepository
+import com.myphone.dialer.data.CallbackReminder
+import com.myphone.dialer.data.PaymentLedgerEntry
+import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.VaultBackupRepository
-import com.myphone.dialer.domain.export.VaultInventorySnapshot
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoiceNotesRepository
-import kotlin.math.abs
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.contacts.ContactRelationshipTimelineBuilder
 import com.myphone.dialer.domain.export.CallDossierFormatter
 import com.myphone.dialer.domain.export.DocumentShareHelper
+import com.myphone.dialer.domain.export.VaultInventorySnapshot
+import com.myphone.dialer.domain.notes.SmartNoteActionExtractor
+import com.myphone.dialer.domain.search.AppQuickActionId
+import com.myphone.dialer.domain.search.UniversalSearchResults
 import com.myphone.dialer.domain.telecom.BusinessCardOcrParser
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
@@ -172,52 +179,46 @@ import com.myphone.dialer.domain.telecom.PreCallContextHelper
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.system.AppShortcutsPublisher
-import com.myphone.dialer.telecom.DialerCallController
-import com.myphone.dialer.data.PaymentLedgerEntry
-import com.myphone.dialer.data.PaymentLedgerRepository
-import com.myphone.dialer.domain.contacts.ContactRelationshipTimelineBuilder
-import com.myphone.dialer.domain.notes.SmartNoteActionExtractor
-import com.myphone.dialer.domain.search.AppQuickActionId
-import com.myphone.dialer.domain.search.UniversalSearchResults
-import com.myphone.dialer.telecom.DailyDigestScheduler
-import com.myphone.dialer.telecom.SafeExitCallScheduler
-import com.myphone.dialer.ui.components.BestTimeFollowUpRow
-import com.myphone.dialer.ui.components.SecureWindowEffect
-import com.myphone.dialer.ui.components.findHostActivity
-import com.myphone.dialer.ui.components.DailyDigestPreviewDialog
-import com.myphone.dialer.ui.components.SafeExitCallDialog
 import com.myphone.dialer.system.BiometricHub
 import com.myphone.dialer.system.BiometricPrivacyHelper
+import com.myphone.dialer.system.runCatchingLogged
+import com.myphone.dialer.telecom.CallbackReminderScheduler
+import com.myphone.dialer.telecom.DailyDigestScheduler
+import com.myphone.dialer.telecom.DialerCallController
+import com.myphone.dialer.telecom.SafeExitCallScheduler
 import com.myphone.dialer.ui.blocking.BlockedNumbersScreen
 import com.myphone.dialer.ui.components.ActionPopupCardDialog
 import com.myphone.dialer.ui.components.ActionPopupItem
 import com.myphone.dialer.ui.components.AutoRedialDialog
+import com.myphone.dialer.ui.components.BestTimeFollowUpRow
 import com.myphone.dialer.ui.components.CallCalendarActionDialog
 import com.myphone.dialer.ui.components.CallCalendarActionRequest
 import com.myphone.dialer.ui.components.CallQueueBanner
 import com.myphone.dialer.ui.components.CallQueueBuilderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.ContactCallPrefsDialog
+import com.myphone.dialer.ui.components.DailyDigestPreviewDialog
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
-import com.myphone.dialer.ui.components.GuestDialerOverlayScreen
-import com.myphone.dialer.ui.components.QuickSnippetsDialog
-import com.myphone.dialer.ui.components.SmartNoteActionChipsRow
-import com.myphone.dialer.ui.components.TalkingPointsDialog
-import com.myphone.dialer.data.CallbackReminder
-import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.ui.components.GoogleLensScanDialog
+import com.myphone.dialer.ui.components.GuestDialerOverlayScreen
 import com.myphone.dialer.ui.components.HelplineIvrDialog
 import com.myphone.dialer.ui.components.MyCardEditDialog
 import com.myphone.dialer.ui.components.PaymentLedgerDialog
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
+import com.myphone.dialer.ui.components.QuickSnippetsDialog
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
+import com.myphone.dialer.ui.components.SafeExitCallDialog
 import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.SecureWindowEffect
 import com.myphone.dialer.ui.components.SendMyInfoDialog
 import com.myphone.dialer.ui.components.SharedContactImportDialog
+import com.myphone.dialer.ui.components.SmartNoteActionChipsRow
 import com.myphone.dialer.ui.components.StatusPillBadge
+import com.myphone.dialer.ui.components.TalkingPointsDialog
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.UpiAppPickerDialog
 import com.myphone.dialer.ui.components.VoiceMemosDialog
+import com.myphone.dialer.ui.components.findHostActivity
 import com.myphone.dialer.ui.dialpad.DialpadSheet
 import com.myphone.dialer.ui.incall.InCallActivity
 import com.myphone.dialer.ui.insights.CallInsightsScreen
@@ -236,8 +237,11 @@ import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.ui.theme.withTabularNumerals
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.myphone.dialer.system.runCatchingLogged
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.abs
 
 private data class PendingUndoDialState(
     val token: Long,
@@ -2585,8 +2589,9 @@ fun MainPhoneScreen(
                                             val selected = selectedTab == tab
                                             val icon = when (tab) {
                                                 PhoneTab.FAVORITES -> if (selected) Icons.Rounded.Star else Icons.Rounded.StarOutline
-                                                PhoneTab.RECENTS -> Icons.Rounded.History
-                                                PhoneTab.CONTACTS -> Icons.Rounded.Contacts
+                                                // Filled when selected, outlined otherwise, like Favorites' star.
+                                                PhoneTab.RECENTS -> if (selected) Icons.Rounded.WatchLater else Icons.Outlined.Schedule
+                                                PhoneTab.CONTACTS -> if (selected) Icons.Rounded.Contacts else Icons.Outlined.Contacts
                                                 PhoneTab.VOICEMAIL -> Icons.Rounded.Voicemail
                                             }
                                             NavigationBarItem(
@@ -4686,16 +4691,20 @@ internal fun GooglePhoneSearchBar(
                         .testTag("search_bar_lens_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CameraAlt,
+                        imageVector = Icons.Outlined.CameraAlt,
                         contentDescription = "Scan with Google Lens",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "More options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 DropdownMenu(
                     expanded = menuExpanded,

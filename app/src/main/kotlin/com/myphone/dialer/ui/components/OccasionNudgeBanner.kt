@@ -21,8 +21,10 @@ import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -36,11 +38,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.myphone.dialer.ui.theme.ProportionalNumeralsFontFeature
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.contacts.UpcomingContactOccasion
 import com.myphone.dialer.domain.telecom.DirectChatHelper
+import com.myphone.dialer.ui.theme.ProportionalNumeralsFontFeature
 import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 
@@ -57,131 +59,123 @@ fun OccasionNudgeBanner(
     val context = LocalContext.current
     val dark = isAppDarkSurface()
 
+    val shown = occasions.take(3)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("occasion_nudge_section"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(SegmentedListGap),
     ) {
-        occasions.take(3).forEach { occasion ->
+        shown.forEachIndexed { index, occasion ->
             val wishMessage = ContactOccasionEvaluator.buildWishMessage(
                 displayName = occasion.contact.displayName,
                 kind = occasion.match.kind,
                 daysUntil = occasion.match.daysUntil,
             )
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = segmentedListShape(index, shown.size),
                 color = if (dark) {
-                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
                 } else {
-                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.44f)
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
                 },
-                border = myPhoneSubtleBorder(MaterialTheme.colorScheme.secondary.copy(alpha = if (dark) 0.34f else 0.22f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("occasion_nudge_card_${occasion.contact.id}"),
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Cake,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = occasion.contact.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${occasion.match.label} • ${PhoneDisplayFormatter.formatNumberForDisplay(occasion.contact.primaryNumber)}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = ProportionalNumeralsFontFeature),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (onDismissOccasion != null) {
-                            IconButton(
-                                onClick = { onDismissOccasion(occasion.dismissKey) },
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .testTag("occasion_dismiss_${occasion.contact.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Dismiss occasion nudge",
-                                    modifier = Modifier.size(15.dp),
+                        Icon(
+                            imageVector = Icons.Rounded.Cake,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = occasion.contact.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = occasion.match.label,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = ProportionalNumeralsFontFeature),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    FilledTonalIconButton(
+                        onClick = { onCallNumber(occasion.contact.primaryNumber) },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = if (dark) 0.25f else 0.9f),
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("occasion_call_${occasion.contact.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = "Call ${occasion.contact.displayName}",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (onSendWish != null) {
+                                onSendWish(occasion.contact, wishMessage)
+                            } else {
+                                DirectChatHelper.launchWhatsAppWithMessage(
+                                    context = context,
+                                    rawNumber = occasion.contact.primaryNumber,
+                                    message = wishMessage,
+                                    defaultCountryIso = defaultCountryIso,
                                 )
                             }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = if (dark) 0.25f else 0.9f),
+                            contentColor = MaterialTheme.colorScheme.tertiary,
+                        ),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("occasion_whatsapp_wish_${occasion.contact.id}"),
                     ) {
-                        FilledTonalButton(
-                            onClick = { onCallNumber(occasion.contact.primaryNumber) },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Chat,
+                            contentDescription = "Send ${occasion.contact.displayName} a WhatsApp wish",
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    if (onDismissOccasion != null) {
+                        IconButton(
+                            onClick = { onDismissOccasion(occasion.dismissKey) },
                             modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .testTag("occasion_call_${occasion.contact.id}"),
+                                .size(40.dp)
+                                .testTag("occasion_dismiss_${occasion.contact.id}"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Call,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss occasion nudge",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier.size(18.dp),
                             )
-                            Spacer(Modifier.width(5.dp))
-                            Text("Call", style = MaterialTheme.typography.labelMedium)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                if (onSendWish != null) {
-                                    onSendWish(occasion.contact, wishMessage)
-                                } else {
-                                    DirectChatHelper.launchWhatsAppWithMessage(
-                                        context = context,
-                                        rawNumber = occasion.contact.primaryNumber,
-                                        message = wishMessage,
-                                        defaultCountryIso = defaultCountryIso,
-                                    )
-                                }
-                            },
-                            shape = CircleShape,
-                            border = myPhoneSubtleBorder(MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .testTag("occasion_whatsapp_wish_${occasion.contact.id}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Chat,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text("WhatsApp Wish", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

@@ -22,7 +22,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myphone.dialer.ui.theme.AvatarPalette
+import com.myphone.dialer.ui.theme.AvatarPaletteDark
 import com.myphone.dialer.ui.theme.InCallStatusAccent
+import com.myphone.dialer.ui.theme.callBlockedColor
+import com.myphone.dialer.ui.theme.isAppDarkSurface
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -41,14 +44,16 @@ fun ContactAvatar(
             modifier = modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.errorContainer)
-                .border(0.75.dp, MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.16f), CircleShape),
+                // Neutral disc: the red "Spam" pill and amber name already say it; three alarm colours
+                // on one row was noise.
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Block,
                 contentDescription = "Blocked",
-                tint = MaterialTheme.colorScheme.onErrorContainer,
+                tint = callBlockedColor(),
                 modifier = Modifier.size(size * 0.5f),
             )
         }
@@ -56,8 +61,10 @@ fun ContactAvatar(
     }
 
     val key = displayName?.takeIf { it.isNotBlank() } ?: number
-    val paletteIndex = Math.floorMod(key.hashCode(), AvatarPalette.size)
-    val (bg, fg) = AvatarPalette[paletteIndex]
+    // The call screen (halo avatar) is always white, whatever the app theme.
+    val palette = if (isAppDarkSurface() && !showHaloRing) AvatarPaletteDark else AvatarPalette
+    val paletteIndex = Math.floorMod(key.hashCode(), palette.size)
+    val (bg, fg) = palette[paletteIndex]
     val initial = displayName?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
 
     val avatarContent: @Composable (Modifier) -> Unit = { circleModifier ->
@@ -124,8 +131,23 @@ object PhoneDisplayFormatter {
 
     private val NANP_COUNTRIES = setOf("US", "CA")
 
+    /** Formatting runs for every visible row on every scroll: remember recent results. */
+    private const val FORMAT_CACHE_SIZE = 512
+    private val formatCache = object : LinkedHashMap<String, String>(FORMAT_CACHE_SIZE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > FORMAT_CACHE_SIZE
+    }
+
     fun formatNumberForDisplay(raw: String, countryIso: String = homeCountryIso): String {
         val country = countryIso.trim().uppercase(Locale.ROOT).ifEmpty { homeCountryIso }
+        val key = "$country|$raw"
+        synchronized(formatCache) { formatCache[key] }?.let { return it }
+        val formatted = formatUncached(raw, country)
+        synchronized(formatCache) { formatCache[key] = formatted }
+        return formatted
+    }
+
+    private fun formatUncached(raw: String, country: String): String {
         val trimmed = raw.trim()
         val digits = trimmed.filter { it in '0'..'9' }
         return when {
@@ -143,6 +165,12 @@ object PhoneDisplayFormatter {
                 digits.length >= 6 && trimmed.all { it.isDigit() || it in " ()-" } ->
                 runCatching { android.telephony.PhoneNumberUtils.formatNumber(trimmed, country) }
                     .getOrNull() ?: trimmed
+            // International numbers in their country's grouping: "+91 98200 11223", "+44 20 7946 0958".
+            trimmed.startsWith("+") && digits.length in 8..15 && trimmed.drop(1).all { it.isDigit() || it in " ()-" } ->
+                runCatching { android.telephony.PhoneNumberUtils.formatNumber(trimmed, country) }
+                    .getOrNull()
+                    ?.takeIf { formatted -> formatted.filter { it in '0'..'9' } == digits }
+                    ?: trimmed
             else -> trimmed
         }
     }

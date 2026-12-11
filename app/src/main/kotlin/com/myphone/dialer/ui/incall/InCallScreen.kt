@@ -22,6 +22,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,11 +44,15 @@ import androidx.compose.material.icons.automirrored.rounded.CallMerge
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AddIcCall
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Edit
@@ -56,13 +61,7 @@ import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -70,6 +69,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapCalls
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -98,15 +99,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -122,13 +121,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.QuickSnippet
 import com.myphone.dialer.data.ReminderDestination
@@ -144,6 +145,7 @@ import com.myphone.dialer.domain.telecom.NumberRiskLevel
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
+import com.myphone.dialer.system.runCatchingLogged
 import com.myphone.dialer.telecom.AudioRouteOption
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.ui.components.ContactAvatar
@@ -172,16 +174,17 @@ import com.myphone.dialer.ui.theme.InCallSwipeAnswerTrackTint
 import com.myphone.dialer.ui.theme.InCallSwipeDeclineTrackTint
 import com.myphone.dialer.ui.theme.InCallSwipePuckContainer
 import com.myphone.dialer.ui.theme.InCallSwipeTrackContainer
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.SpamHighContainer
 import com.myphone.dialer.ui.theme.SpamHighOnContainer
 import com.myphone.dialer.ui.theme.SpamWarningContainer
 import com.myphone.dialer.ui.theme.SpamWarningOnContainer
 import com.myphone.dialer.ui.theme.TabularDialKeyStyle
-import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneCardBorder
 import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.ui.theme.withTabularNumerals
-import com.myphone.dialer.system.runCatchingLogged
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private data class IvrKey(
     val digit: Char,
@@ -412,10 +415,14 @@ fun InCallScreen(
                 ) {
                     // Upper/middle content scrolls cleanly when Context Card + Talking Points + banners
                     // grow tall, while pinning the bottom call controls & Red Hang-Up button permanently.
-                    Column(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxWidth(),
+                    ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
                             .verticalScroll(upperScrollState)
                             .testTag("incall_scrollable_content"),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1141,7 +1148,7 @@ fun InCallScreen(
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1150,10 +1157,10 @@ fun InCallScreen(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            imageVector = Icons.Rounded.CheckBox,
+                                            imageVector = Icons.Rounded.Checklist,
                                             contentDescription = null,
                                             tint = InCallStatusAccent,
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(16.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
@@ -1164,16 +1171,18 @@ fun InCallScreen(
                                         )
                                     }
                                     if (onAddTalkingPoint != null) {
-                                        Text(
-                                            text = "+ Add",
-                                            color = InCallStatusAccent,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier
-                                                .clickable { showAddTalkingPointDialog = true }
-                                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                                                .testTag("incall_talking_point_add_trigger"),
-                                        )
+                                        TextButton(
+                                            onClick = { showAddTalkingPointDialog = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                            modifier = Modifier.testTag("incall_talking_point_add_trigger"),
+                                        ) {
+                                            Text(
+                                                text = "+ Add",
+                                                color = InCallStatusAccent,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
                                     }
                                 }
                                 talkingPoints.forEach { point ->
@@ -1203,6 +1212,7 @@ fun InCallScreen(
                                             text = point.text,
                                             color = if (point.checked) InCallOnBackgroundSecondary else InCallOnBackground,
                                             style = MaterialTheme.typography.bodySmall,
+                                            textDecoration = if (point.checked) TextDecoration.LineThrough else null,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1287,9 +1297,7 @@ fun InCallScreen(
                                             if (sent.isNotEmpty()) dtmfSequence += sent
                                             dismissedOtpCode = extractedOtp
                                         },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("incall_otp_send_digits"),
+                                        modifier = Modifier.testTag("incall_otp_send_digits"),
                                     ) {
                                         Text(
                                             text = "Send $extractedOtp",
@@ -1300,6 +1308,7 @@ fun InCallScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                    Spacer(Modifier.weight(1f))
                                     Surface(
                                         shape = CircleShape,
                                         color = InCallStatusAccent.copy(alpha = 0.10f),
@@ -1341,11 +1350,24 @@ fun InCallScreen(
 
                     Spacer(Modifier.height(12.dp))
                     }
+                    // More below: fade the bottom edge instead of cutting cards off flat.
+                    if (upperScrollState.canScrollForward) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(28.dp)
+                                .background(
+                                    Brush.verticalGradient(listOf(Color.Transparent, InCallBackgroundTop)),
+                                ),
+                        )
+                    }
+                    }
 
                     if (upperScrollState.canScrollForward || upperScrollState.canScrollBackward) {
                         HorizontalDivider(
                             thickness = 0.75.dp,
-                            color = InCallOnBackground.copy(alpha = 0.08f),
+                            color = InCallOnBackground.copy(alpha = 0.14f),
                         )
                     }
 
@@ -1356,7 +1378,12 @@ fun InCallScreen(
                             onClick = { showQuickReplies = true },
                             modifier = Modifier.testTag("incall_quick_reply_button"),
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.Message, contentDescription = null, tint = InCallOnBackground)
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Message,
+                                contentDescription = null,
+                                tint = InCallOnBackgroundSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
                             Spacer(Modifier.width(8.dp))
                             Text("Message", color = InCallOnBackground)
                         }

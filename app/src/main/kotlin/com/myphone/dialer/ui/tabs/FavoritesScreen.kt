@@ -3,8 +3,8 @@ package com.myphone.dialer.ui.tabs
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +36,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -61,11 +62,14 @@ import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.contacts.UpcomingContactOccasion
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
+import com.myphone.dialer.ui.components.NoBorder
 import com.myphone.dialer.ui.components.OccasionNudgeBanner
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.SegmentedListGap
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.segmentedListShape
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
@@ -192,6 +196,7 @@ fun FavoritesScreen(
                     title = "Favorites",
                     actionLabel = "Add",
                     onAction = { showAddFavoriteDialog = true },
+                    modifier = Modifier.padding(start = 12.dp),
                 )
             }
 
@@ -326,64 +331,76 @@ fun FavoritesScreen(
 
             if (frequentContacts.isNotEmpty()) {
                 item {
-                    Spacer(Modifier.height(4.dp))
-                    SectionOverlineHeader(title = "Frequents")
+                    SectionOverlineHeader(
+                        title = "Frequents",
+                        modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+                    )
                 }
-                items(frequentContacts, key = { it.id }) { contact ->
-                    val freqInteraction = remember { MutableInteractionSource() }
-                    TonalSurfaceCard(
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tactilePress(freqInteraction)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable(
-                                interactionSource = freqInteraction,
-                                indication = LocalIndication.current,
-                            ) { onOpenContactDetail(contact) },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ContactAvatar(
-                                displayName = contact.displayName,
-                                number = contact.primaryNumber,
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = contact.displayName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
-                                    style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                val freqOccasion = ContactOccasionEvaluator.evaluateContact(contact, occasionToday)
-                                if (freqOccasion != null) {
-                                    Spacer(Modifier.height(3.dp))
-                                    StatusPillBadge(
-                                        text = freqOccasion.label,
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.testTag("favorite_occasion_badge_${contact.id}"),
-                                    )
-                                }
-                            }
-                            FilledTonalIconButton(
-                                onClick = { onCallNumber(contact.primaryNumber) },
-                                modifier = Modifier.size(38.dp),
+                // One grouped block: the rows share rounded ends with small gaps between them.
+                item(key = "frequents_group") {
+                    Column(verticalArrangement = Arrangement.spacedBy(SegmentedListGap)) {
+                        frequentContacts.forEachIndexed { index, contact ->
+                            val freqInteraction = remember(contact.id) { MutableInteractionSource() }
+                            val rowShape = segmentedListShape(index, frequentContacts.size)
+                            TonalSurfaceCard(
+                                shape = rowShape,
+                                border = NoBorder,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tactilePress(freqInteraction)
+                                    .clip(rowShape)
+                                    .clickable(
+                                        interactionSource = freqInteraction,
+                                        indication = LocalIndication.current,
+                                    ) { onOpenContactDetail(contact) },
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Call,
-                                    contentDescription = "Call ${contact.displayName}",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(19.dp),
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ContactAvatar(
+                                        displayName = contact.displayName,
+                                        number = contact.primaryNumber,
+                                    )
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = contact.displayName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
+                                            style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        val freqOccasion = ContactOccasionEvaluator.evaluateContact(contact, occasionToday)
+                                        if (freqOccasion != null) {
+                                            Spacer(Modifier.height(3.dp))
+                                            StatusPillBadge(
+                                                text = freqOccasion.label,
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.testTag("favorite_occasion_badge_${contact.id}"),
+                                            )
+                                        }
+                                    }
+                                    FilledTonalIconButton(
+                                        onClick = { onCallNumber(contact.primaryNumber) },
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                            contentColor = MaterialTheme.colorScheme.primary,
+                                        ),
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Call,
+                                            contentDescription = "Call ${contact.displayName}",
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

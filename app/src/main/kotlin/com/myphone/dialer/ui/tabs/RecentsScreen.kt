@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
@@ -83,8 +85,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +97,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -143,19 +146,23 @@ import com.myphone.dialer.ui.components.CallbackReminderDialog
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.DirectChatChooserDialog
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
+import com.myphone.dialer.ui.components.NoBorder
 import com.myphone.dialer.ui.components.OccasionNudgeBanner
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.PreCallContextDialog
 import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.SegmentedListGap
+import com.myphone.dialer.ui.components.SegmentedListOuterRadius
 import com.myphone.dialer.ui.components.SmartNoteActionChipsRow
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.VideoCallChooserDialog
 import com.myphone.dialer.ui.components.rememberVideoCallUiLauncher
+import com.myphone.dialer.ui.components.segmentedListShape
 import com.myphone.dialer.ui.components.tactilePress
-import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.NumberLabelStyle
+import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.callBlockedColor
 import com.myphone.dialer.ui.theme.callIncomingColor
@@ -379,9 +386,8 @@ fun RecentsScreen(
 
             if (isDeliveryPassActive) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.62f),
-                    border = myPhoneSubtleBorder(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(SegmentedListOuterRadius),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -414,7 +420,7 @@ fun RecentsScreen(
                             )
                             Text(
                                 text = "Unknown & bridge numbers ring through automatically",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                             )
                         }
@@ -586,7 +592,13 @@ fun RecentsScreen(
 
             if (groupedCalls.isEmpty()) {
                 EmptyStatePlaceholder(
-                    icon = Icons.Rounded.History,
+                    icon = when (activeFilter) {
+                        RecentsFilter.BLOCKED -> Icons.Rounded.Block
+                        RecentsFilter.SPAM -> Icons.Rounded.Report
+                        RecentsFilter.STARRED -> Icons.Rounded.StarOutline
+                        RecentsFilter.MISSED -> Icons.AutoMirrored.Rounded.CallMissed
+                        else -> Icons.Rounded.History
+                    },
                     title = when (activeFilter) {
                         RecentsFilter.BLOCKED -> "No blocked calls yet"
                         RecentsFilter.SPAM -> "No spam calls yet"
@@ -656,7 +668,7 @@ fun RecentsScreen(
                     sections.forEach { (sectionTitle, sectionItems) ->
                         if (sectionItems.isNotEmpty()) {
                             item(key = "header_$sectionTitle") { SectionHeader(sectionTitle) }
-                            items(sectionItems, key = { it.key }) { item ->
+                            itemsIndexed(sectionItems, key = { _, it -> it.key }) { index, item ->
                                 val rowVoiceNotes = voiceNotesByRowKey[item.key].orEmpty()
                                 val isRecordingRow = isRecordingForGroup(item)
                                 val isStarredRow = StarredCallsRepository.isAnyEntryStarred(
@@ -671,6 +683,8 @@ fun RecentsScreen(
                                 )
                                 RecentCallRow(
                                     item = item,
+                                    modifier = Modifier.animateItem(),
+                                    shape = segmentedListShape(index, sectionItems.size),
                                     selected = actionModalKey == item.key,
                                     onRowClick = { actionModalKey = item.key },
                                     onCall = { onCallNumber(item.primaryEntry.number) },
@@ -1978,7 +1992,7 @@ private fun ActiveRemindersSection(
 private fun SectionHeader(title: String) {
     SectionOverlineHeader(
         title = title,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier = Modifier.padding(start = 28.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
     )
 }
 
@@ -1987,6 +2001,8 @@ private fun SectionHeader(title: String) {
 private fun RecentCallRow(
     item: GroupedCallLogItem,
     selected: Boolean,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(SegmentedListOuterRadius),
     onRowClick: () -> Unit,
     onCall: () -> Unit,
     rowVoiceNotes: List<VoiceCallNote> = emptyList(),
@@ -2019,16 +2035,16 @@ private fun RecentCallRow(
     val rowInteraction = remember { MutableInteractionSource() }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp),
+            .padding(horizontal = 16.dp, vertical = SegmentedListGap / 2),
     ) {
         TonalSurfaceCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("recent_row_${entry.id}")
                 .tactilePress(rowInteraction, pressedScale = 0.985f)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(shape)
                 .clickable(
                     interactionSource = rowInteraction,
                     indication = LocalIndication.current,
@@ -2038,9 +2054,9 @@ private fun RecentCallRow(
             border = if (selected) {
                 myPhoneSubtleBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), width = 1.dp)
             } else {
-                null
+                NoBorder
             },
-            shape = RoundedCornerShape(18.dp),
+            shape = shape,
         ) {
             Row(
                 modifier = Modifier
@@ -2074,7 +2090,7 @@ private fun RecentCallRow(
                             Icon(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = "Starred call",
-                                tint = Color(0xFFF59E0B),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .size(16.dp)
                                     .testTag("recent_starred_badge_${entry.id}"),
@@ -2110,38 +2126,44 @@ private fun RecentCallRow(
                                 modifier = Modifier.size(15.dp),
                             )
                             Spacer(Modifier.width(5.dp))
-                            val subtitle = buildString {
+                            // The reason / label may be cut ("Telemarketer series…"); the time never is.
+                            val subtitlePrefix = buildString {
                                 if (!entry.blockReasonLabel.isNullOrBlank()) {
                                     append(entry.blockReasonLabel)
-                                    append(" • ")
                                 } else if (!entry.cachedName.isNullOrBlank()) {
                                     append(entry.numberLabel?.takeIf { it.isNotBlank() } ?: "Mobile")
-                                    append(" • ")
                                 } else if (!entry.geocodedLocation.isNullOrBlank()) {
                                     append(entry.geocodedLocation)
-                                    append(" • ")
                                 } else {
                                     val offlineRegion = DialpadNumberInspector.inspect(entry.number, defaultCountryIso)?.regionLabel
                                     if (!offlineRegion.isNullOrBlank()) {
                                         append(offlineRegion)
-                                        append(" • ")
-                                    }
+                                        }
                                 }
-                                append(
-                                    PhoneDisplayFormatter.formatRelativeTimestamp(
-                                        entry.timestampMillis,
-                                        is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current),
-                                        nowMillis = LocalRecentsNowMillis.current.takeIf { it > 0L }
-                                            ?: System.currentTimeMillis(),
-                                    ),
+                            }
+                            val timestampText = PhoneDisplayFormatter.formatRelativeTimestamp(
+                                entry.timestampMillis,
+                                is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current),
+                                nowMillis = LocalRecentsNowMillis.current.takeIf { it > 0L }
+                                    ?: System.currentTimeMillis(),
+                            )
+                            if (subtitlePrefix.isNotEmpty()) {
+                                Text(
+                                    text = subtitlePrefix,
+                                    style = NumberLabelStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
                             }
                             Text(
-                                text = subtitle,
+                                // The separator travels with the time: a cut-off label drops trailing spaces.
+                                text = if (subtitlePrefix.isNotEmpty()) " • $timestampText" else timestampText,
                                 style = NumberLabelStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
                             )
                         }
                         if (entry.isSpamEntry) {

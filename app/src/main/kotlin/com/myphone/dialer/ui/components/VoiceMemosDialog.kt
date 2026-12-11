@@ -148,7 +148,6 @@ fun VoiceMemosDialog(
                         val isPlaying = playingVoiceNoteId == note.id
                         TonalSurfaceCard(
                             shape = RoundedCornerShape(16.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("hub_voice_note_card_${note.id}"),

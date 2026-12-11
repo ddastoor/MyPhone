@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -87,6 +88,7 @@ import com.myphone.dialer.ui.tabs.ContactsScreen
 import com.myphone.dialer.ui.tabs.FavoritesScreen
 import com.myphone.dialer.ui.tabs.RecentsScreen
 import com.myphone.dialer.ui.tabs.VoicemailScreen
+import com.myphone.dialer.ui.theme.AppFontFamily
 import com.myphone.dialer.ui.theme.AvatarPalette
 import com.myphone.dialer.ui.theme.DialKeySublabelStyle
 import com.myphone.dialer.ui.theme.GoogleSurfaceContainerHighestDark
@@ -106,7 +108,6 @@ import com.myphone.dialer.ui.theme.MyPhoneTypography
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularDialKeyStyle
 import com.myphone.dialer.ui.theme.TabularDisplayStyle
-import com.myphone.dialer.ui.theme.AppFontFamily
 import com.myphone.dialer.ui.theme.TabularFontFeature
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.TabularNumeralStyle
@@ -210,7 +211,7 @@ class TypographyAndUiPolishTest {
 
         assertEquals(AppFontFamily, SectionOverlineStyle.fontFamily)
         assertEquals(FontWeight.SemiBold, SectionOverlineStyle.fontWeight)
-        assertEquals(0.6.sp, SectionOverlineStyle.letterSpacing)
+        assertEquals(0.2.sp, SectionOverlineStyle.letterSpacing)
 
         assertEquals(AppFontFamily, DialKeySublabelStyle.fontFamily)
         assertEquals(10.5.sp, DialKeySublabelStyle.fontSize)
@@ -636,7 +637,8 @@ class TypographyAndUiPolishTest {
         composeRule.onNodeWithTag("recents_filter_chip_blocked").assertIsDisplayed()
         composeRule.onNodeWithTag("recents_active_reminders_section").assertIsDisplayed()
         composeRule.onNodeWithText("Today").assertIsDisplayed()
-        composeRule.onNodeWithText("Yesterday").assertIsDisplayed()
+        // The day header comes first; rows show "Yesterday" as their time too.
+        composeRule.onAllNodesWithText("Yesterday").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("Older").assertIsDisplayed()
         val simStyle = composeRule.onNodeWithText("SIM 1", useUnmergedTree = true)
             .assertIsDisplayed()

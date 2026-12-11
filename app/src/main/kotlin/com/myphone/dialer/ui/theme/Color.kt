@@ -105,6 +105,29 @@ val AvatarPalette = listOf(
     Color(0xFFDCE1FF) to Color(0xFF0F1B4C),
 )
 
+/** The same hues as [AvatarPalette] for dark mode: deep discs with light letters, not glowing pastels. */
+val AvatarPaletteDark = listOf(
+    Color(0xFF0842A0) to Color(0xFFD3E3FD),
+    Color(0xFF0F5223) to Color(0xFFC4EED0),
+    Color(0xFF633B48) to Color(0xFFFFD8E4),
+    Color(0xFF5C4300) to Color(0xFFFEEFC3),
+    Color(0xFF4F378B) to Color(0xFFEADDFF),
+    Color(0xFF004A77) to Color(0xFFC2E7FF),
+    Color(0xFF8C1D18) to Color(0xFFFFDAD6),
+    Color(0xFF005047) to Color(0xFFD0F2EC),
+    Color(0xFF2B3A80) to Color(0xFFDCE1FF),
+)
+
+// Tertiary (Google green): calm "good news" accents instead of Material's default mauve.
+val GoogleGreenTertiaryLight = Color(0xFF146C2E)
+val GoogleGreenOnTertiaryLight = Color(0xFFFFFFFF)
+val GoogleGreenTertiaryContainerLight = Color(0xFFC4EED0)
+val GoogleGreenOnTertiaryContainerLight = Color(0xFF072711)
+val GoogleGreenTertiaryDark = Color(0xFF6DD58C)
+val GoogleGreenOnTertiaryDark = Color(0xFF0A3818)
+val GoogleGreenTertiaryContainerDark = Color(0xFF0F5223)
+val GoogleGreenOnTertiaryContainerDark = Color(0xFFC4EED0)
+
 // Pure white call screen surface & refined high-contrast foreground palette
 val InCallBackgroundTop = Color(0xFFFFFFFF)
 val InCallBackgroundMiddle = Color(0xFFFFFFFF)

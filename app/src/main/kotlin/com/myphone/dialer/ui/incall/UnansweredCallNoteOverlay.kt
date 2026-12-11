@@ -3,6 +3,7 @@ package com.myphone.dialer.ui.incall
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -486,6 +487,7 @@ fun UnansweredCallNoteOverlay(
                         OutlinedButton(
                             onClick = { onDraftTextChange("") },
                             enabled = draftText.isNotEmpty(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             modifier = Modifier.testTag("unanswered_note_clear_button"),
                         ) {

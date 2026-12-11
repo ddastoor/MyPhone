@@ -276,13 +276,13 @@ class RetroactiveBlockRoutingRegressionTest {
 
             composeRule.waitUntil(3_000L) {
                 runCatching {
-                    composeRule.onNodeWithText("+919820055555").assertIsDisplayed()
+                    composeRule.onNodeWithText("+91 98200 55555").assertIsDisplayed()
                     true
                 }.getOrDefault(false)
             }
 
             // Expand call row -> Block / Pattern -> Confirm Block
-            composeRule.onNodeWithText("+919820055555").performClick()
+            composeRule.onNodeWithText("+91 98200 55555").performClick()
             composeRule.onNodeWithText("Block / Pattern").performScrollTo().performClick()
             composeRule.onNodeWithTag("smart_blocker_dialog").assertIsDisplayed()
             composeRule.onNodeWithTag("smart_blocker_confirm_button").performClick()
@@ -290,19 +290,19 @@ class RetroactiveBlockRoutingRegressionTest {
             // Immediately removed from All (when hideBlockedAndSpamInAllRecents is true)
             composeRule.waitUntil(3_000L) {
                 runCatching {
-                    composeRule.onNodeWithText("+919820055555").assertDoesNotExist()
+                    composeRule.onNodeWithText("+91 98200 55555").assertDoesNotExist()
                     true
                 }.getOrDefault(false)
             }
 
             // Switching to Blocked shows the newly blocked call immediately
             composeRule.onNodeWithTag("recents_filter_chip_blocked").performScrollTo().performClick()
-            composeRule.onNodeWithText("+919820055555").assertIsDisplayed()
+            composeRule.onNodeWithText("+91 98200 55555").assertIsDisplayed()
             composeRule.onNodeWithText("Blocked number", substring = true).assertIsDisplayed()
 
             // Expanding in Blocked exposes Unblock chip -> tapping Unblock removes from Blocked & restores to All
             val blockedEntry = app.container.callLogRepository.callLogsFlow.value.first { it.number == "+919820055555" }
-            composeRule.onNodeWithText("+919820055555").performClick()
+            composeRule.onNodeWithText("+91 98200 55555").performClick()
             composeRule.onNodeWithTag("recent_action_unblock_${blockedEntry.id}").performScrollTo().performClick()
 
             composeRule.waitUntil(3_000L) {
@@ -312,7 +312,7 @@ class RetroactiveBlockRoutingRegressionTest {
                 }.getOrDefault(false)
             }
             composeRule.onNodeWithTag("recents_filter_chip_all").performScrollTo().performClick()
-            composeRule.onNodeWithText("+919820055555").assertIsDisplayed()
+            composeRule.onNodeWithText("+91 98200 55555").assertIsDisplayed()
         } finally {
             clearAllTestState(app)
         }

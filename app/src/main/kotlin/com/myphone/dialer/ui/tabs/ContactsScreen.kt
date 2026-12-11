@@ -26,14 +26,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Message
-import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
@@ -91,8 +92,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -124,6 +125,7 @@ import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.contacts.ContactRelationshipTimeline
 import com.myphone.dialer.domain.export.CallDossierFormatter
 import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.domain.qr.QrCodeGenerator
@@ -143,32 +145,34 @@ import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.system.AppShortcutsPublisher
+import com.myphone.dialer.system.runCatchingLogged
 import com.myphone.dialer.telecom.SimAccountOption
-import kotlinx.coroutines.launch
 import com.myphone.dialer.ui.components.CallbackReminderDialog
-import com.myphone.dialer.domain.contacts.ContactRelationshipTimeline
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.ContactRelationshipTimelineSection
 import com.myphone.dialer.ui.components.ContactsSyncDialog
 import com.myphone.dialer.ui.components.EmptyStatePlaceholder
+import com.myphone.dialer.ui.components.NoBorder
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.PreCallContextDialog
 import com.myphone.dialer.ui.components.RefinedFilterChip
 import com.myphone.dialer.ui.components.SectionOverlineHeader
+import com.myphone.dialer.ui.components.SegmentedListGap
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.UpiAppPickerDialog
 import com.myphone.dialer.ui.components.VideoCallChooserDialog
 import com.myphone.dialer.ui.components.rememberVideoCallUiLauncher
+import com.myphone.dialer.ui.components.segmentedListShape
 import com.myphone.dialer.ui.components.tactilePress
-import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.NumberLabelStyle
+import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.spamBadgeColors
 import com.myphone.dialer.ui.theme.withPhoneNumerals
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
-import com.myphone.dialer.system.runCatchingLogged
 
 @Composable
 fun ContactsScreen(
@@ -374,33 +378,28 @@ fun ContactsScreen(
         } else {
             grouped.forEach { (letter, groupContacts) ->
                 item(key = "header_$letter") {
-                    Row(
+                    Text(
+                        text = letter,
+                        style = SectionOverlineStyle,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = letter,
-                            style = SectionOverlineStyle,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                        )
-                    }
+                            .animateItem()
+                            .padding(start = 28.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                    )
                 }
-                items(groupContacts, key = { it.id }) { contact ->
+                itemsIndexed(groupContacts, key = { _, it -> it.id }) { index, contact ->
                     val rowInteraction = remember { MutableInteractionSource() }
+                    val rowShape = segmentedListShape(index, groupContacts.size)
                     TonalSurfaceCard(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = rowShape,
+                        border = NoBorder,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                            .animateItem()
+                            .padding(horizontal = 16.dp, vertical = SegmentedListGap / 2)
                             .tactilePress(rowInteraction, pressedScale = 0.985f)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(rowShape)
                             .clickable(
                                 interactionSource = rowInteraction,
                                 indication = LocalIndication.current,

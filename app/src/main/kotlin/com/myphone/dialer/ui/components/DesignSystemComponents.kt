@@ -244,6 +244,35 @@ fun StatusPillBadge(
     }
 }
 
+/** Corner radius at the top and bottom of a grouped list (a day in Recents, a letter in Contacts). */
+val SegmentedListOuterRadius = 24.dp
+
+/** Corner radius between rows inside a grouped list. */
+val SegmentedListInnerRadius = 6.dp
+
+/** Gap between rows of a grouped list. */
+val SegmentedListGap = 2.dp
+
+/**
+ * Shape for row [index] of [count] in a grouped ("segmented") list: the group reads as one rounded
+ * block, with small corners between its rows, as in Android's own apps.
+ */
+fun segmentedListShape(index: Int, count: Int): Shape {
+    val outer = SegmentedListOuterRadius
+    val inner = SegmentedListInnerRadius
+    val first = index == 0
+    val last = index == count - 1
+    return RoundedCornerShape(
+        topStart = if (first) outer else inner,
+        topEnd = if (first) outer else inner,
+        bottomStart = if (last) outer else inner,
+        bottomEnd = if (last) outer else inner,
+    )
+}
+
+/** No outline: grouped rows are set apart by their fill and the gaps between them. */
+val NoBorder = BorderStroke(0.dp, Color.Transparent)
+
 @Composable
 fun TonalSurfaceCard(
     modifier: Modifier = Modifier,
