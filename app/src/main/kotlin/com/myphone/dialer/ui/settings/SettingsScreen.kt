@@ -7,8 +7,8 @@ import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.provider.CalendarContract
-import android.widget.Toast
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
@@ -50,11 +50,6 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.myphone.dialer.ui.theme.isAppDarkSurface
-import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,16 +71,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -98,6 +96,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.myphone.dialer.BuildConfig
+import com.myphone.dialer.data.AccidentalDialGuardMode
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.CalendarEventSnapshot
 import com.myphone.dialer.data.CalendarRepository
@@ -112,9 +111,8 @@ import com.myphone.dialer.data.FlashOnRingMode
 import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.LocalContactsMigrationResult
 import com.myphone.dialer.data.PhoneContact
-import com.myphone.dialer.data.QuickSnippet
-import com.myphone.dialer.data.AccidentalDialGuardMode
 import com.myphone.dialer.data.QuickAliasReminderCadence
+import com.myphone.dialer.data.QuickSnippet
 import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.ThemeMode
@@ -124,45 +122,49 @@ import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
 import com.myphone.dialer.data.VaultPassphraseRequiredException
 import com.myphone.dialer.data.VibrationPatternType
-import com.myphone.dialer.domain.export.VaultBackupCapabilityAdapter
-import com.myphone.dialer.domain.export.VaultBackupCategory
-import com.myphone.dialer.domain.export.VaultBackupNudgeEvaluator
-import com.myphone.dialer.domain.export.VaultBackupPreview
-import com.myphone.dialer.domain.export.VaultInventorySnapshot
-import com.myphone.dialer.ui.components.GoogleDriveBackupHubDialog
-import com.myphone.dialer.ui.components.VaultBackupNudgeCard
-import com.myphone.dialer.ui.components.VaultPassphraseExportDialog
-import com.myphone.dialer.ui.components.VaultPassphraseUnlockDialog
-import com.myphone.dialer.ui.components.VaultRestorePreviewDialog
 import com.myphone.dialer.data.VipUrgentRingMode
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.contacts.ContactHygieneAnalyzer
 import com.myphone.dialer.domain.contacts.ContactHygieneReport
 import com.myphone.dialer.domain.export.CallLogExportFilter
+import com.myphone.dialer.domain.export.VaultBackupCapabilityAdapter
+import com.myphone.dialer.domain.export.VaultBackupCategory
+import com.myphone.dialer.domain.export.VaultBackupNudgeEvaluator
+import com.myphone.dialer.domain.export.VaultBackupPreview
+import com.myphone.dialer.domain.export.VaultInventorySnapshot
 import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.telecom.MyCardFormatter
 import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
+import com.myphone.dialer.system.runCatchingLogged
 import com.myphone.dialer.telecom.DefaultDialerHelper
-import com.myphone.dialer.telecom.VoicemailNumberResolver
 import com.myphone.dialer.telecom.SimAccountOption
+import com.myphone.dialer.telecom.VoicemailNumberResolver
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactCleanupDialog
 import com.myphone.dialer.ui.components.ContactsSyncDialog
-import com.myphone.dialer.ui.components.ReportGitHubIssueDialog
-import com.myphone.dialer.ui.components.VoiceDictationLanguageDialog
+import com.myphone.dialer.ui.components.GoogleDriveBackupHubDialog
 import com.myphone.dialer.ui.components.MyCardEditDialog
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
+import com.myphone.dialer.ui.components.ReportGitHubIssueDialog
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.SimRoutingRulesDialog
 import com.myphone.dialer.ui.components.TonalSurfaceCard
+import com.myphone.dialer.ui.components.VaultBackupNudgeCard
+import com.myphone.dialer.ui.components.VaultPassphraseExportDialog
+import com.myphone.dialer.ui.components.VaultPassphraseUnlockDialog
+import com.myphone.dialer.ui.components.VaultRestorePreviewDialog
+import com.myphone.dialer.ui.components.VoiceDictationLanguageDialog
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
+import com.myphone.dialer.ui.theme.isAppDarkSurface
+import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withPhoneNumerals
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import com.myphone.dialer.system.runCatchingLogged
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -329,6 +331,14 @@ fun SettingsScreen(
     var showTagVibrationDialog by rememberSaveable { mutableStateOf(false) }
     var showVaultExportPassphraseDialog by rememberSaveable { mutableStateOf(false) }
     var showGoogleDriveBackupHub by remember { mutableStateOf(false) }
+    var showAutoBackupDialog by remember { mutableStateOf(false) }
+    var autoBackupSummaryText by remember { mutableStateOf("") }
+    val autoBackupContext = LocalContext.current
+    LaunchedEffect(showAutoBackupDialog) {
+        autoBackupSummaryText = withContext(Dispatchers.IO) {
+            com.myphone.dialer.ui.components.autoBackupSummary(autoBackupContext)
+        }
+    }
     LaunchedEffect(initialOpenDriveBackupHub) {
         if (initialOpenDriveBackupHub) {
             showGoogleDriveBackupHub = true
@@ -1376,6 +1386,20 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_google_drive_backup_hub_row"),
                     )
                     SettingsRowDivider()
+                    SettingsNavRow(
+                        title = "Automatic weekly backup",
+                        subtitle = autoBackupSummaryText,
+                        onClick = {
+                            val open = { showAutoBackupDialog = true }
+                            if (settings.biometricLockVaultBackup && onRequireVaultAuth != null) {
+                                onRequireVaultAuth { open() }
+                            } else {
+                                open()
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_auto_backup_row"),
+                    )
+                    SettingsRowDivider()
                     SettingsSwitchRow(
                         title = "Redact sensitive snippets on Vault export",
                         subtitle = "Mask sensitive Quick Reference Snippets (••••1234) inside exported JSON backups",
@@ -1632,6 +1656,10 @@ fun SettingsScreen(
             },
             onDismiss = { showVaultExportPassphraseDialog = false },
         )
+    }
+
+    if (showAutoBackupDialog) {
+        com.myphone.dialer.ui.components.AutoBackupDialog(onDismiss = { showAutoBackupDialog = false })
     }
 
     if (showGoogleDriveBackupHub) {
@@ -3076,11 +3104,11 @@ internal object SettingsSearchKeywords {
     const val DISPLAY =
         "theme dark light system dynamic color material you wallpaper sort contacts first last name sync google contacts phone account migrate local choose match palette tools"
     const val SOUNDS =
-        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation voice message voice note audio clip recording out of office vacation leave away calendar driving car android auto bluetooth auto-reply auto tidy recents one-off clean declutter wrong number did you mean typo double call guard twice again repeat abroad roaming travel country code assisted dialing on hold reminder low battery dying"
+        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation voice message voice note audio clip recording out of office vacation leave away calendar driving car android auto bluetooth auto-reply auto tidy recents one-off clean declutter wrong number did you mean typo double call guard twice again repeat abroad roaming travel country code assisted dialing on hold reminder low battery dying client calendar log billable"
     const val DEVICE =
         "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo exact alarm alarms autostart auto-start doze redial reminder reminders safe exit oem protection"
     const val INSIGHTS_VAULT =
-        "call insights dual sim stats export csv sheets vault backup encrypt encrypted myphone json restore google drive redact snippets monthly reminder nudge talk time top contacts offline spam analytics log sensitive"
+        "call insights dual sim stats export csv sheets vault backup encrypt encrypted myphone json restore google drive redact snippets monthly reminder nudge talk time top contacts offline spam analytics log sensitive automatic weekly schedule folder passphrase keep copies"
     const val PRIVACY =
         "guest dialer mode biometric lock fingerprint pin payment ledger voice memos call insights vault backup require before opening vendor hub"
     const val DIGEST_SAFE_EXIT =

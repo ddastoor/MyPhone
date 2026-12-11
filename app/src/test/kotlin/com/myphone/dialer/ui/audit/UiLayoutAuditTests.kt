@@ -606,6 +606,16 @@ abstract class UiLayoutAuditTests {
     }
 
     @Test
+    fun autoBackupSetup() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.components.AutoBackupDialog(onDismiss = {})
+            }
+        }
+        auditNow("Automatic backup setup")
+    }
+
+    @Test
     fun sendToContactDialog() {
         val people = listOf(
             com.myphone.dialer.data.PhoneContact(1, longName, listOf(com.myphone.dialer.data.ContactPhone("+447946095812"))),

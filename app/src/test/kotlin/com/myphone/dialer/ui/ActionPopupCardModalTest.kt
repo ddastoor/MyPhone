@@ -191,7 +191,7 @@ class ActionPopupCardModalTest {
             "Email",
             "Meet Video",
             "Message",
-            "Note",
+            "Note & photos",
             "Remind",
             "Report spam",
             "Search Google",
