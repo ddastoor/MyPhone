@@ -20,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -354,7 +355,7 @@ class ComposeUiScreensTest {
     fun `DialpadSheet enters digits and enables Call button on Pixel 7 viewport`() {
         var calledNumber: String? = null
         composeRule.setContent {
-            var input by mutableStateOf("")
+            var input by remember { mutableStateOf("") }
             MyPhoneTheme(dynamicColor = false) {
                 DialpadSheet(
                     input = input,

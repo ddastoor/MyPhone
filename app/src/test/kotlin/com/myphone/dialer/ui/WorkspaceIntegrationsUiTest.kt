@@ -26,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -690,7 +691,7 @@ class WorkspaceIntegrationsUiTest {
         var calendarRequested = false
 
         composeRule.setContent {
-            var showBlocked by mutableStateOf(false)
+            var showBlocked by remember { mutableStateOf(false) }
             MyPhoneTheme(dynamicColor = false) {
                 if (!showBlocked) {
                     SettingsScreen(

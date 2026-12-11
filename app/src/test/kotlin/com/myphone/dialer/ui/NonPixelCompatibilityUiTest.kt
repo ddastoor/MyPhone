@@ -5,6 +5,7 @@ import android.telecom.Call
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,7 +63,7 @@ class NonPixelCompatibilityUiTest {
     fun `DialpadSheet fits and remains clickable on compact 360x640 non-Pixel screen`() {
         var called: String? = null
         composeRule.setContent {
-            var input by mutableStateOf("")
+            var input by remember { mutableStateOf("") }
             MyPhoneTheme(dynamicColor = false) {
                 DialpadSheet(
                     input = input,
