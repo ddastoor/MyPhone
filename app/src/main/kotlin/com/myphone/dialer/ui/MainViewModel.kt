@@ -856,7 +856,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (ringingCall != null) {
             val isSaved = container.contactsRepository.lookupDisplayName(ringingCall.number) != null
             if (evaluateTestNumber(ringingCall.number, isSavedContact = isSaved) is BlockDecision.Blocked) {
-                CallManager.rejectPrimaryCall(context = getApplication())
+                // Call state is owned by the main thread (Telecom callbacks); rule imports run on IO.
+                val appContext = getApplication<MyPhoneApplication>()
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    CallManager.rejectPrimaryCall(context = appContext)
+                } else {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        CallManager.rejectPrimaryCall(context = appContext)
+                    }
+                }
             }
         }
     }

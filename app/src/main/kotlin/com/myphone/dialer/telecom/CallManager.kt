@@ -234,7 +234,20 @@ object CallManager {
         }
     }
 
+    /**
+     * True while Telecom is unbinding MyPhone's InCallService (Android Auto or another in-call UI took
+     * over, or the default dialer changed mid-call). Telecom then marks every live call DISCONNECTED
+     * locally, although the calls continue; none of that may be treated as a real hang-up.
+     */
+    @Volatile
+    private var serviceUnbinding = false
+
+    fun onServiceUnbinding() {
+        serviceUnbinding = true
+    }
+
     fun attachService(service: InCallService) {
+        serviceUnbinding = false
         inCallService = service
         @Suppress("DEPRECATION")
         service.callAudioState?.let { onAudioStateChanged(it) }
@@ -248,10 +261,9 @@ object CallManager {
         if (inCallService === service) {
             inCallService = null
         }
-        val appContext = service.applicationContext
-        trackedCalls.values.toList().forEach { call ->
-            finalizeAndRecordCall(call, appContext)
-        }
+        // Calls still tracked here were not ended by the user or network (genuine disconnects already
+        // went through onCallRemoved); recording them now would log a live call as finished and, after
+        // a rebind, log it a second time.
         trackedCalls.forEach { (id, call) ->
             callCallbacks[id]?.let { cb -> runCatching { call.unregisterCallback(cb) } }
         }
@@ -401,6 +413,16 @@ object CallManager {
         val id = callIdFor(call)
         if (_uiState.value.primaryCall?.id == id) {
             drainDtmfQueue()
+        }
+        if (serviceUnbinding) {
+            // Not a hang-up: skip call-log recording, follow-up cards, "no answer" note prompts,
+            // auto-redial and Focus Shield auto-replies. The call is re-added if Telecom rebinds.
+            callSessions.remove(id)
+            callCallbacks.remove(id)?.let { cb -> runCatching { call.unregisterCallback(cb) } }
+            trackedCalls.remove(id)
+            callAddedTimes.remove(id)
+            refreshState(context)
+            return
         }
         val removedSession = callSessions[id]
         finalizeAndRecordCall(call, context)
@@ -1002,6 +1024,14 @@ object CallManager {
                 session.wasIncoming = true
             }
         }
+
+        // Android does not log a conference host call (its participants are logged) nor a call that
+        // was canceled before it was placed (e.g. dismissed SIM picker); local entries for those never
+        // de-duplicate against the system log and show up as phantom "Unknown"/outgoing calls.
+        val isConferenceHost = details?.hasProperty(Call.Details.PROPERTY_CONFERENCE) == true
+        val wasCanceledBeforePlacing = session.disconnectCauseCode == DisconnectCause.CANCELED &&
+            !session.wasAnswered && session.connectTimeMillis <= 0L
+        if (isConferenceHost || wasCanceledBeforePlacing) return
 
         val app = context.applicationContext as? MyPhoneApplication ?: return
         val connected = session.wasAnswered ||

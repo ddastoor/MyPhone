@@ -277,9 +277,11 @@
             <meta-data
                 android:name="android.telecom.IN_CALL_SERVICE_RINGING"
                 android:value="false" />
+            <!-- External calls (live on another device sharing this number) are not handled: MyPhone has
+                 no pull-call UI, and treating them as local calls ran timers, wake locks and Recents logging. -->
             <meta-data
                 android:name="android.telecom.INCLUDE_EXTERNAL_CALLS"
-                android:value="true" />
+                android:value="false" />
             <intent-filter>
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>

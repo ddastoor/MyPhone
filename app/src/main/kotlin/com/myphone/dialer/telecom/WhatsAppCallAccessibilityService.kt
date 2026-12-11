@@ -144,6 +144,9 @@ object WhatsAppAutoCallEngine {
         "conversation_listview",
     )
 
+    private val HEADER_TITLE_VIEW_IDS = setOf("conversation_contact_name", "toolbar_title", "contact_name")
+    private const val MIN_TRUNCATED_TITLE_CHARS = 6
+
     private val EXCLUDED_TOP_BAR_LABELS = setOf(
         "back",
         "navigate up",
@@ -394,29 +397,36 @@ object WhatsAppAutoCallEngine {
         val expectedTail = expectedDigits.takeLast(minOf(7, expectedDigits.length))
         if (expectedName.isEmpty() && expectedTail.length < 4) return true
 
-        val headerTitleNodes = window.nodes.filter { node ->
-            if (!node.isVisibleToUser || node.bounds.isEmpty) return@filter false
-            if (node.bounds.centerY !in 1..topBarMaxY) return@filter false
-            val txt = normalizeText(node.text)
-            if (txt.isEmpty()) return@filter false
-            val idSuffix = viewIdSuffix(node.viewIdResourceName)
-            idSuffix == "conversation_contact_name" ||
-                idSuffix == "toolbar_title" ||
-                idSuffix == "contact_name" ||
-                (txt.length >= 2 && txt !in EXCLUDED_TOP_BAR_LABELS &&
+        val topBarTextNodes = window.nodes.filter { node ->
+            node.isVisibleToUser && !node.bounds.isEmpty && node.bounds.centerY in 1..topBarMaxY &&
+                normalizeText(node.text).isNotEmpty()
+        }
+        // Prefer WhatsApp's own toolbar title views; only fall back to generic top-bar text (which can
+        // include the first message bubbles of a still-open chat) when no such view is exposed.
+        val idTitleNodes = topBarTextNodes.filter { node ->
+            viewIdSuffix(node.viewIdResourceName) in HEADER_TITLE_VIEW_IDS
+        }
+        val headerTitleNodes = idTitleNodes.ifEmpty {
+            topBarTextNodes.filter { node ->
+                val txt = normalizeText(node.text)
+                txt.length >= 2 && txt !in EXCLUDED_TOP_BAR_LABELS &&
                     txt != "call" && txt != "video call" && txt != "voice call" &&
                     !txt.startsWith("last seen") && txt != "online" && txt != "typing..." &&
-                    !txt.contains("tap here for contact info"))
+                    !txt.contains("tap here for contact info")
+            }
         }
-        if (headerTitleNodes.isEmpty()) return true
+        // No identifiable header yet: keep waiting rather than risk pressing Call in a previous chat.
+        if (headerTitleNodes.isEmpty()) return false
 
         return headerTitleNodes.any { node ->
             val titleNorm = normalizeText(node.text)
             val titleDigits = node.text.filter { it in '0'..'9' }
-            val nameMatches = expectedName.isNotEmpty() && (
-                titleNorm.contains(expectedName) ||
-                    expectedName.contains(titleNorm) ||
-                    expectedName.split(' ').filter { it.length >= 2 }.any { part -> titleNorm.contains(part) }
+            // Whole-name match only (a shared surname such as "Sharma" must not match another chat);
+            // containment covers WhatsApp suffixes/ellipsized titles.
+            val nameMatches = expectedName.isNotEmpty() && titleNorm.length >= 2 && (
+                titleNorm == expectedName ||
+                    titleNorm.startsWith(expectedName) ||
+                    (titleNorm.length >= MIN_TRUNCATED_TITLE_CHARS && expectedName.startsWith(titleNorm))
                 )
             val digitsMatch = expectedTail.length >= 4 && titleDigits.endsWith(expectedTail)
             nameMatches || digitsMatch
@@ -1064,6 +1074,7 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
     )
 
     companion object {
+
         private const val EXTRA_FRAGMENT_ARGS_KEY = ":settings:fragment_args_key"
         private const val EXTRA_SHOW_FRAGMENT_ARGS = ":settings:show_fragment_args"
 

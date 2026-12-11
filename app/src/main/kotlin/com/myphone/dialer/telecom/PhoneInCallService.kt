@@ -62,6 +62,7 @@ class PhoneInCallService : InCallService() {
                     state.audioRoute == AudioRouteOption.WIRED_HEADSET
                 if (hasHeadsetRoute &&
                     current != null &&
+                    state.secondaryCall == null &&
                     current.id == callId &&
                     (current.state == Call.STATE_RINGING || current.state == Call.STATE_SIMULATED_RINGING)
                 ) {
@@ -90,19 +91,37 @@ class PhoneInCallService : InCallService() {
         super.onDestroy()
     }
 
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        // Must be flagged before super.onUnbind(): it synchronously marks every live call DISCONNECTED.
+        CallManager.onServiceUnbinding()
+        return super.onUnbind(intent)
+    }
+
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
 
         val incomingHandle = call.details?.handle?.schemeSpecificPart
-        if (call.state == Call.STATE_RINGING &&
-            !EmergencyCallGuard.shouldBypassBlocking(this, call.details, incomingHandle) &&
-            shouldRejectIncomingAtInCallLayer(call)
+        val inCallLayerBlock = if (call.state == Call.STATE_RINGING &&
+            !EmergencyCallGuard.shouldBypassBlocking(this, call.details, incomingHandle)
         ) {
+            evaluateInCallLayerBlock(call)
+        } else {
+            null
+        }
+        if (inCallLayerBlock != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 call.reject(Call.REJECT_REASON_UNWANTED)
             } else {
                 @Suppress("DEPRECATION")
                 call.reject(false, null)
+            }
+            // Bookkeeping (and the call-log refresh it triggers) only after the call is rejected.
+            val app = application as? MyPhoneApplication
+            if (app != null &&
+                !app.container.blockedNumbersRepository.wasRecentlyBlocked(incomingHandle, windowMillis = 3_000L)
+            ) {
+                app.container.blockedNumbersRepository.recordBlockedCall(incomingHandle, inCallLayerBlock)
+                app.container.callLogRepository.refresh()
             }
             return
         }
@@ -372,13 +391,26 @@ class PhoneInCallService : InCallService() {
             flipToSilenceDetector?.stop()
         }
 
+        // Call waiting: the user is already talking. Android plays its own call-waiting tone; MyPhone
+        // must not speak the caller ID, start custom/VIP ringers or auto-answer (which would put the
+        // current conversation on hold).
+        if (CallManager.uiState.value.secondaryCall != null) {
+            headsetAutoAnswerController?.cancel("call_waiting")
+            return
+        }
+
+        // The in-call screen hides private notes while the phone is locked or in Guest Mode; the spoken
+        // whisper must follow the same rule (whoever holds the phone could be wearing the headset).
+        val noteMayBeSpoken = !settings.guestDialerModeEnabled && runCatching {
+            getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != true
+        }.getOrDefault(false)
         callerIdAnnouncer?.announceIfEligible(
             callId = primaryCall.id,
             displayName = primaryCall.displayName,
             number = primaryCall.number,
             mode = settings.callerIdAnnouncerMode,
             audioRoute = CallManager.uiState.value.audioRoute,
-            pinnedNote = CallManager.uiState.value.callContext?.latestNoteText,
+            pinnedNote = CallManager.uiState.value.callContext?.latestNoteText?.takeIf { noteMayBeSpoken },
             whisperPinnedNoteOnHeadset = settings.whisperPinnedNoteOnHeadset,
         )
 
@@ -417,21 +449,30 @@ class PhoneInCallService : InCallService() {
             val ringerMode = runCatching {
                 getSystemService(AudioManager::class.java)?.ringerMode
             }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
-            if (!customRingtoneUri.isNullOrBlank() &&
+            // With Do Not Disturb filtering calls, Android decides whether this caller may ring; MyPhone's
+            // own looping ringtone/vibration/flash must not override that decision.
+            val dndFiltering = runCatching {
+                getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter
+            }.getOrNull().let { it != null && it != android.app.NotificationManager.INTERRUPTION_FILTER_ALL &&
+                it != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN }
+            if (!dndFiltering &&
+                !customRingtoneUri.isNullOrBlank() &&
                 ringerMode == AudioManager.RINGER_MODE_NORMAL &&
                 selfSilencedSystemRingerCallIds.add(primaryCall.id)
             ) {
                 selfSilencingInFlightCallIds.add(primaryCall.id)
                 silenceSystemRingerSafely()
             }
-            incomingAlertController?.startForIncomingCall(
-                callId = primaryCall.id,
-                flashMode = settings.flashOnRingMode,
-                isVip = isVip,
-                vibrationPattern = vibPattern,
-                customRingtoneUri = customRingtoneUri,
-                isSilenced = false,
-            )
+            if (!dndFiltering) {
+                incomingAlertController?.startForIncomingCall(
+                    callId = primaryCall.id,
+                    flashMode = settings.flashOnRingMode,
+                    isVip = isVip,
+                    vibrationPattern = vibPattern,
+                    customRingtoneUri = customRingtoneUri,
+                    isSilenced = false,
+                )
+            }
         }
         val isFavoriteOrVip = (matchedContact?.isFavorite == true) || isVip
         headsetAutoAnswerController?.evaluateAndSchedule(
@@ -654,9 +695,9 @@ class PhoneInCallService : InCallService() {
         CallNotificationManager.cancelCallNotification(this)
     }
 
-    private fun shouldRejectIncomingAtInCallLayer(call: Call): Boolean {
-        val app = application as? MyPhoneApplication ?: return false
-        val details = call.details ?: return false
+    private fun evaluateInCallLayerBlock(call: Call): BlockDecision.Blocked? {
+        val app = application as? MyPhoneApplication ?: return null
+        val details = call.details ?: return null
         val rawHandle = details.handle?.schemeSpecificPart ?: details.handle?.toString()
         val isSavedContact = app.container.contactsRepository.isSavedPhoneNumber(rawHandle)
 
@@ -671,14 +712,7 @@ class PhoneInCallService : InCallService() {
             },
         )
 
-        if (decision is BlockDecision.Blocked) {
-            if (!app.container.blockedNumbersRepository.wasRecentlyBlocked(rawHandle, windowMillis = 3_000L)) {
-                app.container.blockedNumbersRepository.recordBlockedCall(rawHandle, decision)
-                app.container.callLogRepository.refresh()
-            }
-            return true
-        }
-        return false
+        return decision as? BlockDecision.Blocked
     }
 
     @android.annotation.SuppressLint("MissingPermission")

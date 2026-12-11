@@ -38,8 +38,9 @@ class PhoneCallScreeningService : CallScreeningService() {
         } else {
             null
         }
-        val (_, response) = screenCallValues(
+        val (decision, response) = screenCallValues(
             rawHandle = rawHandle,
+            recordBlockedCall = false,
             isIncoming = isIncoming,
             presentation = callDetails.handlePresentation,
             verificationStatus = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
@@ -50,12 +51,31 @@ class PhoneCallScreeningService : CallScreeningService() {
             incomingAccountId = accountId,
             incomingSimLabel = incomingSimLabel,
         )
+        // Answer Telecom first (it only waits a few seconds before letting the call ring), then do the
+        // audit-log bookkeeping, which refreshes the whole call log.
         respondToCall(callDetails, response)
+        if (decision is BlockDecision.Blocked) {
+            (application as? MyPhoneApplication)?.container?.let { container ->
+                recordBlockedCallOnce(container, rawHandle, decision)
+            }
+        }
+    }
+
+    private fun recordBlockedCallOnce(
+        container: com.myphone.dialer.AppContainer,
+        rawHandle: String?,
+        decision: BlockDecision.Blocked,
+    ) {
+        if (!container.blockedNumbersRepository.wasRecentlyBlocked(rawHandle, windowMillis = 3_000L)) {
+            container.blockedNumbersRepository.recordBlockedCall(rawHandle, decision)
+            container.callLogRepository.refresh()
+        }
     }
 
     internal fun screenCallValues(
         rawHandle: String?,
         isIncoming: Boolean,
+        recordBlockedCall: Boolean = true,
         presentation: Int,
         verificationStatus: Int,
         incomingAccountId: String? = null,
@@ -80,9 +100,8 @@ class PhoneCallScreeningService : CallScreeningService() {
 
         return when (decision) {
             is BlockDecision.Blocked -> {
-                if (!container.blockedNumbersRepository.wasRecentlyBlocked(rawHandle, windowMillis = 3_000L)) {
-                    container.blockedNumbersRepository.recordBlockedCall(rawHandle, decision)
-                    container.callLogRepository.refresh()
+                if (recordBlockedCall) {
+                    recordBlockedCallOnce(container, rawHandle, decision)
                 }
                 val rejectResponse = CallResponse.Builder()
                     .setDisallowCall(true)

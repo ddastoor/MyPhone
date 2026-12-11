@@ -34,6 +34,8 @@ data class AutoRedialState(
  * Hard-blocks emergency numbers and automatically cancels on connect or manual user cancel.
  */
 object AutoRedialController {
+    private const val BUSY_POSTPONE_MILLIS = 30_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow<AutoRedialState?>(null)
     val state: StateFlow<AutoRedialState?> = _state.asStateFlow()
@@ -230,6 +232,19 @@ object AutoRedialController {
         val nextAttempt = cur.currentAttempt + 1
         if (nextAttempt > cur.maxAttempts) {
             cancel(resolvedCtx)
+            return
+        }
+        // The user answered or placed another call meanwhile: dialing now would put that conversation
+        // on hold (or bump a ringing call). Postpone this attempt instead of spending it.
+        if (com.myphone.dialer.telecom.CallManager.uiState.value.hasActiveOrRingingCall) {
+            val postponedAt = System.currentTimeMillis() + BUSY_POSTPONE_MILLIS
+            val postponed = cur.copy(nextAttemptAtMillis = postponedAt)
+            _state.value = postponed
+            if (resolvedCtx != null) {
+                AutoRedialAlarmScheduler.persistState(resolvedCtx, postponed)
+                AutoRedialAlarmScheduler.scheduleNextAttempt(resolvedCtx, postponedAt)
+            }
+            startCountdownTicker(expectedTriggerAt = postponedAt, context = resolvedCtx)
             return
         }
         countdownJob?.cancel()
