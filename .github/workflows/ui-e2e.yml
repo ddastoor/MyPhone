@@ -5,9 +5,11 @@ name: UI E2E (Android emulator)
 # AlarmManager and crash-log checks (scripts/run-e2e-regression.sh), plus the instrumented tests.
 # Runs on two very different phones so layout problems show up.
 
+# Runs for every release (main) and on demand from the Actions tab for any branch: an emulator run
+# takes ~40 minutes, so it isn't started (and cancelled) on every work-in-progress push.
 on:
   push:
-    branches: [ main, 'claude/**' ]
+    branches: [ main ]
   workflow_dispatch:
 
 concurrency:
