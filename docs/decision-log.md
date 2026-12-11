@@ -1,0 +1,14 @@
+# Decisions made while the owner was away
+
+Choices made without asking, so they can be reviewed later. Each says what was chosen and how to change it.
+
+## v1.36.1 – v1.37.0
+- **WhatsApp voicemail in two steps.** WhatsApp drops captions on audio, so the "Voicemail for my call at …" text goes as its own message first, then the recording (MyPhone's button or a notification). The user taps Send each time; nothing is auto-sent.
+- **Typed notes keep the old prefix.** Only voice notes use "Voicemail for my call at dd/MM/yyyy HH:mm"; text-only notes still start "[Re. my call on …] =>".
+- **New look (v1.37.0).** Grouped rounded lists in Recents, Contacts and Frequents; numbers spaced like the stock dialer; green instead of mauve accents; dark-mode avatars; compact birthday rows; Android-style Settings rows.
+
+## v1.38.0 (backlog batch 1)
+- **"Call back in 30m" is one fixed button** on the incoming-call screen (15m / 1h stay in Message). It declines with "Can't talk right now, I'll call you back in 30 mins." and sets an in-app reminder.
+- **Meeting-end reminder** is set 2 minutes after the busy meeting ends when you decline with the "In a meeting until …" reply.
+- **Double-call guard is on by default** (Settings → Sounds & calling). It asks once when calling the same number again within 10 seconds, or a 4th time within 10 minutes with no answer. Emergency numbers and * / # codes are never held up.
+- **Auto-tidy Recents is off by default** (Settings → Call screening). When on, it hides numbers with at most 2 calls, 3+ days old, that aren't saved, starred, noted, blocked or spam, from "All" only; a footer shows them again. Android's call log is untouched.

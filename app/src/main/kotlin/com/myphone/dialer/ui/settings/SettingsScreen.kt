@@ -195,6 +195,8 @@ fun SettingsScreen(
     onSetSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
     onSetStrictTelemarketerScreening: (Boolean) -> Unit = {},
     onSetHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
+    onSetAutoTidyRecentsEnabled: (Boolean) -> Unit = {},
+    onSetDoubleCallGuardEnabled: (Boolean) -> Unit = {},
     onSetLowBatteryCallHelperEnabled: (Boolean) -> Unit = {},
     onSetHoldReminderEnabled: (Boolean) -> Unit = {},
     onSetAssistedDialingEnabled: (Boolean) -> Unit = {},
@@ -695,6 +697,18 @@ fun SettingsScreen(
                         onCheckedChange = onSetHideBlockedAndSpamInAll,
                         switchModifier = Modifier.testTag("settings_hide_blocked_spam_all_switch"),
                     )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Auto-tidy Recents",
+                        subtitle = "Hide one-off numbers (OTPs, riders, cabs) 3 days after the call unless saved, starred or noted. Android's call log keeps every call.",
+                        checked = settings.autoTidyRecentsEnabled,
+                        onCheckedChange = onSetAutoTidyRecentsEnabled,
+                        switchModifier = Modifier.testTag("settings_auto_tidy_recents_switch"),
+                    )
                     SettingsRowDivider()
                     SettingsSwitchRow(
                         title = "Repeat-caller breakthrough",
@@ -884,6 +898,18 @@ fun SettingsScreen(
                         checked = settings.wrongNumberCheckEnabled,
                         onCheckedChange = onSetWrongNumberCheckEnabled,
                         switchModifier = Modifier.testTag("settings_wrong_number_check_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Double-call guard",
+                        subtitle = "Ask once before calling the same number again within seconds, or a 4th time without an answer",
+                        checked = settings.doubleCallGuardEnabled,
+                        onCheckedChange = onSetDoubleCallGuardEnabled,
+                        switchModifier = Modifier.testTag("settings_double_call_guard_switch"),
                     )
                     SettingsRowDivider()
                     SettingsSwitchRow(
@@ -2993,7 +3019,7 @@ internal object SettingsSearchKeywords {
     const val DISPLAY =
         "theme dark light system dynamic color material you wallpaper sort contacts first last name sync google contacts phone account migrate local choose match palette tools"
     const val SOUNDS =
-        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation voice message voice note audio clip recording wrong number did you mean typo abroad roaming travel country code assisted dialing on hold reminder low battery dying"
+        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation voice message voice note audio clip recording auto tidy recents one-off clean declutter wrong number did you mean typo double call guard twice again repeat abroad roaming travel country code assisted dialing on hold reminder low battery dying"
     const val DEVICE =
         "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo exact alarm alarms autostart auto-start doze redial reminder reminders safe exit oem protection"
     const val INSIGHTS_VAULT =

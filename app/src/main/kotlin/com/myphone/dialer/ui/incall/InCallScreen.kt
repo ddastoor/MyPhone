@@ -22,6 +22,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.CallMerge
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AddIcCall
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
@@ -1374,18 +1376,46 @@ fun InCallScreen(
                     Spacer(Modifier.height(if (isUltraCompactHeight) 2.dp else if (isCompactHeight) 6.dp else 10.dp))
 
                     if (isIncoming) {
-                        TextButton(
-                            onClick = { showQuickReplies = true },
-                            modifier = Modifier.testTag("incall_quick_reply_button"),
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.Message,
-                                contentDescription = null,
-                                tint = InCallOnBackgroundSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Message", color = InCallOnBackground)
+                            TextButton(
+                                onClick = { showQuickReplies = true },
+                                modifier = Modifier.testTag("incall_quick_reply_button"),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.Message,
+                                    contentDescription = null,
+                                    tint = InCallOnBackgroundSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Message", color = InCallOnBackground)
+                            }
+                            // One tap: decline, text "I'll call you back in 30 mins" and set the reminder.
+                            if (onDeclineAndRemind != null) {
+                                TextButton(
+                                    onClick = {
+                                        onDeclineAndRemind(
+                                            ONE_TAP_CALLBACK_MINUTES,
+                                            "Can't talk right now, I'll call you back in 30 mins.",
+                                            false,
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("incall_one_tap_callback_button"),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Alarm,
+                                        contentDescription = null,
+                                        tint = InCallOnBackgroundSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Call back in 30m", color = InCallOnBackground)
+                                }
+                            }
                         }
 
                         Spacer(Modifier.height(20.dp))
@@ -1818,12 +1848,21 @@ fun InCallScreen(
                         }
                     }
                     state.busyDeclineMessage?.takeIf { it.isNotBlank() }?.let { busyReply ->
+                        val busyUntil = state.busyUntilMillis
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = GoogleBluePrimaryContainerLight,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { dispatchQuickDecline(busyReply) }
+                                .clickable {
+                                    // "In a meeting until 4:30": also remind me to call back when it ends.
+                                    if (busyUntil != null && onDeclineAndRemindAt != null) {
+                                        showQuickReplies = false
+                                        onDeclineAndRemindAt(busyUntil + MEETING_END_CALLBACK_GRACE_MILLIS, busyReply, sendViaWhatsApp)
+                                    } else {
+                                        dispatchQuickDecline(busyReply)
+                                    }
+                                }
                                 .testTag("incall_busy_decline_option"),
                         ) {
                             Text(
@@ -2881,3 +2920,9 @@ private fun InCallDtmfPadContent(onPress: (Char) -> Unit) {
         }
     }
 }
+
+/** "Call back in 30m" on the incoming-call screen. */
+private const val ONE_TAP_CALLBACK_MINUTES = 30
+
+/** The reminder after declining "in a meeting" comes a couple of minutes after it ends. */
+private const val MEETING_END_CALLBACK_GRACE_MILLIS = 2 * 60_000L

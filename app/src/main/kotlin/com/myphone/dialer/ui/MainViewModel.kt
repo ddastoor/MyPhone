@@ -12,42 +12,37 @@ import com.myphone.dialer.data.AddRuleResult
 import com.myphone.dialer.data.AppSettings
 import com.myphone.dialer.data.BlockedCallLog
 import com.myphone.dialer.data.BlockedNumbersRepository
-import com.myphone.dialer.data.CallDurationNudgeMode
-import com.myphone.dialer.data.ContactCallPref
-import com.myphone.dialer.data.FlashOnRingMode
-import com.myphone.dialer.data.QuickSnippet
-import com.myphone.dialer.data.TalkingPointItem
-import com.myphone.dialer.data.VibrationPatternType
-import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
-import com.myphone.dialer.domain.calendar.CalendarFreeSlotResolver
-import com.myphone.dialer.domain.telecom.CallQueueItemStatus
-import com.myphone.dialer.domain.telecom.CallQueueReducer
-import com.myphone.dialer.domain.telecom.CallQueueState
-import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.CalendarEventSnapshot
+import com.myphone.dialer.data.CallDurationNudgeMode
+import com.myphone.dialer.data.CallNote
 import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.CallbackReminderRecurrence
 import com.myphone.dialer.data.CallbackReminderStatus
 import com.myphone.dialer.data.CallerIdAnnouncerMode
+import com.myphone.dialer.data.ContactCallPref
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.ContactTagsRepository
 import com.myphone.dialer.data.ContactUpiRecord
+import com.myphone.dialer.data.FlashOnRingMode
 import com.myphone.dialer.data.HeadsetAutoAnswerMode
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.NameDisplayFormat
 import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.PreferredSimRecord
+import com.myphone.dialer.data.QuickSnippet
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.StarredCallRecord
 import com.myphone.dialer.data.StarredCallsRepository
 import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchRecord
 import com.myphone.dialer.data.StayInTouchStatus
+import com.myphone.dialer.data.TalkingPointItem
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.data.VaultExportSummary
 import com.myphone.dialer.data.VaultImportSummary
+import com.myphone.dialer.data.VibrationPatternType
 import com.myphone.dialer.data.VipUrgentRingMode
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoicemailItem
@@ -55,6 +50,8 @@ import com.myphone.dialer.domain.blocking.BlockDecision
 import com.myphone.dialer.domain.blocking.BlockRule
 import com.myphone.dialer.domain.blocking.BlockingScheduleMode
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
+import com.myphone.dialer.domain.calendar.CalendarFreeSlotResolver
 import com.myphone.dialer.domain.calllog.CallDirectionType
 import com.myphone.dialer.domain.calllog.CallInsightsCalculator
 import com.myphone.dialer.domain.calllog.CallInsightsReport
@@ -62,6 +59,7 @@ import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.CallLogGrouper
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.calllog.RecentsTidy
 import com.myphone.dialer.domain.contacts.ContactHygieneAnalyzer
 import com.myphone.dialer.domain.contacts.ContactHygieneReport
 import com.myphone.dialer.domain.export.CallLogCsvExporter
@@ -82,10 +80,14 @@ import com.myphone.dialer.domain.spam.SpamProtectionMode
 import com.myphone.dialer.domain.spam.SpamReputationRecord
 import com.myphone.dialer.domain.telecom.AutoRedialController
 import com.myphone.dialer.domain.telecom.AutoRedialState
+import com.myphone.dialer.domain.telecom.CallQueueItemStatus
+import com.myphone.dialer.domain.telecom.CallQueueReducer
+import com.myphone.dialer.domain.telecom.CallQueueState
 import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.system.SpamShieldTileService
+import com.myphone.dialer.system.runCatchingLogged
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.CallNotificationManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
@@ -112,7 +114,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.myphone.dialer.system.runCatchingLogged
 
 enum class PhoneTab(val label: String) {
     FAVORITES("Favorites"),
@@ -408,25 +409,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    val groupedCallLogs: StateFlow<List<GroupedCallLogItem>> = combine(
+    private val _showTidiedRecents = MutableStateFlow(false)
+    val showTidiedRecents: StateFlow<Boolean> = _showTidiedRecents.asStateFlow()
+
+    fun setShowTidiedRecents(show: Boolean) {
+        _showTidiedRecents.value = show
+    }
+
+    /** Recents after the filter chip and, when on, auto-tidy: the visible calls and how many were tidied. */
+    private val filteredRecents: StateFlow<RecentsTidy.Result> = combine(
         callLogsFlow,
         _recentsFilter,
         settingsFlow,
         starredCallsFlow,
-        todayFlow,
-    ) { logs, filter, settings, starred, today ->
+        _showTidiedRecents,
+    ) { logs, filter, settings, starred, showTidied ->
         val iso = container.settingsRepository.resolveDefaultCountryIso()
-        CallLogGrouper.group(
-            CallLogGrouper.filterEntries(
-                entries = logs,
-                filter = filter,
-                hideBlockedAndSpamInAll = settings.hideBlockedAndSpamInAllRecents,
-                isStarred = { entry ->
-                    starred.any { rec -> StarredCallsRepository.matchesEntry(rec, entry, iso) }
-                },
-            ),
-            today = today,
+        val isStarred = { entry: CallLogEntry ->
+            starred.any { rec -> StarredCallsRepository.matchesEntry(rec, entry, iso) }
+        }
+        val filtered = CallLogGrouper.filterEntries(
+            entries = logs,
+            filter = filter,
+            hideBlockedAndSpamInAll = settings.hideBlockedAndSpamInAllRecents,
+            isStarred = isStarred,
         )
+        if (settings.autoTidyRecentsEnabled && filter == RecentsFilter.ALL) {
+            val tidied = RecentsTidy.apply(entries = filtered, defaultCountryIso = iso, isKept = isStarred)
+            if (showTidied) RecentsTidy.Result(filtered, tidied.hiddenCount) else tidied
+        } else {
+            RecentsTidy.Result(filtered, 0)
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecentsTidy.Result(emptyList(), 0))
+
+    /** One-off calls auto-tidy is hiding from All (0 when off or when they are being shown). */
+    val tidiedRecentsCount: StateFlow<Int> = filteredRecents
+        .map { it.hiddenCount }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val groupedCallLogs: StateFlow<List<GroupedCallLogItem>> = combine(
+        filteredRecents,
+        todayFlow,
+    ) { result, today ->
+        CallLogGrouper.group(result.visible, today = today)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val t9DialpadMatches: StateFlow<List<T9MatchResult>> = combine(
@@ -1191,6 +1217,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
+    }
+
+    fun setAutoTidyRecentsEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setAutoTidyRecentsEnabled(enabled)
+    }
+
+    fun setDoubleCallGuardEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setDoubleCallGuardEnabled(enabled)
     }
 
     fun setLowBatteryCallHelperEnabled(enabled: Boolean) = viewModelScope.launch {

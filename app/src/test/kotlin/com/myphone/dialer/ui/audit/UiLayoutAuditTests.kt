@@ -372,6 +372,7 @@ abstract class UiLayoutAuditTests {
                     onPlayDtmf = {},
                     isVipCaller = true,
                     isDeliveryPassActive = true,
+                    onDeclineAndRemind = { _, _, _ -> },
                 )
             }
         }

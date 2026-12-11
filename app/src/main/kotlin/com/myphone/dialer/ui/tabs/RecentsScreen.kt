@@ -252,6 +252,10 @@ fun RecentsScreen(
     onPolitePing: ((number: String) -> Unit)? = null,
     onSmartCopy: ((number: String, displayName: String) -> Unit)? = null,
     onDialPrivately: ((number: String) -> Unit)? = null,
+    /** Auto-tidy Recents: one-off calls hidden from All (shown again with the footer button). */
+    tidiedHiddenCount: Int = 0,
+    showingTidied: Boolean = false,
+    onToggleShowTidied: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var actionModalKey by remember { mutableStateOf<String?>(null) }
@@ -755,6 +759,27 @@ fun RecentsScreen(
                                         else -> null
                                     },
                                     onTogglePlayVoiceNote = onTogglePlayVoiceNote,
+                                )
+                            }
+                        }
+                    }
+                    if (onToggleShowTidied != null && tidiedHiddenCount > 0) {
+                        item(key = "recents_tidy_footer") {
+                            TextButton(
+                                onClick = { onToggleShowTidied(!showingTidied) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .testTag("recents_tidy_footer"),
+                            ) {
+                                Text(
+                                    text = if (showingTidied) {
+                                        "Hide $tidiedHiddenCount one-off ${if (tidiedHiddenCount == 1) "call" else "calls"} again"
+                                    } else {
+                                        "$tidiedHiddenCount one-off ${if (tidiedHiddenCount == 1) "call" else "calls"} tidied away · Show"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }

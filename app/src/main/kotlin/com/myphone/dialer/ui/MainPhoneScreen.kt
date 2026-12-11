@@ -275,6 +275,8 @@ fun MainPhoneScreen(
     val contacts by viewModel.contactsFlow.collectAsStateWithLifecycle()
     val contactsSyncStatus by viewModel.contactsSyncStatusFlow.collectAsStateWithLifecycle()
     val callLogs by viewModel.callLogsFlow.collectAsStateWithLifecycle()
+    val tidiedRecentsCount by viewModel.tidiedRecentsCount.collectAsStateWithLifecycle()
+    val showTidiedRecents by viewModel.showTidiedRecents.collectAsStateWithLifecycle()
     val callNotes by viewModel.callNotesFlow.collectAsStateWithLifecycle()
     val groupedCalls by viewModel.groupedCallLogs.collectAsStateWithLifecycle()
     val voicemails by viewModel.voicemailsFlow.collectAsStateWithLifecycle()
@@ -406,6 +408,8 @@ fun MainPhoneScreen(
     var undoDialTokenSeq by remember { mutableStateOf(0L) }
     var pendingAccidentalDialUndo by remember { mutableStateOf<PendingUndoDialState?>(null) }
     var pendingAccidentalDialConfirm by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    /** Double-call guard: the call waiting for "Call again?" (number, private, message). */
+    var pendingDoubleCall by remember { mutableStateOf<PendingDoubleCallState?>(null) }
     var tempAllowlistTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
     var isAuthenticatingBiometric by remember { mutableStateOf(false) }
@@ -1021,12 +1025,14 @@ fun MainPhoneScreen(
             )
             Toast.makeText(context, "Dialing privately (won't save to history)", Toast.LENGTH_SHORT).show()
         }
-        return DialerCallController.placeCall(
+        val placed = DialerCallController.placeCall(
             context = context,
             rawNumber = number,
             onShowDeviceInfoDialog = { msg -> deviceInfoDialogMessage = msg },
             isPrivateDial = dialPrivately,
         )
+        if (placed) com.myphone.dialer.domain.dialing.DoubleCallGuard.recordPlaced(number, defaultCountryIso)
+        return placed
     }
 
     fun resolveCallerDisplayLabel(number: String): String {
@@ -1041,7 +1047,23 @@ fun MainPhoneScreen(
         number: String,
         dialPrivately: Boolean = false,
         onDispatched: (() -> Unit)? = null,
+        skipDoubleCallGuard: Boolean = false,
     ): Boolean {
+        if (!skipDoubleCallGuard && settings.doubleCallGuardEnabled) {
+            val warning = com.myphone.dialer.domain.dialing.DoubleCallGuard.check(number, callLogs, defaultCountryIso)
+            if (warning != null) {
+                pendingDoubleCall = PendingDoubleCallState(
+                    number = number,
+                    dialPrivately = dialPrivately,
+                    message = com.myphone.dialer.domain.dialing.DoubleCallGuard.message(
+                        warning,
+                        resolveCallerDisplayLabel(number),
+                    ),
+                    onDispatched = onDispatched,
+                )
+                return false
+            }
+        }
         if (settings.internationalQuietHoursGuardEnabled &&
             !PhoneNumberNormalizer.isEmergencyNumber(number)
         ) {
@@ -1250,6 +1272,40 @@ fun MainPhoneScreen(
         BiometricHub.VOICE_MEMOS !in unlockedBiometricHubs
     val visibleVoiceNotes = if (isGlobalVoiceMemosLocked) emptyList() else voiceNotes
 
+    pendingDoubleCall?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { pendingDoubleCall = null },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.testTag("double_call_guard_dialog"),
+            title = { Text("Call again?") },
+            text = { Text(pending.message, style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDoubleCall = null
+                        placeCallWithOptions(
+                            number = pending.number,
+                            dialPrivately = pending.dialPrivately,
+                            onDispatched = pending.onDispatched,
+                            skipDoubleCallGuard = true,
+                        )
+                    },
+                    modifier = Modifier.testTag("double_call_guard_call_again"),
+                ) {
+                    Text("Call again")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDoubleCall = null },
+                    modifier = Modifier.testTag("double_call_guard_cancel"),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
     AnimatedContent(
         targetState = subDestination,
@@ -1331,6 +1387,8 @@ fun MainPhoneScreen(
                     onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
                     onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
                     onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onSetAutoTidyRecentsEnabled = viewModel::setAutoTidyRecentsEnabled,
+                    onSetDoubleCallGuardEnabled = viewModel::setDoubleCallGuardEnabled,
                     onSetLowBatteryCallHelperEnabled = viewModel::setLowBatteryCallHelperEnabled,
                     onSetHoldReminderEnabled = viewModel::setHoldReminderEnabled,
                     onSetAssistedDialingEnabled = viewModel::setAssistedDialingEnabled,
@@ -2771,6 +2829,9 @@ fun MainPhoneScreen(
 
                                         PhoneTab.RECENTS -> RecentsScreen(
                                             groupedCalls = groupedCalls,
+                                            tidiedHiddenCount = tidiedRecentsCount,
+                                            showingTidied = showTidiedRecents,
+                                            onToggleShowTidied = viewModel::setShowTidiedRecents,
                                             activeFilter = recentsFilter,
                                             onSelectFilter = viewModel::setRecentsFilter,
                                             onCallNumber = ::placeCallGuarded,
@@ -5293,3 +5354,11 @@ internal fun SearchResultsOverlay(
 
 internal const val NO_VOICEMAIL_NUMBER_HINT =
     "Your carrier didn't provide a voicemail number. Set one in Settings > Sounds & calling > Voicemail number."
+
+/** A call held back by the double-call guard until the user confirms "Call again". */
+private class PendingDoubleCallState(
+    val number: String,
+    val dialPrivately: Boolean,
+    val message: String,
+    val onDispatched: (() -> Unit)?,
+)

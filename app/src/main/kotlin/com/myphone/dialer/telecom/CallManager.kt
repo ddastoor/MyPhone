@@ -116,6 +116,8 @@ data class InCallUiState(
     val elapsedSeconds: Long = 0L,
     val callContext: CallContextSummary? = null,
     val busyDeclineMessage: String? = null,
+    /** When the meeting behind [busyDeclineMessage] ends: the "call back" reminder is set for then. */
+    val busyUntilMillis: Long? = null,
     val nextMeetingWarning: String? = null,
     val autoMuteBannerText: String? = null,
     val autoSpeakerBannerText: String? = null,
@@ -742,6 +744,7 @@ object CallManager {
         val number: String,
         val callContext: CallContextSummary?,
         val busyDeclineMessage: String?,
+        val busyUntilMillis: Long? = null,
         /** Today's events, kept so "Next: X in 5m" is worked out again at each call event. */
         val meetingEvents: List<CalendarEventSnapshot> = emptyList(),
     ) {
@@ -774,6 +777,7 @@ object CallManager {
                     _uiState.value = current.copy(
                         callContext = snapshot.callContext,
                         busyDeclineMessage = if (ringing) snapshot.busyDeclineMessage else null,
+                        busyUntilMillis = if (ringing) snapshot.busyUntilMillis else null,
                         nextMeetingWarning = snapshot.nextMeetingWarning(),
                     )
                     (inCallService as? PhoneInCallService)?.onCallStateUpdated(currentPrimary)
@@ -794,6 +798,7 @@ object CallManager {
 
         var calendarContext: String? = null
         var busyDeclineMessage: String? = null
+        var busyUntilMillis: Long? = null
         var meetingEvents: List<CalendarEventSnapshot> = emptyList()
         if (app != null && app.container.calendarRepository.hasReadCalendarPermission()) {
             val events = runCatchingLogged {
@@ -809,9 +814,9 @@ object CallManager {
                     )
                     calendarContext = matchedEvent?.let { CalendarRepository.formatEventContextLabel(it) }
                 }
-                busyDeclineMessage = CalendarRepository.findActiveBusyEvent(events)?.let {
-                    CalendarRepository.buildBusySmartDeclineMessage(it)
-                }
+                val busyEvent = CalendarRepository.findActiveBusyEvent(events)
+                busyDeclineMessage = busyEvent?.let { CalendarRepository.buildBusySmartDeclineMessage(it) }
+                busyUntilMillis = busyEvent?.endMillis
                 // Meeting titles are calendar context: only shown when that setting is on.
                 if (app.container.settingsRepository.currentSettings.showCalendarContextOnInCall) {
                     meetingEvents = events
@@ -854,6 +859,7 @@ object CallManager {
             number = primaryUi.number,
             callContext = callContext,
             busyDeclineMessage = busyDeclineMessage,
+            busyUntilMillis = busyUntilMillis,
             meetingEvents = meetingEvents,
         )
     }
@@ -930,6 +936,7 @@ object CallManager {
             elapsedSeconds = elapsed,
             callContext = callContext,
             busyDeclineMessage = busyDeclineMessage,
+            busyUntilMillis = if (isRinging) cachedContext?.busyUntilMillis else null,
             nextMeetingWarning = nextMeetingWarning,
             autoMuteBannerText = if (primaryChanged) null else _uiState.value.autoMuteBannerText,
             autoSpeakerBannerText = if (primaryChanged) null else _uiState.value.autoSpeakerBannerText,
