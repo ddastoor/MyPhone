@@ -105,10 +105,10 @@ import com.myphone.dialer.ui.theme.CallAnswerGreen
 import com.myphone.dialer.ui.theme.DialKeySublabelStyle
 import com.myphone.dialer.ui.theme.TabularDialKeyStyle
 import com.myphone.dialer.ui.theme.TabularDisplayStyle
-import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import java.time.ZoneId
 import com.myphone.dialer.system.runCatchingLogged
 
@@ -295,7 +295,7 @@ fun DialpadSheet(
                                 )
                                 Text(
                                     text = PhoneDisplayFormatter.formatNumberForDisplay(match.matchedNumber, defaultCountryIso),
-                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -354,7 +354,7 @@ fun DialpadSheet(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Paste (${parsedClips.size} numbers)",
-                            style = TabularLabelStyle,
+                            style = NumberLabelStyle,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -390,7 +390,7 @@ fun DialpadSheet(
                             } else {
                                 "Paste ${PhoneDisplayFormatter.formatNumberForDisplay(parsedClip.dialableString, defaultCountryIso)}"
                             },
-                            style = TabularLabelStyle,
+                            style = NumberLabelStyle,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -428,7 +428,7 @@ fun DialpadSheet(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Join ${upcomingMeetingDialIn.title}",
-                            style = TabularLabelStyle,
+                            style = NumberLabelStyle,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -454,7 +454,7 @@ fun DialpadSheet(
                 ) {
                     Text(
                         text = numberInspection.summaryText(),
-                        style = TabularLabelStyle,
+                        style = NumberLabelStyle,
                         color = when {
                             isHighRisk -> MaterialTheme.colorScheme.onErrorContainer
                             isTelemarketer -> MaterialTheme.colorScheme.onTertiaryContainer
@@ -492,7 +492,7 @@ fun DialpadSheet(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "${tzGuard.countryLabel} ${tzGuard.destinationLocalTimeLabel} (off-hours)",
-                            style = TabularLabelStyle,
+                            style = NumberLabelStyle,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -669,7 +669,7 @@ fun DialpadSheet(
                                 ) {
                                     Text(
                                         text = digit.toString(),
-                                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.labelSmall.withPhoneNumerals(),
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
@@ -709,7 +709,7 @@ fun DialpadSheet(
                                 )
                                 Text(
                                     text = "2–9",
-                                    style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.labelMedium.withPhoneNumerals(),
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -1147,7 +1147,7 @@ internal fun SpeedDialDirectoryDialog(
                             ) {
                                 Text(
                                     text = digit.toString(),
-                                    style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                    style = MaterialTheme.typography.labelLarge.withPhoneNumerals(),
                                     fontWeight = FontWeight.Bold,
                                     color = if (entry != null) {
                                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -1170,7 +1170,7 @@ internal fun SpeedDialDirectoryDialog(
                                     )
                                     Text(
                                         text = PhoneDisplayFormatter.formatNumberForDisplay(entry.phoneNumber),
-                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -1256,7 +1256,7 @@ internal fun SpeedDialAssignDialog(
                     onValueChange = { phoneNumber = it },
                     label = { Text("Phone number") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                    textStyle = MaterialTheme.typography.bodyLarge.withPhoneNumerals(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("speed_dial_number_input"),
@@ -1421,7 +1421,7 @@ internal fun SpeedDialContactPickerDialog(
                                         } else {
                                             PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber)
                                         },
-                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -1476,7 +1476,7 @@ internal fun SpeedDialContactPickerDialog(
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
                                     text = PhoneDisplayFormatter.formatNumberForDisplay(phone.number),
-                                    style = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodyLarge.withPhoneNumerals(),
                                 )
                                 Text(
                                     text = phone.label,

@@ -67,9 +67,9 @@ import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.tactilePress
-import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import java.time.LocalDate
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -161,7 +161,7 @@ fun FavoritesScreen(
                                 )
                                 Text(
                                     text = upcomingMeetingDialIn.bridge.dialableString,
-                                    style = TabularLabelStyle,
+                                    style = NumberLabelStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -260,7 +260,7 @@ fun FavoritesScreen(
                                                 text = occasion.label,
                                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                textStyle = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                                textStyle = MaterialTheme.typography.labelSmall.withPhoneNumerals(),
                                                 modifier = Modifier.testTag("favorite_occasion_badge_${contact.id}"),
                                             )
                                         }
@@ -272,7 +272,7 @@ fun FavoritesScreen(
                                                 text = label,
                                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                                textStyle = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                                textStyle = MaterialTheme.typography.labelSmall.withPhoneNumerals(),
                                                 modifier = Modifier.testTag("favorite_overdue_badge_${contact.id}"),
                                             )
                                         }
@@ -360,7 +360,7 @@ fun FavoritesScreen(
                                 )
                                 Text(
                                     text = PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
-                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 val freqOccasion = ContactOccasionEvaluator.evaluateContact(contact, occasionToday)
@@ -424,7 +424,7 @@ fun FavoritesScreen(
                                     Text(contact.displayName, style = MaterialTheme.typography.bodyLarge)
                                     Text(
                                         contact.primaryNumber,
-                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

@@ -44,7 +44,7 @@ import com.myphone.dialer.domain.blocking.SmartPresetKind
 import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -216,12 +216,12 @@ fun SmartSeriesBlockerDialog(
                             )
                             Text(
                                 text = "Matches ${impact.matchingCallCount} recent call(s)",
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                 modifier = Modifier.testTag("smart_blocker_call_count"),
                             )
                             Text(
                                 text = "Matches ${impact.matchingContactCount} saved contact(s)",
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                 modifier = Modifier.testTag("smart_blocker_contact_count"),
                             )
                             if (impact.matchingContactCount > 0) {

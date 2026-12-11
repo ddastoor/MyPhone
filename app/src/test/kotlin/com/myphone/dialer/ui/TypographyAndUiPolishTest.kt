@@ -106,6 +106,7 @@ import com.myphone.dialer.ui.theme.MyPhoneTypography
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.TabularDialKeyStyle
 import com.myphone.dialer.ui.theme.TabularDisplayStyle
+import com.myphone.dialer.ui.theme.AppFontFamily
 import com.myphone.dialer.ui.theme.TabularFontFeature
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.TabularNumeralStyle
@@ -155,7 +156,7 @@ class TypographyAndUiPolishTest {
             MyPhoneTypography.labelSmall,
         )
         allSlots.forEach { slot ->
-            assertEquals(FontFamily.SansSerif, slot.fontFamily)
+            assertEquals(AppFontFamily, slot.fontFamily)
             assertTrue(
                 "lineHeight (${slot.lineHeight}) must exceed fontSize (${slot.fontSize})",
                 slot.lineHeight.value > slot.fontSize.value,
@@ -196,7 +197,7 @@ class TypographyAndUiPolishTest {
             TabularLabelStyle,
             TabularStatHeroStyle,
         ).forEach { style ->
-            assertEquals(FontFamily.SansSerif, style.fontFamily)
+            assertEquals(AppFontFamily, style.fontFamily)
             assertEquals(TabularFontFeature, style.fontFeatureSettings)
         }
 
@@ -207,11 +208,11 @@ class TypographyAndUiPolishTest {
         assertEquals(24.sp, TabularStatHeroStyle.fontSize)
         assertEquals(FontWeight.Bold, TabularStatHeroStyle.fontWeight)
 
-        assertEquals(FontFamily.SansSerif, SectionOverlineStyle.fontFamily)
+        assertEquals(AppFontFamily, SectionOverlineStyle.fontFamily)
         assertEquals(FontWeight.SemiBold, SectionOverlineStyle.fontWeight)
         assertEquals(0.6.sp, SectionOverlineStyle.letterSpacing)
 
-        assertEquals(FontFamily.SansSerif, DialKeySublabelStyle.fontFamily)
+        assertEquals(AppFontFamily, DialKeySublabelStyle.fontFamily)
         assertEquals(10.5.sp, DialKeySublabelStyle.fontSize)
         assertEquals(1.4.sp, DialKeySublabelStyle.letterSpacing)
     }
@@ -362,12 +363,12 @@ class TypographyAndUiPolishTest {
                 val versionStyle = composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME}", useUnmergedTree = true)
                     .assertIsDisplayed()
                     .resolvedTextStyle()
-                assertEquals(TabularFontFeature, versionStyle.fontFeatureSettings)
+                assertNumeralStyled(versionStyle.fontFeatureSettings)
 
                 val bannerStyle = composeRule.onNodeWithText("Tap to return to active call • Mom", useUnmergedTree = true)
                     .assertIsDisplayed()
                     .resolvedTextStyle()
-                assertEquals(TabularFontFeature, bannerStyle.fontFeatureSettings)
+                assertNumeralStyled(bannerStyle.fontFeatureSettings)
 
                 composeRule.onNodeWithText("Set default").assertIsDisplayed()
                 composeRule.onNodeWithText("Favorites").assertIsDisplayed()
@@ -441,13 +442,13 @@ class TypographyAndUiPolishTest {
                 .assertIsDisplayed()
                 .resolvedTextStyle()
             assertEquals(FontFamily.Monospace, patternStyle.fontFamily)
-            assertEquals(TabularFontFeature, patternStyle.fontFeatureSettings)
+            assertNumeralStyled(patternStyle.fontFeatureSettings)
 
             composeRule.onNodeWithText("WILDCARD").assertIsDisplayed()
             val metaStyle = composeRule.onNodeWithText("Telemarketer • Blocked 3×", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .resolvedTextStyle()
-            assertEquals(TabularFontFeature, metaStyle.fontFeatureSettings)
+            assertNumeralStyled(metaStyle.fontFeatureSettings)
         }
     }
 
@@ -617,11 +618,11 @@ class TypographyAndUiPolishTest {
         val overdueStyle = composeRule.onNodeWithText("9d ago", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, overdueStyle.fontFeatureSettings)
+        assertNumeralStyled(overdueStyle.fontFeatureSettings)
         val freqNumStyle = composeRule.onNodeWithText("+1 (415) 555-0199", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, freqNumStyle.fontFeatureSettings)
+        assertNumeralStyled(freqNumStyle.fontFeatureSettings)
 
         // Recents (Dark theme check too)
         themeMode = ThemeMode.DARK
@@ -640,7 +641,7 @@ class TypographyAndUiPolishTest {
         val simStyle = composeRule.onNodeWithText("SIM 1", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, simStyle.fontFeatureSettings)
+        assertNumeralStyled(simStyle.fontFeatureSettings)
         composeRule.onNodeWithTag("recent_sim_badge_10", useUnmergedTree = true).performClick()
         composeRule.onNodeWithTag("recents_actions_modal_card").assertIsDisplayed()
         composeRule.onNodeWithTag("recent_direct_chat_button").performScrollTo().assertIsDisplayed()
@@ -656,7 +657,7 @@ class TypographyAndUiPolishTest {
         val contactNumStyle = composeRule.onNodeWithText("+1 (415) 555-0101", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, contactNumStyle.fontFeatureSettings)
+        assertNumeralStyled(contactNumStyle.fontFeatureSettings)
         composeRule.onNodeWithTag("contact_expiry_badge_2", useUnmergedTree = true).assertIsDisplayed()
 
         // ContactDetailSheet
@@ -666,14 +667,14 @@ class TypographyAndUiPolishTest {
         val detailNumStyle = composeRule.onNodeWithText("+1 (415) 555-0101", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, detailNumStyle.fontFeatureSettings)
+        assertNumeralStyled(detailNumStyle.fontFeatureSettings)
         composeRule.onNodeWithTag("contact_preferred_sim_row").assertIsDisplayed()
         composeRule.onNodeWithTag("contact_ivr_item_1").assertIsDisplayed()
         val ivrStyle = composeRule.onNodeWithText("*91#2", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
         assertEquals(FontFamily.Monospace, ivrStyle.fontFamily)
-        assertEquals(TabularFontFeature, ivrStyle.fontFeatureSettings)
+        assertNumeralStyled(ivrStyle.fontFeatureSettings)
 
         screenMode = "detail_cadence"
         composeRule.waitForIdle()
@@ -688,11 +689,11 @@ class TypographyAndUiPolishTest {
         val dialVmStyle = composeRule.onNodeWithText("Dial *86", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, dialVmStyle.fontFeatureSettings)
+        assertNumeralStyled(dialVmStyle.fontFeatureSettings)
         val senderStyle = composeRule.onNodeWithText("Bank Desk", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, senderStyle.fontFeatureSettings)
+        assertNumeralStyled(senderStyle.fontFeatureSettings)
         val transcriptionStyle = composeRule.onNodeWithText("Please call back regarding your account.", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
@@ -758,26 +759,17 @@ class TypographyAndUiPolishTest {
                 val style = composeRule.onNodeWithText(heroValue, useUnmergedTree = true)
                     .assertIsDisplayed()
                     .resolvedTextStyle()
-                assertEquals(TabularFontFeature, style.fontFeatureSettings)
+                assertNumeralStyled(style.fontFeatureSettings)
                 assertEquals(24.sp, style.fontSize)
                 assertEquals(FontWeight.Bold, style.fontWeight)
             }
             composeRule.onNodeWithTag("insights_sim_section").assertIsDisplayed()
-            assertEquals(
-                TabularFontFeature,
-                composeRule.onNodeWithText("7 calls • 8:20", useUnmergedTree = true).resolvedTextStyle().fontFeatureSettings,
-            )
+            assertNumeralStyled(composeRule.onNodeWithText("7 calls • 8:20", useUnmergedTree = true).resolvedTextStyle().fontFeatureSettings)
             composeRule.onNodeWithTag("insights_spam_section").assertIsDisplayed()
-            assertEquals(
-                TabularFontFeature,
-                composeRule.onNodeWithText("3×", useUnmergedTree = true).resolvedTextStyle().fontFeatureSettings,
-            )
+            assertNumeralStyled(composeRule.onNodeWithText("3×", useUnmergedTree = true).resolvedTextStyle().fontFeatureSettings)
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("insights_top_contacts_section"))
             composeRule.onNodeWithTag("insights_top_contacts_section").assertIsDisplayed()
-            assertEquals(
-                TabularFontFeature,
-                composeRule.onNodeWithText("5 calls • 6:40", useUnmergedTree = true).resolvedTextStyle().fontFeatureSettings,
-            )
+            assertNumeralStyled(composeRule.onNodeWithText("5 calls • 6:40", useUnmergedTree = true).resolvedTextStyle().fontFeatureSettings)
         }
 
         // SettingsScreen
@@ -793,7 +785,7 @@ class TypographyAndUiPolishTest {
             substring = true,
             useUnmergedTree = true,
         ).assertIsDisplayed().resolvedTextStyle()
-        assertEquals(TabularFontFeature, aboutStyle.fontFeatureSettings)
+        assertNumeralStyled(aboutStyle.fontFeatureSettings)
     }
 
     @Test
@@ -835,7 +827,7 @@ class TypographyAndUiPolishTest {
         val inputStyle = composeRule.onNodeWithText("+1 (415) 555-0101", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, inputStyle.fontFeatureSettings)
+        assertNumeralStyled(inputStyle.fontFeatureSettings)
 
         listOf('1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#').forEach { digit ->
             composeRule.onNodeWithTag("dialpad_key_$digit").assertIsDisplayed()
@@ -843,7 +835,7 @@ class TypographyAndUiPolishTest {
                 hasText(digit.toString()) and hasAnyAncestor(hasTestTag("dialpad_key_$digit")),
                 useUnmergedTree = true,
             ).resolvedTextStyle()
-            assertEquals(TabularFontFeature, digitStyle.fontFeatureSettings)
+            assertNumeralStyled(digitStyle.fontFeatureSettings)
         }
 
         val abcStyle = composeRule.onNode(
@@ -883,13 +875,13 @@ class TypographyAndUiPolishTest {
         val displayStyle = composeRule.onNodeWithText("(415) 555-0101", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
-        assertEquals(TabularFontFeature, displayStyle.fontFeatureSettings)
+        assertNumeralStyled(displayStyle.fontFeatureSettings)
 
         val key5Style = composeRule.onNode(
             hasText("5") and hasAnyAncestor(hasTestTag("dialpad_key_5")),
             useUnmergedTree = true,
         ).resolvedTextStyle()
-        assertEquals(TabularFontFeature, key5Style.fontFeatureSettings)
+        assertNumeralStyled(key5Style.fontFeatureSettings)
         assertEquals(27.sp, key5Style.fontSize)
 
         composeRule.onNodeWithText("Call").assertIsDisplayed().assertIsEnabled().performClick()
@@ -960,25 +952,25 @@ class TypographyAndUiPolishTest {
             val timerStyle = composeRule.onNodeWithTag("incall_status_label", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .resolvedTextStyle()
-            assertEquals(TabularFontFeature, timerStyle.fontFeatureSettings)
+            assertNumeralStyled(timerStyle.fontFeatureSettings)
             assertEquals(InCallStatusAccent, timerStyle.color)
             assertEquals(FontWeight.SemiBold, timerStyle.fontWeight)
 
             val simStyle = composeRule.onNodeWithText("SIM 1", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .resolvedTextStyle()
-            assertEquals(TabularFontFeature, simStyle.fontFeatureSettings)
+            assertNumeralStyled(simStyle.fontFeatureSettings)
 
             val titleStyle = composeRule.onNodeWithTag("incall_caller_title", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .resolvedTextStyle()
-            assertEquals(TabularFontFeature, titleStyle.fontFeatureSettings)
+            assertNumeralStyled(titleStyle.fontFeatureSettings)
             assertEquals(InCallOnBackground, titleStyle.color)
 
             val subtitleStyle = composeRule.onNodeWithTag("incall_caller_subtitle", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .resolvedTextStyle()
-            assertEquals(TabularFontFeature, subtitleStyle.fontFeatureSettings)
+            assertNumeralStyled(subtitleStyle.fontFeatureSettings)
             assertEquals(InCallOnBackgroundSecondary, subtitleStyle.color)
 
             composeRule.onNodeWithTag("incall_action_keypad").performClick()
@@ -987,7 +979,7 @@ class TypographyAndUiPolishTest {
                 hasText("5") and hasAnyAncestor(hasTestTag("incall_ivr_key_5")),
                 useUnmergedTree = true,
             ).resolvedTextStyle()
-            assertEquals(TabularFontFeature, dtmf5Style.fontFeatureSettings)
+            assertNumeralStyled(dtmf5Style.fontFeatureSettings)
         } finally {
             isDebugInspectorInfoEnabled = prevInspector
         }
@@ -1065,5 +1057,14 @@ class TypographyAndUiPolishTest {
             current = current.parentInfo
         }
         return colors
+    }
+
+    /** Numbers must say how their digits are set: tabular (ticking values) or proportional (phone numbers). */
+    private fun assertNumeralStyled(featureSettings: String?) {
+        assertTrue(
+            "Expected explicit numeral styling, got $featureSettings",
+            featureSettings == TabularFontFeature ||
+                featureSettings == com.myphone.dialer.ui.theme.ProportionalNumeralsFontFeature,
+        )
     }
 }

@@ -43,7 +43,7 @@ import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.ui.theme.TabularLabelStyle
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -185,7 +185,7 @@ fun VoiceMemosDialog(
                                     )
                                     Text(
                                         text = "${note.durationSeconds}s • ${PhoneDisplayFormatter.formatDateTime(note.createdAtMillis)}",
-                                        style = TabularLabelStyle.withTabularNumerals(),
+                                        style = TabularLabelStyle.withPhoneNumerals(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,

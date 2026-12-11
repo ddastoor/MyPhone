@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.myphone.dialer.ui.theme.ProportionalNumeralsFontFeature
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.contacts.UpcomingContactOccasion
@@ -111,7 +112,7 @@ fun OccasionNudgeBanner(
                             )
                             Text(
                                 text = "${occasion.match.label} • ${PhoneDisplayFormatter.formatNumberForDisplay(occasion.contact.primaryNumber)}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = ProportionalNumeralsFontFeature),
                                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

@@ -64,7 +64,7 @@ import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.TabularStatHeroStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -216,7 +216,7 @@ fun CallInsightsScreen(
                                         )
                                         Text(
                                             text = "${metric.probableDrops} probable drop(s) in ${metric.connectedCalls} connected calls • ${"%.1f".format(metric.dropRatePercent)}%",
-                                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                            style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -381,7 +381,7 @@ fun CallInsightsScreen(
                                         )
                                         Text(
                                             text = "${item.count}×",
-                                            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                            style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                     }

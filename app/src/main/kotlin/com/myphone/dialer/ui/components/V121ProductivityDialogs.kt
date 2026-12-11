@@ -90,8 +90,8 @@ import com.myphone.dialer.data.TalkingPointItem
 import com.myphone.dialer.data.VibrationPatternType
 import com.myphone.dialer.domain.notes.ExtractedNoteActions
 import com.myphone.dialer.domain.telecom.CallQueueState
-import com.myphone.dialer.ui.theme.TabularLabelStyle
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.NumberLabelStyle
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.system.runCatchingLogged
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -212,7 +212,7 @@ fun QuickSnippetsDialog(
                                     )
                                     Text(
                                         text = if (isRevealed) snippet.value else snippet.maskedValue(),
-                                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                        style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -487,7 +487,7 @@ fun CallQueueBuilderDialog(
                             Text(contact.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 PhoneDisplayFormatter.formatNumberForDisplay(num),
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -557,14 +557,14 @@ fun CallQueueBanner(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "${state.positionLabel()} • Next: ${current.displayName}",
-                        style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                        style = MaterialTheme.typography.labelLarge.withPhoneNumerals(),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${state.title} • ${PhoneDisplayFormatter.formatNumberForDisplay(current.phoneNumber)}",
-                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1041,7 +1041,7 @@ fun GuestDialerOverlayScreen(
                 ) {
                     Text(
                         text = if (digits.isEmpty()) "Enter number" else digits,
-                        style = MaterialTheme.typography.headlineMedium.withTabularNumerals(),
+                        style = MaterialTheme.typography.headlineMedium.withPhoneNumerals(),
                         color = if (digits.isEmpty()) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
@@ -1092,13 +1092,13 @@ fun GuestDialerOverlayScreen(
                                 ) {
                                     Text(
                                         text = key,
-                                        style = MaterialTheme.typography.headlineSmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.headlineSmall.withPhoneNumerals(),
                                         fontWeight = FontWeight.Medium,
                                     )
                                     if (letters.isNotEmpty()) {
                                         Text(
                                             text = letters,
-                                            style = TabularLabelStyle,
+                                            style = NumberLabelStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }

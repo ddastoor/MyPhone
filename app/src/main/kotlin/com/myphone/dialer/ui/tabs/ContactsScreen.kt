@@ -162,10 +162,10 @@ import com.myphone.dialer.ui.components.VideoCallChooserDialog
 import com.myphone.dialer.ui.components.rememberVideoCallUiLauncher
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
-import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.spamBadgeColors
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import java.time.ZoneId
 import java.util.Locale
 import com.myphone.dialer.system.runCatchingLogged
@@ -426,7 +426,7 @@ fun ContactsScreen(
                                 )
                                 Text(
                                     text = PhoneDisplayFormatter.formatNumberForDisplay(contact.primaryNumber),
-                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 if (contact.expiresAtMillis != null) {
@@ -731,7 +731,7 @@ fun ContactDetailSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = PhoneDisplayFormatter.formatNumberForDisplay(phone.number),
-                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                 )
                                 Text(
                                     text = phone.label,
@@ -818,12 +818,12 @@ fun ContactDetailSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${tzGuard.countryLabel} local time: ${tzGuard.destinationLocalTimeLabel} (off-hours)",
-                                style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                style = MaterialTheme.typography.labelLarge.withPhoneNumerals(),
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                             Text(
                                 text = "9:00 AM there = ${tzGuard.nextNineAmLocalTimeLabel} here",
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                         }
@@ -1358,7 +1358,7 @@ fun ContactDetailSheet(
                                 Text(shortcut.label, style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     shortcut.dtmfSequence,
-                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1448,11 +1448,11 @@ fun ContactDetailSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Voice memo (${note.durationSeconds}s)",
-                                        style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                                     )
                                     Text(
                                         text = PhoneDisplayFormatter.formatDateTime(note.createdAtMillis),
-                                        style = TabularLabelStyle,
+                                        style = NumberLabelStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -1588,14 +1588,14 @@ fun ContactDetailSheet(
                             ) {
                                 Text(
                                     text = "${pay.formattedAmount()}${if (pay.note.isNotBlank()) " • ${pay.note}" else ""}",
-                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
                                     text = PhoneDisplayFormatter.formatDateTime(pay.paidAtMillis),
-                                    style = TabularLabelStyle,
+                                    style = NumberLabelStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -1637,7 +1637,7 @@ fun ContactDetailSheet(
                                         text = "${call.type.name.lowercase().replaceFirstChar { it.uppercase() }} • ${
                                             PhoneDisplayFormatter.formatDateTime(call.timestampMillis)
                                         }",
-                                        style = TabularLabelStyle,
+                                        style = NumberLabelStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -2331,7 +2331,7 @@ fun CreateEditContactDialog(
                     onValueChange = { phone = it },
                     label = { Text("Phone number") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                    textStyle = MaterialTheme.typography.bodyLarge.withPhoneNumerals(),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(

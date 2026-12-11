@@ -36,7 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 @Composable
 fun HelplineIvrDialog(
@@ -103,7 +103,7 @@ fun HelplineIvrDialog(
                                 if (title != number) {
                                     Text(
                                         text = PhoneDisplayFormatter.formatNumberForDisplay(number),
-                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -116,7 +116,7 @@ fun HelplineIvrDialog(
                                             Text(shortcut.label, style = MaterialTheme.typography.bodyMedium)
                                             Text(
                                                 text = shortcut.dtmfSequence,
-                                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                                 fontFamily = FontFamily.Monospace,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )

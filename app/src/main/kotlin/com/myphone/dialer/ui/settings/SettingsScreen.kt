@@ -159,7 +159,7 @@ import com.myphone.dialer.ui.components.SimRoutingRulesDialog
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.dialpad.SpeedDialAssignDialog
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import kotlinx.coroutines.launch
 import com.myphone.dialer.system.runCatchingLogged
 
@@ -1710,7 +1710,7 @@ fun SettingsScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 "Version v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • Compatible with all Android 10+ phones (Pixel, Samsung, OnePlus, Xiaomi, Oppo, Vivo, Motorola, Sony, Nothing, and future Android versions) • Includes * and ? wildcard call blocking.",
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -1976,7 +1976,7 @@ fun SettingsScreen(
                     onValueChange = { vmNum = it },
                     label = { Text("Voicemail number (empty = from your SIM)") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                    textStyle = MaterialTheme.typography.bodyLarge.withPhoneNumerals(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -2105,7 +2105,7 @@ fun SettingsScreen(
                                 ) { Text("-") }
                                 Text(
                                     String.format(java.util.Locale.US, "%02d:00", customStartHour),
-                                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                    style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                                 )
                                 TextButton(
                                     onClick = { customStartHour = (customStartHour + 1) % 24 },
@@ -2126,7 +2126,7 @@ fun SettingsScreen(
                                 ) { Text("-") }
                                 Text(
                                     String.format(java.util.Locale.US, "%02d:00", customEndHour),
-                                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                    style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                                 )
                                 TextButton(
                                     onClick = { customEndHour = (customEndHour + 1) % 24 },
@@ -2239,14 +2239,14 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = "Key $digit",
-                                style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                             )
                             Text(
                                 text = entry?.let {
                                     if (it.displayLabel.isNotBlank()) "${it.displayLabel} (${it.phoneNumber})"
                                     else it.phoneNumber
                                 } ?: "Not assigned",
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -2709,7 +2709,7 @@ fun SettingsScreen(
                                         Text(contact.displayName, style = MaterialTheme.typography.bodyLarge)
                                         Text(
                                             contact.primaryNumber,
-                                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                            style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }

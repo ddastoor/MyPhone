@@ -177,8 +177,9 @@ import com.myphone.dialer.ui.theme.SpamHighOnContainer
 import com.myphone.dialer.ui.theme.SpamWarningContainer
 import com.myphone.dialer.ui.theme.SpamWarningOnContainer
 import com.myphone.dialer.ui.theme.TabularDialKeyStyle
-import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneCardBorder
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import com.myphone.dialer.system.runCatchingLogged
 
@@ -434,7 +435,7 @@ fun InCallScreen(
                                 Text(
                                     text = "$secondaryLabel: ${sec.displayName ?: sec.number}",
                                     color = InCallOnBackground,
-                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                 )
                                 if (canSwap) {
                                     Text(
@@ -531,7 +532,7 @@ fun InCallScreen(
                                 Text(
                                     text = primary.simLabel,
                                     color = InCallOnBackground,
-                                    style = TabularLabelStyle,
+                                    style = NumberLabelStyle,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
                             }
@@ -546,7 +547,7 @@ fun InCallScreen(
                                 Text(
                                     text = "VIP",
                                     color = GoogleBlueOnPrimaryContainerLight,
-                                    style = TabularLabelStyle,
+                                    style = NumberLabelStyle,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
@@ -565,7 +566,7 @@ fun InCallScreen(
                             Text(
                                 text = meetingWarning,
                                 color = Color(0xFFE65100),
-                                style = TabularLabelStyle,
+                                style = NumberLabelStyle,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -590,7 +591,7 @@ fun InCallScreen(
                                     Text(
                                         text = muteText,
                                         color = GoogleBlueOnPrimaryContainerLight,
-                                        style = TabularLabelStyle,
+                                        style = NumberLabelStyle,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     )
@@ -606,7 +607,7 @@ fun InCallScreen(
                                     Text(
                                         text = speakerText,
                                         color = GoogleBlueOnPrimaryContainerLight,
-                                        style = TabularLabelStyle,
+                                        style = NumberLabelStyle,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     )
@@ -662,9 +663,9 @@ fun InCallScreen(
                         text = primary.displayName ?: PhoneDisplayFormatter.formatNumberForDisplay(primary.number),
                         color = InCallOnBackground,
                         style = if (showKeypad) {
-                            MaterialTheme.typography.titleLarge.withTabularNumerals()
+                            MaterialTheme.typography.titleLarge.withPhoneNumerals()
                         } else {
-                            MaterialTheme.typography.headlineMedium.withTabularNumerals()
+                            MaterialTheme.typography.headlineMedium.withPhoneNumerals()
                         },
                         textAlign = TextAlign.Center,
                         modifier = Modifier.testTag("incall_caller_title"),
@@ -675,7 +676,7 @@ fun InCallScreen(
                         Text(
                             text = PhoneDisplayFormatter.formatNumberForDisplay(primary.number),
                             color = InCallOnBackgroundSecondary,
-                            style = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                            style = MaterialTheme.typography.bodyLarge.withPhoneNumerals(),
                             modifier = Modifier.testTag("incall_caller_subtitle"),
                         )
                     } else if (primary.displayName.isNullOrBlank() && !showKeypad) {
@@ -707,7 +708,7 @@ fun InCallScreen(
                                     } else {
                                         InCallOnBackgroundSecondary
                                     },
-                                    style = TabularLabelStyle,
+                                    style = NumberLabelStyle,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                                 )
                             }
@@ -1022,7 +1023,7 @@ fun InCallScreen(
                                     Text(
                                         text = historyLine,
                                         color = InCallOnBackgroundSecondary,
-                                        style = TabularLabelStyle,
+                                        style = NumberLabelStyle,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("incall_context_last_call"),
@@ -1197,7 +1198,7 @@ fun InCallScreen(
                                         Text(
                                             text = "Send $extractedOtp",
                                             color = InCallStatusAccent,
-                                            style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                            style = MaterialTheme.typography.labelLarge.withPhoneNumerals(),
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1219,7 +1220,7 @@ fun InCallScreen(
                                         Text(
                                             text = "+ #",
                                             color = InCallStatusAccent,
-                                            style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                            style = MaterialTheme.typography.labelLarge.withPhoneNumerals(),
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                         )
@@ -1300,7 +1301,7 @@ fun InCallScreen(
                                         Text(
                                             text = dtmfSequence,
                                             color = InCallOnBackground,
-                                            style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
+                                            style = MaterialTheme.typography.titleLarge.withPhoneNumerals(),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1310,7 +1311,7 @@ fun InCallScreen(
                                     Text(
                                         text = "IVR Keypad",
                                         color = InCallOnBackgroundSecondary,
-                                        style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
+                                        style = MaterialTheme.typography.titleLarge.withPhoneNumerals(),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
@@ -2298,7 +2299,7 @@ fun InCallScreen(
                                         Text(
                                             text = displayed,
                                             color = InCallOnBackground,
-                                            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                            style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                             fontWeight = FontWeight.Medium,
                                         )
                                     }
@@ -2439,7 +2440,7 @@ fun InCallScreen(
                             Text(
                                 text = "$minutes min",
                                 color = InCallOnBackground,
-                                style = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodyLarge.withPhoneNumerals(),
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(14.dp),
                             )

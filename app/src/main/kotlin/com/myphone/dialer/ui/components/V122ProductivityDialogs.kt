@@ -65,7 +65,8 @@ import com.myphone.dialer.domain.contacts.TimelineEventType
 import com.myphone.dialer.domain.contacts.TimelineFilter
 import com.myphone.dialer.domain.digest.DailyDigestSummary
 import com.myphone.dialer.telecom.SafeExitScheduleState
-import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.ui.theme.withTabularNumerals
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -172,7 +173,7 @@ fun DailyDigestPreviewDialog(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = missed.displayName ?: PhoneDisplayFormatter.formatNumberForDisplay(missed.number),
-                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -180,7 +181,7 @@ fun DailyDigestPreviewDialog(
                                 if (missed.missedCount > 1) {
                                     Text(
                                         text = "${missed.missedCount}x",
-                                        style = TabularLabelStyle,
+                                        style = NumberLabelStyle,
                                         color = MaterialTheme.colorScheme.error,
                                     )
                                 }
@@ -505,7 +506,7 @@ fun ContactRelationshipTimelineSection(
                 }
                 Text(
                     text = "${timeline.events.size} events",
-                    style = TabularLabelStyle,
+                    style = NumberLabelStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -598,7 +599,7 @@ fun ContactRelationshipTimelineSection(
                             ) {
                                 Text(
                                     text = event.title,
-                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -606,7 +607,7 @@ fun ContactRelationshipTimelineSection(
                                 )
                                 Text(
                                     text = PhoneDisplayFormatter.formatDateTime(event.timestampMillis),
-                                    style = TabularLabelStyle,
+                                    style = NumberLabelStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }

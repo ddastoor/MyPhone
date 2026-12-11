@@ -59,7 +59,6 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,6 +154,7 @@ import com.myphone.dialer.ui.theme.MyPhoneTheme
 import com.myphone.dialer.ui.theme.MyPhoneTypography
 import com.myphone.dialer.ui.theme.TabularDialKeyStyle
 import com.myphone.dialer.ui.theme.TabularDisplayStyle
+import com.myphone.dialer.ui.theme.AppFontFamily
 import com.myphone.dialer.ui.theme.TabularFontFeature
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.TabularNumeralStyle
@@ -259,7 +259,7 @@ class UiUxDesignExcellenceTest {
             MyPhoneTypography.labelSmall,
         )
         typographySlots.forEach { slot ->
-            assertEquals(FontFamily.SansSerif, slot.fontFamily)
+            assertEquals(AppFontFamily, slot.fontFamily)
             assertTrue("Font size ${slot.fontSize} must be >= 11.sp", slot.fontSize.value >= 11f)
             assertTrue("Line height ${slot.lineHeight} must exceed ${slot.fontSize}", slot.lineHeight.value > slot.fontSize.value)
         }

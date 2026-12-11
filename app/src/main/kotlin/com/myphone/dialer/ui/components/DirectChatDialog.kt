@@ -42,7 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.domain.telecom.DirectChatHelper
 import com.myphone.dialer.domain.telecom.DirectChatPlatform
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -102,7 +102,7 @@ fun DirectChatChooserDialog(
             ) {
                 Text(
                     text = PhoneDisplayFormatter.formatNumberForDisplay(normalized),
-                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(

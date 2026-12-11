@@ -61,7 +61,7 @@ import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.data.TempAllowlistDuration
 import com.myphone.dialer.domain.telecom.LabeledClipNumber
 import com.myphone.dialer.domain.telecom.TimeZoneGuardStatus
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 /**
  * Feature #2: "Don't Wake Them Up!" International Quiet-Hours pre-dial guard dialog.
@@ -134,7 +134,7 @@ fun InternationalQuietHoursDialog(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = "9:00 AM in ${status.countryLabel} is ${status.nextNineAmLocalTimeLabel} your time.",
-                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                            style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
@@ -270,7 +270,7 @@ fun ClipboardMultiNumberPickerDialog(
                                 }
                                 Text(
                                     text = formatted,
-                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                     color = if (item.label.isNotBlank()) {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     } else {
@@ -496,7 +496,7 @@ fun QuickAliasReviewDialog(
                                         )
                                         Text(
                                             text = "${PhoneDisplayFormatter.formatNumberForDisplay(alias.displayNumber)} • ${alias.reminderCadence.displayName}",
-                                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                            style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -632,7 +632,7 @@ fun TempAllowlistDialog(
                     singleLine = true,
                     isError = patternError != null,
                     supportingText = patternError?.let { err -> { Text(err) } },
-                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                    textStyle = MaterialTheme.typography.bodyLarge.withPhoneNumerals(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("temp_allowlist_pattern_input"),

@@ -153,6 +153,7 @@ import com.myphone.dialer.ui.components.VideoCallChooserDialog
 import com.myphone.dialer.ui.components.rememberVideoCallUiLauncher
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.callBlockedColor
 import com.myphone.dialer.ui.theme.callIncomingColor
@@ -160,6 +161,7 @@ import com.myphone.dialer.ui.theme.callMissedColor
 import com.myphone.dialer.ui.theme.callOutgoingColor
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.spamBadgeColors
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import java.time.LocalDate
 
@@ -1182,11 +1184,11 @@ fun RecentsScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "Voice memo (${note.durationSeconds}s)",
-                                                style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                                style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                                             )
                                             Text(
                                                 text = PhoneDisplayFormatter.formatDateTime(note.createdAtMillis),
-                                                style = TabularLabelStyle.withTabularNumerals(),
+                                                style = TabularLabelStyle.withPhoneNumerals(),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
@@ -1261,7 +1263,7 @@ fun RecentsScreen(
                 ) {
                     Text(
                         text = "Number: ${group.primaryEntry.number}",
-                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                        style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                     )
                     group.primaryEntry.blockReasonLabel?.let { reason ->
                         Text(
@@ -1280,11 +1282,11 @@ fun RecentsScreen(
                                 text = "${entry.type.name.lowercase().replaceFirstChar { it.uppercase() }} • ${
                                     PhoneDisplayFormatter.formatDateTime(entry.timestampMillis)
                                 }",
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                             )
                             Text(
                                 text = PhoneDisplayFormatter.formatDuration(entry.durationSeconds),
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -1661,7 +1663,7 @@ internal fun ReportSpamCategoryDialog(
             ) {
                 Text(
                     text = PhoneDisplayFormatter.formatNumberForDisplay(number),
-                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1713,7 +1715,7 @@ internal fun ReportSpamCategoryDialog(
                             )
                             Text(
                                 traiPreviewSms,
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.testTag("report_spam_trai_1909_preview"),
                             )
@@ -1887,7 +1889,7 @@ private fun ActiveRemindersSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = who,
-                            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                            style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1906,7 +1908,7 @@ private fun ActiveRemindersSection(
                         }
                         Text(
                             text = detail,
-                            style = TabularLabelStyle,
+                            style = NumberLabelStyle,
                             color = if (isOverdue) {
                                 MaterialTheme.colorScheme.error
                             } else {
@@ -2040,7 +2042,7 @@ private fun RecentCallRow(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "$title$countSuffix",
-                            style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                            style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                             fontWeight = if (isMissed) FontWeight.SemiBold else FontWeight.Medium,
                             color = when {
                                 isMissed -> missedColor
@@ -2118,7 +2120,7 @@ private fun RecentCallRow(
                             }
                             Text(
                                 text = subtitle,
-                                style = TabularLabelStyle,
+                                style = NumberLabelStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -2239,7 +2241,7 @@ private fun RecentCallRow(
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = "Called ${frequentUnsavedCount}x this week • Save?",
-                                        style = TabularLabelStyle.withTabularNumerals(),
+                                        style = TabularLabelStyle.withPhoneNumerals(),
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     )
                                 }

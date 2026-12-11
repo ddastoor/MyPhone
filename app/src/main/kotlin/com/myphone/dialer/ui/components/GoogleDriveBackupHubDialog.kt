@@ -64,7 +64,7 @@ import com.myphone.dialer.domain.export.VaultBackupCategory
 import com.myphone.dialer.domain.export.VaultBackupNudgeStatus
 import com.myphone.dialer.domain.export.VaultBackupPreview
 import com.myphone.dialer.domain.export.VaultInventorySnapshot
-import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -141,7 +141,7 @@ fun GoogleDriveBackupHubDialog(
                     )
                     Text(
                         text = "${backupStatus.statusLabel} • ${inventory.totalDataItems} saved item(s)",
-                        style = TabularLabelStyle,
+                        style = NumberLabelStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -479,7 +479,7 @@ fun VaultRestorePreviewDialog(
                     )
                     Text(
                         text = "$formattedDate • ${if (preview.wasEncrypted) "Encrypted .myphone" else "Plain .json"}",
-                        style = TabularLabelStyle,
+                        style = NumberLabelStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

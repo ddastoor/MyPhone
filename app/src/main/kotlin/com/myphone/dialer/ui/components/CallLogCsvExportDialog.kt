@@ -42,7 +42,7 @@ import com.myphone.dialer.domain.export.CallLogCsvExporter
 import com.myphone.dialer.domain.export.CallLogExportFilter
 import com.myphone.dialer.domain.export.CsvDateRangeFilter
 import com.myphone.dialer.domain.export.DocumentShareHelper
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import kotlinx.coroutines.launch
 import com.myphone.dialer.system.runCatchingLogged
 
@@ -117,7 +117,7 @@ fun CallLogCsvExportDialog(
             ) {
                 Text(
                     text = "$matchingCount matching calls ready to export",
-                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(

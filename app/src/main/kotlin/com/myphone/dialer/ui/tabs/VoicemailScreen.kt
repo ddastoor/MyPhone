@@ -64,9 +64,9 @@ import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.tactilePress
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
-import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import kotlinx.coroutines.delay
 
 @Composable
@@ -180,7 +180,7 @@ fun VoicemailScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = if (voicemailNumber.isBlank()) "Dial voicemail" else "Dial $voicemailNumber",
-                                style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                style = MaterialTheme.typography.labelLarge.withPhoneNumerals(),
                             )
                         }
                     }
@@ -223,7 +223,7 @@ fun VoicemailScreen(
                                     }
                                     Text(
                                         text = vm.senderName ?: PhoneDisplayFormatter.formatNumberForDisplay(vm.number),
-                                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                        style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                         fontWeight = if (!vm.isRead) FontWeight.Bold else FontWeight.Medium,
                                     )
                                 }
@@ -231,7 +231,7 @@ fun VoicemailScreen(
                                     text = "${PhoneDisplayFormatter.formatDateTime(vm.timestampMillis)} • ${
                                         PhoneDisplayFormatter.formatDuration(vm.durationSeconds)
                                     }",
-                                    style = TabularLabelStyle,
+                                    style = NumberLabelStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }

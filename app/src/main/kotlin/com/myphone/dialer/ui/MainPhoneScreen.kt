@@ -226,10 +226,12 @@ import com.myphone.dialer.ui.tabs.FavoritesScreen
 import com.myphone.dialer.ui.tabs.RecentsScreen
 import com.myphone.dialer.ui.tabs.VoicemailScreen
 import com.myphone.dialer.ui.theme.CallAnswerGreen
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.TabularLabelStyle
 import com.myphone.dialer.ui.theme.TabularNumeralStyle
 import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myphone.dialer.system.runCatchingLogged
@@ -1886,7 +1888,7 @@ fun MainPhoneScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = "Auto-Redial: ${redial.displayName} (${redial.currentAttempt}/${redial.maxAttempts})",
-                                                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                                    style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -2017,7 +2019,7 @@ fun MainPhoneScreen(
                                                 )
                                                 Text(
                                                     text = meeting.bridge.dialableString,
-                                                    style = TabularLabelStyle,
+                                                    style = NumberLabelStyle,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -2483,7 +2485,7 @@ fun MainPhoneScreen(
                                                         }
                                                         Text(
                                                             text = "Voice memo (${note.durationSeconds}s)",
-                                                            style = TabularLabelStyle.withTabularNumerals(),
+                                                            style = TabularLabelStyle.withPhoneNumerals(),
                                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                             modifier = Modifier.weight(1f),
                                                         )
@@ -4011,7 +4013,7 @@ fun MainPhoneScreen(
                     )
                     Text(
                         text = "Scheduled for ${PhoneDisplayFormatter.formatDateTime(reminder.remindAtMillis)}",
-                        style = TabularLabelStyle,
+                        style = NumberLabelStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (reminder.noteText.isNotBlank()) {
@@ -4592,7 +4594,7 @@ internal fun GooglePhoneSearchBar(
                 ) {
                     Text(
                         text = "v${BuildConfig.VERSION_NAME}",
-                        style = TabularLabelStyle,
+                        style = NumberLabelStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     )
@@ -4822,7 +4824,7 @@ internal fun SearchResultsOverlay(
                             Spacer(Modifier.width(14.dp))
                             Text(
                                 text = "Call $query",
-                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -4962,7 +4964,7 @@ internal fun SearchResultsOverlay(
                                 Text(
                                     text = result.displayName
                                         ?: PhoneDisplayFormatter.formatNumberForDisplay(result.note.phoneNumber),
-                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                 )
                                 Text(
                                     text = result.note.noteText,
@@ -5054,11 +5056,11 @@ internal fun SearchResultsOverlay(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = ownerName ?: PhoneDisplayFormatter.formatNumberForDisplay(memo.normalizedNumber),
-                                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                        style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                     )
                                     Text(
                                         text = "Voice memo (${memo.durationSeconds}s) • ${PhoneDisplayFormatter.formatDateTime(memo.createdAtMillis)}",
-                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -5134,7 +5136,7 @@ internal fun SearchResultsOverlay(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${payment.formattedAmount()} • ${payment.displayName.ifBlank { payment.rawNumber }}",
-                                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                        style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                     )
                                     Text(
                                         text = listOf(
@@ -5177,11 +5179,11 @@ internal fun SearchResultsOverlay(
                                 Text(
                                     text = call.cachedName?.takeIf { it.isNotBlank() }
                                         ?: PhoneDisplayFormatter.formatNumberForDisplay(call.number),
-                                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                 )
                                 Text(
                                     text = PhoneDisplayFormatter.formatDateTime(call.timestampMillis),
-                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }

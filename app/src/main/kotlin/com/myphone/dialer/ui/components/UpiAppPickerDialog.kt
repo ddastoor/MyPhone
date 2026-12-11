@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.system.runCatchingLogged
 
 /**
@@ -113,7 +113,7 @@ fun UpiAppPickerDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Copied ${request.copiedText}",
-                                style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 2,

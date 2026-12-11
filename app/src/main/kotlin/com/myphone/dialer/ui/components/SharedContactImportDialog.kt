@@ -40,7 +40,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.domain.telecom.ParsedBusinessCard
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -103,7 +103,7 @@ fun SharedContactImportDialog(
                     onValueChange = { phone = it },
                     label = { Text("Phone number") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                    textStyle = MaterialTheme.typography.bodyLarge.withPhoneNumerals(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("shared_import_phone_input"),

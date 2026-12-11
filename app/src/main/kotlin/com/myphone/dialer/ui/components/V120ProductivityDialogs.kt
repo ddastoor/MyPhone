@@ -59,7 +59,7 @@ import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.telecom.MyCardField
 import com.myphone.dialer.domain.telecom.MyCardFormatter
 import com.myphone.dialer.ui.theme.TabularLabelStyle
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -103,7 +103,7 @@ fun AutoRedialDialog(
                     } else {
                         PhoneDisplayFormatter.formatNumberForDisplay(targetNumber)
                     },
-                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                    style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                 )
                 if (isEmergency) {
                     Text(
@@ -511,7 +511,7 @@ fun PaymentLedgerDialog(
                     if (entries.isNotEmpty()) {
                         Text(
                             text = "${entries.size} entries • Total ${PaymentLedgerRepository.formatTotal(entries)}",
-                            style = TabularLabelStyle.withTabularNumerals(),
+                            style = TabularLabelStyle.withPhoneNumerals(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -605,7 +605,7 @@ fun PaymentLedgerDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${entry.formattedAmount()} • ${entry.displayName.ifBlank { entry.rawNumber }}",
-                                        style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                        style = MaterialTheme.typography.titleSmall.withPhoneNumerals(),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )

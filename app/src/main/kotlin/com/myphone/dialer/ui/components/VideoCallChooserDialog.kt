@@ -45,7 +45,7 @@ import com.myphone.dialer.ui.theme.GoogleSurfaceContainerLowLight
 import com.myphone.dialer.ui.theme.InCallOnBackground
 import com.myphone.dialer.ui.theme.InCallOnBackgroundSecondary
 import com.myphone.dialer.ui.theme.InCallStatusAccent
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import com.myphone.dialer.system.runCatchingLogged
 
 @Composable
@@ -99,7 +99,7 @@ fun VideoCallChooserDialog(
                 if (normalized.isNotBlank()) {
                     Text(
                         text = PhoneDisplayFormatter.formatNumberForDisplay(normalized),
-                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                        style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                         color = secondaryTextColor,
                     )
                 }

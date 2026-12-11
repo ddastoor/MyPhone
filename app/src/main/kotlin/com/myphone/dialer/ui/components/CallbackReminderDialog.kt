@@ -48,7 +48,7 @@ import com.myphone.dialer.data.CallbackReminderRecurrence
 import com.myphone.dialer.data.ReminderDestination
 import com.myphone.dialer.domain.calendar.CalendarCallbackSuggestion
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
@@ -235,7 +235,7 @@ fun CallbackReminderDialog(
                     } else {
                         PhoneDisplayFormatter.formatNumberForDisplay(phoneNumber)
                     },
-                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 

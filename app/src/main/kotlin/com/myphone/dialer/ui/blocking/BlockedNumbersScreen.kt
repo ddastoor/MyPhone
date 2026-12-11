@@ -98,9 +98,9 @@ import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TempAllowlistDialog
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.theme.CallAnswerGreen
-import com.myphone.dialer.ui.theme.TabularLabelStyle
+import com.myphone.dialer.ui.theme.NumberLabelStyle
 import com.myphone.dialer.ui.theme.callBlockedColor
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 import kotlinx.coroutines.launch
 import com.myphone.dialer.system.runCatchingLogged
 
@@ -413,7 +413,7 @@ fun BlockedNumbersScreen(
                                                         } else {
                                                             entry.rawPattern
                                                         },
-                                                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                                        style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                                     )
                                                     val silentNote = if (entry.breakThroughSilent) " • Rings on Silent" else ""
                                                     Text(
@@ -559,7 +559,7 @@ fun BlockedNumbersScreen(
                                                 text = "${formatMinuteOfDay(settings.customScheduleStartMinute)}–${
                                                     formatMinuteOfDay(settings.customScheduleEndMinute)
                                                 }",
-                                                style = TabularLabelStyle,
+                                                style = NumberLabelStyle,
                                             )
                                         }
                                     }
@@ -636,7 +636,7 @@ fun BlockedNumbersScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 text = rule.rawPattern,
-                                                style = MaterialTheme.typography.titleMedium.withTabularNumerals().copy(
+                                                style = MaterialTheme.typography.titleMedium.withPhoneNumerals().copy(
                                                     fontFamily = FontFamily.Monospace,
                                                 ),
                                             )
@@ -665,7 +665,7 @@ fun BlockedNumbersScreen(
                                         }
                                         Text(
                                             text = meta,
-                                            style = TabularLabelStyle,
+                                            style = NumberLabelStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         if (rule.expiresAtMillis != null) {
@@ -964,7 +964,7 @@ fun BlockedNumbersScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = log.rawNumber,
-                                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                                style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                             )
                                             val reasonStr = when (log.reason) {
                                                 BlockReason.WILDCARD_PATTERN ->
@@ -975,7 +975,7 @@ fun BlockedNumbersScreen(
                                             }
                                             Text(
                                                 text = "$reasonStr • ${PhoneDisplayFormatter.formatDateTime(log.timestampMillis)}",
-                                                style = TabularLabelStyle,
+                                                style = NumberLabelStyle,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
@@ -1056,7 +1056,7 @@ fun BlockedNumbersScreen(
                             ) { Text("-1h") }
                             Text(
                                 text = formatMinuteOfDay(startMinute),
-                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                 modifier = Modifier.testTag("schedule_custom_start_text"),
                             )
                             TextButton(
@@ -1078,7 +1078,7 @@ fun BlockedNumbersScreen(
                             ) { Text("-1h") }
                             Text(
                                 text = formatMinuteOfDay(endMinute),
-                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
                                 modifier = Modifier.testTag("schedule_custom_end_text"),
                             )
                             TextButton(

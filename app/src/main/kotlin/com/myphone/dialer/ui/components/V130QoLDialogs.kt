@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.domain.telecom.MissedCallTriageItem
 import com.myphone.dialer.domain.telecom.SmartCopyFormatter
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 /**
  * Feature #2: "Just Came Out of a Meeting" Missed-Call Batch Triage dialog.
@@ -127,7 +127,7 @@ fun MissedCallTriageDialog(
                                         )
                                         Text(
                                             text = PhoneDisplayFormatter.formatDateTime(item.latestTimestampMillis),
-                                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                            style = MaterialTheme.typography.bodySmall.withPhoneNumerals(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -302,7 +302,7 @@ fun SmartCopyDialog(
                                 )
                                 Text(
                                     text = value,
-                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

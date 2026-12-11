@@ -47,7 +47,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.domain.telecom.BusinessCardOcrParser
 import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
-import com.myphone.dialer.ui.theme.withTabularNumerals
+import com.myphone.dialer.ui.theme.withPhoneNumerals
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -122,7 +122,7 @@ fun GoogleLensScanDialog(
                             if (detectedClipCard.primaryPhone.isNotBlank()) {
                                 Text(
                                     text = detectedClipCard.primaryPhone,
-                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    style = MaterialTheme.typography.bodyMedium.withPhoneNumerals(),
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 )
                             }
