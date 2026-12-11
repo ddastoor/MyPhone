@@ -57,12 +57,44 @@ if [ -z "$TODAY_MMDD" ]; then
   TODAY_MMDD="$(date +%m-%d)"
 fi
 echo "==> Running Maestro E2E regression flows (TODAY_MMDD=$TODAY_MMDD)..."
-maestro --platform android --udid "$SERIAL" test \
-  -e "TODAY_MMDD=$TODAY_MMDD" \
-  --format=JUNIT \
-  --output="$MAESTRO_DIR/junit.xml" \
-  --no-ansi \
-  .maestro/
+# One flow at a time, in the order of .maestro/config.yaml: a failure doesn't stop the others, and
+# the screen at the moment of failure (visible texts, ids, positions) is printed to the log.
+dump_screen() {
+  local label="$1"
+  adb -s "$SERIAL" shell uiautomator dump /sdcard/e2e_fail.xml >/dev/null 2>&1 || true
+  adb -s "$SERIAL" shell cat /sdcard/e2e_fail.xml > "$REPORT_DIR/fail_${label}.xml" 2>/dev/null || true
+  adb -s "$SERIAL" exec-out screencap -p > "$REPORT_DIR/fail_${label}.png" 2>/dev/null || true
+  python3 - "$REPORT_DIR/fail_${label}.xml" <<'PY' || true
+import re, sys, html
+xml = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+print("    On screen (text | id | bounds):")
+for m in re.finditer(r'<node [^>]*?text="([^"]*)"[^>]*?resource-id="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="([^"]*)"', xml):
+    text, rid, desc, bounds = (html.unescape(g) for g in m.groups())
+    if text or desc or rid:
+        print(f"      {(text or desc)[:60]!r} | {rid.split('/')[-1]} | {bounds}")
+PY
+}
+FLOW_FAILURES=0
+mapfile -t FLOWS < <(python3 -c "import yaml;print('\n'.join(yaml.safe_load(open('.maestro/config.yaml'))['flows']))" 2>/dev/null || ls .maestro/[0-9]*.yaml | xargs -n1 basename)
+for flow in "${FLOWS[@]}"; do
+  name="${flow%.yaml}"
+  if maestro --platform android --udid "$SERIAL" test \
+      -e "TODAY_MMDD=$TODAY_MMDD" \
+      --format=JUNIT \
+      --output="$MAESTRO_DIR/junit_${name}.xml" \
+      --no-ansi \
+      ".maestro/$flow"; then
+    echo "    PASSED $name"
+  else
+    echo "    FAILED $name"
+    FLOW_FAILURES=$((FLOW_FAILURES + 1))
+    dump_screen "$name"
+  fi
+done
+if (( FLOW_FAILURES > 0 )); then
+  echo "ERROR: $FLOW_FAILURES Maestro flow(s) failed" >&2
+  exit 1
+fi
 
 echo "==> Running Live Virtual GSM Cellular Modem, AlarmManager & Telecom Integration Checks..."
 

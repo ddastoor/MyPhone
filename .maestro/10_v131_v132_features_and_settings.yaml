@@ -8,6 +8,11 @@ tags:
 
 # 1. Overflow -> Report an issue on GitHub (baked repo, privacy reminder, title validation, cancel)
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      id: "overflow_report_issue"
+    direction: DOWN
+    timeout: 6000
 - tapOn:
     id: "overflow_report_issue"
 - assertVisible: ".*ddastoor/MyPhone.*"
@@ -37,6 +42,11 @@ tags:
 - tapOn:
     id: "nav_tab_recents"
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Settings"
 - assertVisible: "Settings"
 - scrollUntilVisible:

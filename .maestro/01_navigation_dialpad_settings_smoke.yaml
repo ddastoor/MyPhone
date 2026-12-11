@@ -47,16 +47,31 @@ tags:
 
 # Verify Overflow -> Receive UPI QR & Helplines & IVR dialogs open and close cleanly
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Receive UPI QR"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Receive UPI QR"
 - assertVisible: ".*UPI.*"
 - tapOn: "Close"
 
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Helplines & IVR"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Helplines & IVR"
 - assertVisible: ".*Helpline.*"
 - tapOn: "Close"
 
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Voice memos"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Voice memos"
 - assertVisible:
     id: "voice_memos_hub_dialog"
@@ -65,6 +80,11 @@ tags:
 
 # Verify Overflow -> Settings -> VIP & About sections
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Settings"
 - assertVisible: "Settings"
 - scrollUntilVisible:

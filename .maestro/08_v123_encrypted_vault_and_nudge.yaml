@@ -10,6 +10,11 @@ tags:
 
 # Navigate to Settings -> Insights & Vault backup -> Google Drive Backup & Restore Hub
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Settings"
 - assertVisible: "Settings"
 - tapOn:

@@ -8,6 +8,11 @@ tags:
 
 # 1. Overflow -> Vendor Payment Ledger: log a ₹ payment and verify total persists
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Payment ledger"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Payment ledger"
 - assertVisible:
     id: "payment_ledger_dialog"
@@ -42,6 +47,11 @@ tags:
 
 # 3. Settings (in exact top-to-bottom order) -> Headset Whisper, Duration Nudges, My Card, Work SIM Quiet
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Settings"
 - assertVisible: "Settings"
 - scrollUntilVisible:

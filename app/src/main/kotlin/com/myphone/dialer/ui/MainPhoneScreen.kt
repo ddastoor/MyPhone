@@ -4646,6 +4646,16 @@ internal fun GooglePhoneSearchBar(
                     onDismissRequest = { menuExpanded = false },
                     modifier = Modifier.semantics { testTagsAsResourceId = true },
                 ) {
+                    // Settings first: on small phones with large fonts the long menu scrolls, and the
+                    // most-used entry must never be the one below the fold.
+                    DropdownMenuItem(
+                        text = { Text("Settings") },
+                        leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenSettings()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("Call history") },
                         leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null) },
@@ -4770,14 +4780,6 @@ internal fun GooglePhoneSearchBar(
                             },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("Settings") },
-                        leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenSettings()
-                        },
-                    )
                 }
             }
         }

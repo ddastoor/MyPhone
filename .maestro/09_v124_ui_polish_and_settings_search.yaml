@@ -9,6 +9,11 @@ tags:
 
 # Navigate to Settings and verify live Settings search bar + clear button
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Settings"
 - assertVisible: "Settings"
 - assertVisible:

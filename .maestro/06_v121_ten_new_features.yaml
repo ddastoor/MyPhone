@@ -7,6 +7,11 @@ tags:
 
 # 1. Quick Reference Snippets: add masked GSTIN, verify masking & tap-to-reveal
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Quick snippets"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Quick snippets"
 - assertVisible:
     id: "quick_snippets_dialog"
@@ -90,6 +95,11 @@ tags:
 - tapOn:
     id: "nav_tab_recents"
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Call insights"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Call insights"
 - scrollUntilVisible:
     element:

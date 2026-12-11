@@ -34,6 +34,11 @@ tags:
 
 # Verify Overflow -> Call history also shows Delivery Pass banner (Bug 5 fix)
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Call history"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Call history"
 - assertVisible: "Call history"
 - assertVisible:
@@ -45,6 +50,11 @@ tags:
 - assertNotVisible: "Relock now"
 
 - tapOn: "More options"
+- scrollUntilVisible:
+    element:
+      text: "Blocked numbers & patterns"
+    direction: DOWN
+    timeout: 6000
 - tapOn: "Blocked numbers & patterns"
 - assertVisible: "Blocked numbers"
 - tapOn: "Add blocking rule"
