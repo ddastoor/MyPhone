@@ -1,7 +1,10 @@
 name: Signed Release
 
-# Pushing an annotated tag v<VERSION_NAME> builds, tests, signs, verifies and publishes the APK.
-# The tag message becomes the release highlights; the APK SHA-256 is appended.
+# Two ways to release v<VERSION_NAME> (from version.properties):
+#   - Actions tab > "Signed Release" > Run workflow (on main): the workflow creates the tag itself.
+#   - Push an annotated tag v<VERSION_NAME> (from a machine that may push tags).
+# It builds, tests, signs, verifies and publishes the APK. Highlights come from
+# release-notes/v<VERSION_NAME>.md (or the tag message); the APK SHA-256 is appended.
 #
 # Signing key: created on the first release run inside GitHub Actions, encrypted with the
 # MYPHONE_SIGNING_PASSPHRASE repository secret (gpg AES-256) and committed to main as
@@ -15,6 +18,7 @@ name: Signed Release
 on:
   push:
     tags: [ 'v*' ]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -48,14 +52,20 @@ jobs:
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Check tag matches version.properties
+      - name: Resolve version and tag
         run: |
           VERSION_NAME="$(grep -E '^VERSION_NAME=' version.properties | cut -d= -f2- | tr -d '[:space:]')"
-          if [ "v${VERSION_NAME}" != "${GITHUB_REF_NAME}" ]; then
+          TAG="v${VERSION_NAME}"
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$TAG" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION_NAME ${VERSION_NAME} in version.properties"
             exit 1
           fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF_NAME" != "main" ]; then
+            echo "::error::Run the release from main (was ${GITHUB_REF_NAME})."
+            exit 1
+          fi
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
 
       - name: Check signing passphrase secret
         env:
@@ -99,11 +109,29 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add "$ENCRYPTED_KEY_PATH"
-            git commit -m "release: add encrypted MyPhone signing key (created by ${GITHUB_REF_NAME} release)"
+            git commit -m "release: add encrypted MyPhone signing key (created by ${TAG} release)"
             git push origin HEAD:main
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
           keytool -list -keystore "$KEYSTORE_PATH" -storepass:env SIGNING_PASSPHRASE -alias myphone >/dev/null
+
+      - name: Create release tag (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::${TAG} already exists; bump version.properties before releasing again."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          NOTES_FILE="release-notes/${TAG}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            git tag -a "$TAG" -F "$NOTES_FILE" HEAD
+          else
+            git tag -a "$TAG" -m "Release ${TAG}" HEAD
+          fi
+          git push origin "refs/tags/${TAG}"
 
       - name: Test, build, align, sign & verify APK
         env:
@@ -116,7 +144,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           KEY_CREATED: ${{ steps.key.outputs.created }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
           APK="dist/MyPhone-v${VERSION_NAME}.apk"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG already exists; leaving it unchanged."
@@ -125,9 +152,14 @@ jobs:
           SHA256="$(sha256sum "$APK" | awk '{print $1}')"
           CERT_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env MYPHONE_KEYSTORE_PASS -alias myphone \
             | awk -F': ' '/SHA256:/ {print $2; exit}')"
-          # actions/checkout drops annotated tag messages; fetch the tag object to read its highlights.
-          git fetch --force --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
-          HIGHLIGHTS="$(git tag -l --format='%(contents)' "$TAG")"
+          NOTES_FILE="release-notes/${TAG}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            HIGHLIGHTS="$(cat "$NOTES_FILE")"
+          else
+            # actions/checkout drops annotated tag messages; fetch the tag object to read its highlights.
+            git fetch --force --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
+            HIGHLIGHTS="$(git tag -l --format='%(contents)' "$TAG")"
+          fi
           {
             if [ "$KEY_CREATED" = "true" ]; then
               printf '> **New signing key.** This release is signed with a new key, so Android cannot install it over an older MyPhone. Back up your data first (Settings > Backup), uninstall the old app, install this APK, then restore. Later releases update normally.\n\n'

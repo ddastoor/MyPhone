@@ -19,7 +19,8 @@ Whenever you complete a code, UI, resource, build, or behavior change in this pr
    - Commit all relevant source, test, `version.properties`, and doc changes with a concise commit message and run `git push origin main`.
 4. **Tag & Publish GitHub Release (signed only by GitHub Actions):**
    - Releases are signed with the MyPhone release key that `.github/workflows/release.yml` created on its first run and keeps encrypted in the repo (`signing/myphone-release.p12.gpg`, unlocked by the `MYPHONE_SIGNING_PASSPHRASE` repository secret). Never publish an APK signed any other way (e.g. with an old local `keystore/`): Android refuses to install it over the released app.
-   - Create and push the annotated tag `v<VERSION_NAME>`, with the release highlights as its message (`git tag -a v<VERSION_NAME> -m "<highlights>" && git push origin v<VERSION_NAME>`, or `./scripts/publish-release.sh --publish`, which verifies a local build and then pushes the tag only).
+   - Put the release highlights in `release-notes/v<VERSION_NAME>.md` and commit it with the version bump.
+   - Start the release either by pushing the annotated tag `v<VERSION_NAME>` (`git tag -a v<VERSION_NAME> -F release-notes/v<VERSION_NAME>.md && git push origin v<VERSION_NAME>`, or `./scripts/publish-release.sh --publish`), or, where tag pushes are not allowed (cloud sessions), with **Actions > Signed Release > Run workflow** on `main` (`https://github.com/ddastoor/MyPhone/actions/workflows/release.yml`), which creates the tag itself.
    - The workflow tests, builds, signs, checks alignment/signatures and publishes the release with the APK and signing-certificate SHA-256s. Watch the run and verify the live release and asset afterwards (`gh api repos/ddastoor/MyPhone/releases/tags/v<VERSION_NAME>`).
 
 ## Mandatory UI, Geometry & Headless Visual Verification Standards
