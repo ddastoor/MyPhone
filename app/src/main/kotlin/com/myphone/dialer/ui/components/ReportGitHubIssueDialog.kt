@@ -228,6 +228,7 @@ fun ReportGitHubIssueDialog(
                                 Text(
                                     text = type.displayLabel,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     softWrap = false,
                                 )
                             },
@@ -293,7 +294,7 @@ fun ReportGitHubIssueDialog(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Dictate", maxLines = 1, softWrap = false)
+                        Text("Dictate", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                     }
                 }
 
@@ -369,6 +370,7 @@ fun ReportGitHubIssueDialog(
                             "Add more screenshots (${screenshots.size}/${GitHubIssueHelper.MAX_ATTACHED_SCREENSHOTS})"
                         },
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         softWrap = false,
                     )
                 }
@@ -595,6 +597,7 @@ private fun IssueScreenshotThumbnailCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -615,6 +618,7 @@ private fun IssueScreenshotThumbnailCard(
                     text = if (item.isRedacted) "Edit" else "Redact",
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     softWrap = false,
                 )
             }
@@ -800,7 +804,7 @@ private fun ScreenshotRedactionDialog(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Undo", maxLines = 1, softWrap = false)
+                        Text("Undo", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = { committedRects.clear() },
@@ -809,7 +813,7 @@ private fun ScreenshotRedactionDialog(
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Reset", maxLines = 1, softWrap = false)
+                        Text("Reset", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                     }
                 }
 

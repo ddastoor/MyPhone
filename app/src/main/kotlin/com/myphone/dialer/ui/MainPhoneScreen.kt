@@ -765,7 +765,10 @@ fun MainPhoneScreen(
 
     LaunchedEffect(Unit) {
         CallbackReminderScheduler.dueReminderEvents.collect { reminder ->
-            dueReminderAlert = reminder
+            // Only reminders that are still pending in this app's list (not a stale or deleted one).
+            if (viewModel.isPendingReminder(reminder.id)) {
+                dueReminderAlert = reminder
+            }
         }
     }
 

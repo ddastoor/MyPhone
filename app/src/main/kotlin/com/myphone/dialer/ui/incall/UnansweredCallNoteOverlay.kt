@@ -383,6 +383,7 @@ fun UnansweredCallNoteOverlay(
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     softWrap = false,
                                 )
                             }
@@ -416,6 +417,7 @@ fun UnansweredCallNoteOverlay(
                             Text(
                                 text = "Clear",
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
                             )
                         }
@@ -435,6 +437,7 @@ fun UnansweredCallNoteOverlay(
                             Text(
                                 text = "Re-dictate",
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
                             )
                         }

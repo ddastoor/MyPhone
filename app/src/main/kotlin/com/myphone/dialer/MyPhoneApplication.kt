@@ -121,9 +121,13 @@ class AppContainer(application: Application) {
     )
 }
 
-class MyPhoneApplication : Application() {
+open class MyPhoneApplication : Application() {
     lateinit var container: AppContainer
         private set
+
+    /** Background work tied to the app process (cancelled between tests by the test application). */
+    val appScope: kotlinx.coroutines.CoroutineScope =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
     override fun onCreate() {
         super.onCreate()
@@ -133,8 +137,7 @@ class MyPhoneApplication : Application() {
             container.settingsRepository.resolveHomeCountryIso()
         // Settings load after start-up: re-apply the country once the user's override is known
         // (and whenever it changes), so numbers are displayed in the right national format.
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
-            .launch {
+        appScope.launch {
                 container.settingsRepository.settingsFlow
                     .map { it.defaultCountryIsoOverride }
                     .distinctUntilChanged()
@@ -149,7 +152,7 @@ class MyPhoneApplication : Application() {
         SafeExitCallScheduler.resyncIfScheduled(this)
         AutoRedialController.restorePendingIfNeeded(this)
         AppShortcutsPublisher.publish(this)
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatchingLogged {
                 val settings = container.settingsRepository.readSnapshotBlocking()
                 DailyDigestScheduler.syncSchedule(

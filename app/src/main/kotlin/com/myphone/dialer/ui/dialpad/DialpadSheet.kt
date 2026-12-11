@@ -59,6 +59,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -251,6 +254,8 @@ fun DialpadSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Short screens (landscape, large fonts): scroll instead of squeezing the Call row.
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 8.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -521,6 +526,7 @@ fun DialpadSheet(
                                 text = "Set 9 AM Alarm",
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -719,130 +725,133 @@ fun DialpadSheet(
                 }
             }
 
-            // 3x4 keypad
-            DIAL_ROWS.forEach { row ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = if (isCompactHeight) 3.dp else 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    row.forEach { key ->
-                        val speedDialDigit = if (key.digit in '2'..'9') key.digit - '0' else null
-                        val speedDialEntry = speedDialDigit?.let { speedDials[it] }
-                        val keyShape = RoundedCornerShape(if (isCompactHeight) 24.dp else 28.dp)
-                        val keyInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(keyHeight)
-                                .testTag("dialpad_key_${key.digit}")
-                                .tactilePress(keyInteraction)
-                                .clip(keyShape)
-                                .combinedClickable(
-                                    interactionSource = keyInteraction,
-                                    indication = LocalIndication.current,
-                                    onClick = {
-                                        playFeedback(key.digit)
-                                        onDigitClick(key.digit)
-                                    },
-                                    onLongClick = {
-                                        when (key.digit) {
-                                            '0' -> {
-                                                playFeedback('0')
-                                                onDigitClick('+')
-                                            }
-                                            // Voicemail / speed dial only from an empty dialpad (as in AOSP);
-                                            // mid-number a long press just types the digit instead of calling.
-                                            '1' -> if (input.isEmpty()) {
-                                                playFeedback('1')
-                                                if (voicemailNumber.isBlank()) {
-                                                    android.widget.Toast.makeText(
-                                                        context,
-                                                        com.myphone.dialer.ui.NO_VOICEMAIL_NUMBER_HINT,
-                                                        android.widget.Toast.LENGTH_LONG,
-                                                    ).show()
+            // 3x4 keypad. Fixed-size keys: their text follows the system font size up to 130%
+            // (like the stock dialer) so letters never get squeezed out at 200%.
+            CompositionLocalProvider(LocalDensity provides rememberCappedFontDensity()) {
+                DIAL_ROWS.forEach { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = if (isCompactHeight) 3.dp else 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { key ->
+                            val speedDialDigit = if (key.digit in '2'..'9') key.digit - '0' else null
+                            val speedDialEntry = speedDialDigit?.let { speedDials[it] }
+                            val keyShape = RoundedCornerShape(if (isCompactHeight) 24.dp else 28.dp)
+                            val keyInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(keyHeight)
+                                    .testTag("dialpad_key_${key.digit}")
+                                    .tactilePress(keyInteraction)
+                                    .clip(keyShape)
+                                    .combinedClickable(
+                                        interactionSource = keyInteraction,
+                                        indication = LocalIndication.current,
+                                        onClick = {
+                                            playFeedback(key.digit)
+                                            onDigitClick(key.digit)
+                                        },
+                                        onLongClick = {
+                                            when (key.digit) {
+                                                '0' -> {
+                                                    playFeedback('0')
+                                                    onDigitClick('+')
+                                                }
+                                                // Voicemail / speed dial only from an empty dialpad (as in AOSP);
+                                                // mid-number a long press just types the digit instead of calling.
+                                                '1' -> if (input.isEmpty()) {
+                                                    playFeedback('1')
+                                                    if (voicemailNumber.isBlank()) {
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            com.myphone.dialer.ui.NO_VOICEMAIL_NUMBER_HINT,
+                                                            android.widget.Toast.LENGTH_LONG,
+                                                        ).show()
+                                                    } else {
+                                                        onCall(voicemailNumber)
+                                                    }
                                                 } else {
-                                                    onCall(voicemailNumber)
+                                                    playFeedback('1')
+                                                    onDigitClick('1')
                                                 }
-                                            } else {
-                                                playFeedback('1')
-                                                onDigitClick('1')
-                                            }
-                                            '*' -> {
-                                                playFeedback('*')
-                                                onDigitClick(',')
-                                            }
-                                            '#' -> {
-                                                playFeedback('#')
-                                                onDigitClick(';')
-                                            }
-                                            in '2'..'9' -> {
-                                                val digit = key.digit - '0'
-                                                val assigned = speedDials[digit]
-                                                if (input.isNotEmpty()) {
-                                                    playFeedback(key.digit)
-                                                    onDigitClick(key.digit)
-                                                } else if (assigned != null && assigned.phoneNumber.isNotBlank()) {
-                                                    playFeedback(key.digit)
-                                                    onCall(assigned.phoneNumber)
-                                                } else if (onAssignSpeedDial != null) {
-                                                    playFeedback(key.digit)
-                                                    assigningDigit = digit
+                                                '*' -> {
+                                                    playFeedback('*')
+                                                    onDigitClick(',')
+                                                }
+                                                '#' -> {
+                                                    playFeedback('#')
+                                                    onDigitClick(';')
+                                                }
+                                                in '2'..'9' -> {
+                                                    val digit = key.digit - '0'
+                                                    val assigned = speedDials[digit]
+                                                    if (input.isNotEmpty()) {
+                                                        playFeedback(key.digit)
+                                                        onDigitClick(key.digit)
+                                                    } else if (assigned != null && assigned.phoneNumber.isNotBlank()) {
+                                                        playFeedback(key.digit)
+                                                        onCall(assigned.phoneNumber)
+                                                    } else if (onAssignSpeedDial != null) {
+                                                        playFeedback(key.digit)
+                                                        assigningDigit = digit
+                                                    }
                                                 }
                                             }
-                                        }
-                                    },
-                                ),
-                            color = if (darkSurface) {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLowest
-                            },
-                            border = myPhoneSubtleBorder(
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkSurface) 0.36f else 0.55f),
-                            ),
-                            shape = keyShape,
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    text = key.digit.toString(),
-                                    style = TabularDialKeyStyle.copy(
-                                        fontSize = if (isCompactHeight) 24.sp else 27.sp,
+                                        },
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                if (key.digit == '1') {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Voicemail,
-                                        contentDescription = "Voicemail",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(13.dp),
+                                color = if (darkSurface) {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLowest
+                                },
+                                border = myPhoneSubtleBorder(
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkSurface) 0.36f else 0.55f),
+                                ),
+                                shape = keyShape,
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = key.digit.toString(),
+                                        style = TabularDialKeyStyle.copy(
+                                            fontSize = if (isCompactHeight) 24.sp else 27.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                } else if (key.letters.isNotEmpty()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    ) {
-                                        Text(
-                                            text = key.letters,
-                                            style = DialKeySublabelStyle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    if (key.digit == '1') {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Voicemail,
+                                            contentDescription = "Voicemail",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(13.dp),
                                         )
-                                        if (speedDialEntry != null) {
+                                    } else if (key.letters.isNotEmpty()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
                                             Text(
-                                                text = "•",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier
-                                                    .semantics(mergeDescendants = true) {}
-                                                    .testTag("dialpad_speed_dial_badge_${key.digit}"),
+                                                text = key.letters,
+                                                style = DialKeySublabelStyle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                            if (speedDialEntry != null) {
+                                                Text(
+                                                    text = "•",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier
+                                                        .semantics(mergeDescendants = true) {}
+                                                        .testTag("dialpad_speed_dial_badge_${key.digit}"),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -913,7 +922,13 @@ fun DialpadSheet(
                     ) {
                         Icon(Icons.Rounded.Call, contentDescription = "Call")
                         Spacer(Modifier.width(8.dp))
-                        Text("Call", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Call",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 if (input.isNotBlank()) {
@@ -1495,5 +1510,14 @@ internal fun SpeedDialContactPickerDialog(
                 }
             },
         )
+    }
+}
+
+/** Font scaling capped at 130% for fixed-size controls such as dial keys. */
+@Composable
+internal fun rememberCappedFontDensity(maxFontScale: Float = 1.3f): Density {
+    val current = LocalDensity.current
+    return remember(current, maxFontScale) {
+        if (current.fontScale <= maxFontScale) current else Density(current.density, maxFontScale)
     }
 }

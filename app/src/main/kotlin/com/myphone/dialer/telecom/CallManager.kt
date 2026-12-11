@@ -289,6 +289,27 @@ object CallManager {
         _uiState.value = InCallUiState()
     }
 
+    /** Forgets every call and published state (tests: one test's calls must not leak into the next). */
+    @androidx.annotation.VisibleForTesting
+    internal fun resetForTest() {
+        inCallService = null
+        trackedCalls.clear()
+        callCallbacks.clear()
+        callAddedTimes.clear()
+        callSessions.clear()
+        callerContextCache.clear()
+        callerContextInFlight.clear()
+        callerNameCache.clear()
+        postDialWaits.clear()
+        pendingAccountHandles = emptyList()
+        serviceUnbinding = false
+        stopTimer()
+        drainDtmfQueue()
+        _uiState.value = InCallUiState()
+        _lastCompletedCall.value = null
+        _unansweredOutgoingNotePrompt.value = null
+    }
+
     fun onCallAdded(call: Call, context: Context) {
         _unansweredOutgoingNotePrompt.value = null
         val id = callIdFor(call)

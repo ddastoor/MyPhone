@@ -1676,7 +1676,7 @@ internal fun ReportSpamCategoryDialog(
                                 FilterChip(
                                     selected = selectedCategory == category,
                                     onClick = { selectedCategory = category },
-                                    label = { Text(category.displayName, maxLines = 1) },
+                                    label = { Text(category.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     modifier = Modifier.testTag(tag),
                                 )
                             }

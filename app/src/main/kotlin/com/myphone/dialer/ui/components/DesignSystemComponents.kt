@@ -9,6 +9,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,14 +66,28 @@ fun EmptyStatePlaceholder(
     actionIcon: ImageVector? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    Box(
+    // Centered when there is room; scrolls when there isn't (landscape, large fonts) instead of
+    // squashing the text and the button.
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(32.dp)
             .testTag("ds_empty_state"),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        val columnModifier = if (constraints.hasBoundedHeight) {
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 32.dp, vertical = 24.dp)
+        } else {
+            Modifier.fillMaxWidth().padding(32.dp)
+        }
+        Column(
+            modifier = columnModifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             Box(
                 modifier = Modifier
                     .size(84.dp)

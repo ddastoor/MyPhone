@@ -96,6 +96,11 @@ android {
       isReturnDefaultValues = true
       all {
         it.maxHeapSize = "2048m"
+        // Same results on every machine: dates, times and number formats in screenshots and
+        // assertions don't depend on where the tests run.
+        it.systemProperty("user.timezone", "UTC")
+        it.systemProperty("user.language", "en")
+        it.systemProperty("user.country", "US")
         it.systemProperty(
           "roborazzi.test.record",
           (project.findProperty("roborazzi.test.record") ?: "false").toString(),

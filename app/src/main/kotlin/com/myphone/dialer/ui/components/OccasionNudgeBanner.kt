@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -143,7 +144,7 @@ fun OccasionNudgeBanner(
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .height(32.dp)
+                                .heightIn(min = 36.dp)
                                 .testTag("occasion_call_${occasion.contact.id}"),
                         ) {
                             Icon(
@@ -171,7 +172,7 @@ fun OccasionNudgeBanner(
                             border = myPhoneSubtleBorder(MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .height(32.dp)
+                                .heightIn(min = 36.dp)
                                 .testTag("occasion_whatsapp_wish_${occasion.contact.id}"),
                         ) {
                             Icon(

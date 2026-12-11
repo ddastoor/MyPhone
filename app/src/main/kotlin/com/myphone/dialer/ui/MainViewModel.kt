@@ -1418,6 +1418,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshSystemSurfaces()
     }
 
+    fun isPendingReminder(reminderId: Long): Boolean =
+        container.callbackRemindersRepository.getReminderById(reminderId)?.status == CallbackReminderStatus.PENDING
+
     private fun isOccurrenceAlreadyAdvanced(reminderId: Long, dueOccurrenceMillis: Long?): Boolean {
         if (dueOccurrenceMillis == null) return false
         val current = container.callbackRemindersRepository.getReminderById(reminderId) ?: return false

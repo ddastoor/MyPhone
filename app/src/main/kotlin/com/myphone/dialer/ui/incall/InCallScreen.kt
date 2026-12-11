@@ -728,7 +728,7 @@ fun InCallScreen(
                                     color = if (privacyDropActive) InCallButtonActiveContainer else Color(0xFFFCE8E6),
                                     border = if (privacyDropActive) null else myPhoneCardBorder(Color(0xFFC5221F).copy(alpha = 0.22f)),
                                     modifier = Modifier
-                                        .heightIn(min = 28.dp, max = 34.dp)
+                                        .heightIn(min = 34.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable {
                                             if (!privacyDropActive) {
@@ -778,7 +778,7 @@ fun InCallScreen(
                                 color = if (currentNote.isNotBlank()) InCallButtonActiveContainer else InCallButtonContainer,
                                 border = if (currentNote.isNotBlank()) null else myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
                                 modifier = Modifier
-                                    .heightIn(min = 28.dp, max = 34.dp)
+                                    .heightIn(min = 34.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .clickable { showNoteDialog = true }
                                     .testTag("incall_action_note"),
@@ -808,7 +808,7 @@ fun InCallScreen(
                                     color = InCallButtonContainer,
                                     border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
                                     modifier = Modifier
-                                        .heightIn(min = 28.dp, max = 34.dp)
+                                        .heightIn(min = 34.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable { showSnippetsDialog = true }
                                         .testTag("incall_action_snippets"),
@@ -838,7 +838,7 @@ fun InCallScreen(
                                     color = InCallButtonContainer,
                                     border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
                                     modifier = Modifier
-                                        .heightIn(min = 28.dp, max = 34.dp)
+                                        .heightIn(min = 34.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable {
                                             if (onEscalateToMeet != null) {
@@ -880,7 +880,7 @@ fun InCallScreen(
                                     color = InCallButtonContainer,
                                     border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
                                     modifier = Modifier
-                                        .heightIn(min = 28.dp, max = 34.dp)
+                                        .heightIn(min = 34.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable { showTimerDialog = true }
                                         .testTag("incall_action_set_timer"),
@@ -2690,6 +2690,14 @@ private fun InCallActionButton(
 
 @Composable
 private fun InCallDtmfPad(onPress: (Char) -> Unit) {
+    // Fixed-size keys: text follows the system font size up to 130% so nothing gets squeezed out.
+    CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides com.myphone.dialer.ui.dialpad.rememberCappedFontDensity(),
+    ) { InCallDtmfPadContent(onPress) }
+}
+
+@Composable
+private fun InCallDtmfPadContent(onPress: (Char) -> Unit) {
     Column(
         modifier = Modifier.testTag("incall_ivr_keypad"),
         verticalArrangement = Arrangement.spacedBy(8.dp),

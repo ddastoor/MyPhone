@@ -923,6 +923,14 @@ class SettingsRepository(
     }
 
     companion object {
+        /** Wipes the shared settings store (tests: settings written by one test must not leak). */
+        @androidx.annotation.VisibleForTesting
+        fun clearAllForTest(context: Context) {
+            kotlinx.coroutines.runBlocking {
+                context.applicationContext.myPhoneDataStore.edit { it.clear() }
+            }
+        }
+
         private val KEY_BLOCK_UNKNOWN_PRIVATE = booleanPreferencesKey("block_unknown_private")
         private val KEY_ALLOW_CONTACTS_BYPASS = booleanPreferencesKey("allow_contacts_bypass_patterns")
         private val KEY_FILTER_SPAM = booleanPreferencesKey("filter_suspected_spam")

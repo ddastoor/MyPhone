@@ -308,7 +308,7 @@ fun SendMyInfoDialog(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("WhatsApp", maxLines = 1)
+                            Text("WhatsApp", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = {
@@ -324,7 +324,7 @@ fun SendMyInfoDialog(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Message, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("SMS", maxLines = 1)
+                            Text("SMS", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     OutlinedButton(

@@ -1,0 +1,420 @@
+package com.myphone.dialer.ui.audit
+
+import android.telecom.Call
+import android.telecom.Connection
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.test.core.app.ApplicationProvider
+import com.myphone.dialer.MyPhoneApplication
+import com.myphone.dialer.data.ContactPhone
+import com.myphone.dialer.data.PhoneContact
+import com.myphone.dialer.data.ThemeMode
+import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.calllog.CallLogEntry
+import com.myphone.dialer.domain.calllog.DayBucket
+import com.myphone.dialer.domain.calllog.GroupedCallLogItem
+import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.spam.SpamCategory
+import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.telecom.InCallUiState
+import com.myphone.dialer.telecom.ManagedCallUi
+import com.myphone.dialer.ui.MainPhoneScreen
+import com.myphone.dialer.ui.MainViewModel
+import com.myphone.dialer.ui.PhoneTab
+import com.myphone.dialer.ui.SubDestination
+import com.myphone.dialer.ui.dialpad.DialpadSheet
+import com.myphone.dialer.ui.incall.InCallScreen
+import com.myphone.dialer.ui.tabs.RecentsScreen
+import com.myphone.dialer.ui.theme.MyPhoneTheme
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+
+/**
+ * The same catalog of screens, rendered with stress content (very long names and notes, many rows,
+ * every badge at once), audited by [UiLayoutAuditor]. Each subclass fixes one viewport / font size.
+ */
+abstract class UiLayoutAuditTests {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    /** Short name of this viewport for the report, e.g. "360x640 @1.3". */
+    protected abstract val viewport: String
+
+    protected val app: MyPhoneApplication
+        get() = ApplicationProvider.getApplicationContext()
+
+    // ----- stress content -----
+
+    private val longName = "Maximilian Alexander Featherstonehaugh-Montgomery"
+    private val hindiName = "राजेश कुमार श्रीवास्तव"
+    private val longNote = "Discuss the revised quotation, delivery dates for the second floor, " +
+        "the pending GST invoice and whether the site visit can move to Saturday morning"
+
+    private fun seedRepositories() {
+        val container = app.container
+        val contacts = listOf(
+            Triple(longName, "+447946095812", true),
+            Triple(hindiName, "+919820011223", true),
+            Triple("Mom", "+919822200011", true),
+            Triple("Dr. Priya Venkataraman (Apollo Hospitals, Greams Road)", "+914428293333", false),
+            Triple("A", "+919811144556", false),
+        )
+        for ((name, number, fav) in contacts) {
+            container.contactsRepository.saveContact(
+                displayName = name,
+                phoneNumber = number,
+                isFavorite = fav,
+                email = "very.long.email.address.for.testing@example-company-domain.co.in",
+                notes = longNote,
+                postalAddress = "Flat 1204, Tower B, Lodha Bellissimo, N. M. Joshi Marg, Mahalaxmi, Mumbai 400011",
+            )
+        }
+        val now = System.currentTimeMillis()
+        val calls = listOf(
+            Triple("+447946095812", CallDirectionType.INCOMING, 3_725L),
+            Triple("+919820011223", CallDirectionType.MISSED, 0L),
+            Triple("+911408889999", CallDirectionType.BLOCKED, 0L),
+            Triple("+914428293333", CallDirectionType.OUTGOING, 65L),
+            Triple("+18005551234", CallDirectionType.REJECTED, 0L),
+            Triple("+919811144556", CallDirectionType.INCOMING, 12L),
+        )
+        calls.forEachIndexed { index, (number, type, duration) ->
+            for (repeat in 0 until 3) {
+                container.callLogRepository.recordLocalCall(
+                    number = number,
+                    type = type,
+                    durationSeconds = duration,
+                    timestampMillis = now - (index * 3 + repeat) * 3_600_000L,
+                    blockReasonLabel = if (type == CallDirectionType.BLOCKED) "Telemarketer series 140* (TRAI)" else null,
+                    simLabel = if (index % 2 == 0) "Jio 4G VoLTE" else "Airtel",
+                )
+            }
+        }
+        container.callbackRemindersRepository.scheduleReminder(
+            phoneNumber = "+447946095812",
+            displayName = longName,
+            noteText = longNote,
+            remindAtMillis = now + 3_600_000L,
+            defaultCountryIso = "IN",
+        )
+        container.contactsRepository.refresh()
+        container.callLogRepository.refresh()
+    }
+
+    private fun renderApp(navigate: (MainViewModel) -> Unit = {}): MainViewModel {
+        seedRepositories()
+        val vm = MainViewModel(app)
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                MainPhoneScreen(viewModel = vm, onRequestDefaultDialer = {}, onRequestCallScreeningRole = {})
+            }
+        }
+        composeRule.waitUntil(10_000) { vm.contactsFlow.value.isNotEmpty() && vm.callLogsFlow.value.isNotEmpty() }
+        composeRule.runOnIdle { navigate(vm) }
+        composeRule.waitForIdle()
+        return vm
+    }
+
+    // ----- reporting -----
+
+    private val failOn = setOf(
+        UiLayoutAuditor.Kind.TEXT_CUT,
+        UiLayoutAuditor.Kind.CLIPPED,
+        UiLayoutAuditor.Kind.UNREACHABLE,
+    )
+
+    private var checkedElements = 0
+
+    private fun report(screen: String, issues: Collection<UiLayoutAuditor.Issue>) {
+        val dir = File(if (File("app/build").exists()) "app/build/reports/ui-audit" else "build/reports/ui-audit")
+        dir.mkdirs()
+        val file = File(dir, "${javaClass.simpleName}.txt")
+        file.appendText(
+            buildString {
+                append("== $screen @ $viewport: ${issues.size} finding(s), $checkedElements element checks\n")
+                issues.forEach { append("   ").append(it).append('\n') }
+            },
+        )
+        val failing = issues.filter { it.kind in failOn }
+        if (failing.isNotEmpty()) {
+            fail("$screen @ $viewport has layout defects:\n" + failing.joinToString("\n") { "  $it" })
+        }
+    }
+
+    private fun auditNow(screen: String) {
+        val issues = UiLayoutAuditor.audit(composeRule)
+        checkedElements = UiLayoutAuditor.lastCheckedCount
+        report(screen, issues)
+    }
+
+    /** Scrolls a lazy list item by item so rows that start off-screen are audited too. */
+    private fun auditScrollingList(screen: String) {
+        val all = LinkedHashSet<UiLayoutAuditor.Issue>()
+        all += UiLayoutAuditor.audit(composeRule)
+        checkedElements = UiLayoutAuditor.lastCheckedCount
+        val lists = composeRule.onAllNodes(hasScrollToIndexAction(), useUnmergedTree = true).fetchSemanticsNodes()
+        lists.forEachIndexed { listIndex, node ->
+            val rows = node.config.getOrNull(SemanticsProperties.CollectionInfo)?.rowCount ?: 0
+            for (i in 0 until rows.coerceAtMost(120)) {
+                runCatching {
+                    composeRule.onAllNodes(hasScrollToIndexAction(), useUnmergedTree = true)[listIndex]
+                        .performScrollToIndex(i)
+                }
+                all += UiLayoutAuditor.audit(composeRule)
+                checkedElements += UiLayoutAuditor.lastCheckedCount
+            }
+        }
+        report(screen, all)
+    }
+
+    // ----- full app -----
+
+    @Test fun tabFavorites() { renderApp { it.selectTab(PhoneTab.FAVORITES) }; auditScrollingList("Favorites tab") }
+
+    @Test fun tabRecents() { renderApp { it.selectTab(PhoneTab.RECENTS) }; auditScrollingList("Recents tab") }
+
+    @Test fun tabContacts() { renderApp { it.selectTab(PhoneTab.CONTACTS) }; auditScrollingList("Contacts tab") }
+
+    @Test fun tabVoicemail() { renderApp { it.selectTab(PhoneTab.VOICEMAIL) }; auditNow("Voicemail tab") }
+
+    @Test fun dialpadWithMatches() {
+        renderApp { it.openDialpad("9820011") }
+        auditNow("Dialpad with matches")
+    }
+
+    @Test fun settingsAllSections() {
+        renderApp { it.openSubDestination(SubDestination.SETTINGS) }
+        auditScrollingList("Settings")
+    }
+
+    @Test fun blockedNumbers() {
+        renderApp { it.openSubDestination(SubDestination.BLOCKED_NUMBERS) }
+        auditScrollingList("Blocked numbers")
+    }
+
+    @Test fun callInsights() {
+        renderApp { it.openSubDestination(SubDestination.CALL_INSIGHTS) }
+        auditScrollingList("Call insights")
+    }
+
+    @Test fun callHistory() {
+        renderApp { it.openSubDestination(SubDestination.CALL_HISTORY) }
+        auditScrollingList("Call history")
+    }
+
+    @Test fun searchResults() {
+        renderApp { it.setSearchQuery("a") }
+        auditScrollingList("Search results")
+    }
+
+    @Test
+    fun contactDetails() {
+        val contact = PhoneContact(
+            id = 1L,
+            displayName = longName,
+            phones = listOf(
+                ContactPhone("+447946095812", "Work mobile (office)"),
+                ContactPhone("+919820011223", "Home"),
+                ContactPhone("+12025550147", "Other"),
+            ),
+            isFavorite = true,
+            email = "very.long.email.address.for.testing@example-company-domain.co.in",
+            notes = longNote,
+            postalAddress = "Flat 1204, Tower B, Lodha Bellissimo, N. M. Joshi Marg, Mahalaxmi, Mumbai 400011",
+            birthday = "1990-12-05",
+        )
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.tabs.ContactDetailSheet(
+                    contact = contact,
+                    recentCalls = stressRecents().map { it.primaryEntry },
+                    isBlocked = false,
+                    onDismiss = {},
+                    onToggleFavorite = {},
+                    onCallNumber = {},
+                    onMessageNumber = {},
+                    onEdit = {},
+                    onBlockOrUnblock = {},
+                    onDelete = {},
+                )
+            }
+        }
+        auditScrollingList("Contact details")
+    }
+
+    // ----- components with worst-case content -----
+
+    private fun stressRecents(): List<GroupedCallLogItem> {
+        val now = System.currentTimeMillis()
+        fun entry(id: Long, number: String, name: String?, type: CallDirectionType, minutesAgo: Long) = CallLogEntry(
+            id = id,
+            number = number,
+            cachedName = name,
+            type = type,
+            timestampMillis = now - minutesAgo * 60_000L,
+            durationSeconds = 3_725L,
+            numberLabel = "Work mobile (office)",
+            isKnownContact = name != null,
+            simLabel = "Jio 4G VoLTE",
+            note = longNote,
+            blockReasonLabel = if (type == CallDirectionType.BLOCKED) "Blocked by spam pattern +91140*" else null,
+            spamVerdict = if (type == CallDirectionType.BLOCKED) SpamVerdict.HIGH_CONFIDENCE_SPAM else SpamVerdict.NONE,
+            spamCategory = if (type == CallDirectionType.BLOCKED) SpamCategory.TELEMARKETER else SpamCategory.NONE,
+        )
+        val entries = listOf(
+            entry(1, "+447946095812", longName, CallDirectionType.INCOMING, 2),
+            entry(2, "+911408889999", null, CallDirectionType.BLOCKED, 5),
+            entry(3, "+919820011223", hindiName, CallDirectionType.MISSED, 9),
+            entry(4, "+12025550147", null, CallDirectionType.OUTGOING, 60),
+        )
+        return entries.map {
+            GroupedCallLogItem(primaryEntry = it, entries = listOf(it, it), count = 12, dayBucket = DayBucket.TODAY)
+        }
+    }
+
+    @Test
+    fun recentsWorstCase() {
+        val recents = stressRecents()
+        composeRule.setContent {
+            MyPhoneTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    RecentsScreen(
+                        groupedCalls = recents,
+                        activeFilter = RecentsFilter.ALL,
+                        onSelectFilter = {},
+                        onCallNumber = {},
+                        onMessageNumber = {},
+                        onEditBeforeCall = {},
+                        onCreateContact = {},
+                        onBlockWithPattern = {},
+                        onDeleteCallEntry = {},
+                        allCallLogs = recents.flatMap { it.entries },
+                        contacts = listOf(
+                            PhoneContact(
+                                id = 1L,
+                                displayName = longName,
+                                phones = listOf(ContactPhone("+447946095812", "Mobile")),
+                                isFavorite = true,
+                                birthday = "1990-12-05",
+                            ),
+                        ),
+                        defaultCountryIso = "IN",
+                        isDeliveryPassActive = true,
+                        deliveryPassRemainingMinutes = 1_439,
+                        occasionToday = LocalDate.of(2026, 12, 5),
+                    )
+                }
+            }
+        }
+        auditScrollingList("Recents (worst case)")
+    }
+
+    private fun managedCall(state: Int) = ManagedCallUi(
+        id = "c1",
+        number = "+447946095812",
+        displayName = longName,
+        state = state,
+        connectTimeMillis = System.currentTimeMillis() - 3_725_000L,
+        isHoldable = true,
+        isConference = false,
+        verificationStatus = Connection.VERIFICATION_STATUS_PASSED,
+    )
+
+    @Test
+    fun inCallIncoming() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                InCallScreen(
+                    state = InCallUiState(
+                        primaryCall = managedCall(Call.STATE_RINGING),
+                        busyDeclineMessage = "In a meeting until 4:30 PM — I'll call you right back.",
+                        nextMeetingWarning = "Next: Quarterly board review in 6m",
+                    ),
+                    quickResponses = listOf(longNote, "Can't talk now. What's up?", "I'll call you right back."),
+                    onAnswer = {},
+                    onDecline = {},
+                    onHangUp = {},
+                    onToggleMute = {},
+                    onSelectAudioRoute = {},
+                    onToggleHold = {},
+                    onSwapCalls = {},
+                    onMergeCalls = {},
+                    onAddCall = {},
+                    onPlayDtmf = {},
+                    isVipCaller = true,
+                    isDeliveryPassActive = true,
+                )
+            }
+        }
+        auditNow("In-call (incoming)")
+    }
+
+    @Test
+    fun inCallActiveWithSecondCall() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                InCallScreen(
+                    state = InCallUiState(
+                        primaryCall = managedCall(Call.STATE_ACTIVE),
+                        secondaryCall = managedCall(Call.STATE_HOLDING).copy(id = "c2", displayName = hindiName),
+                        elapsedSeconds = 3_725L,
+                        nextMeetingWarning = "Next: Quarterly board review in 6m",
+                    ),
+                    quickResponses = emptyList(),
+                    onAnswer = {},
+                    onDecline = {},
+                    onHangUp = {},
+                    onToggleMute = {},
+                    onSelectAudioRoute = {},
+                    onToggleHold = {},
+                    onSwapCalls = {},
+                    onMergeCalls = {},
+                    onAddCall = {},
+                    onPlayDtmf = {},
+                    currentNote = longNote,
+                )
+            }
+        }
+        auditNow("In-call (active + held call)")
+    }
+
+    @Test
+    fun dialpadLongInput() {
+        composeRule.setContent {
+            var input by remember { mutableStateOf("+44207946095812345678901234567890") }
+            MyPhoneTheme(dynamicColor = false) {
+                DialpadSheet(
+                    input = input,
+                    t9Matches = emptyList(),
+                    tonesEnabled = false,
+                    vibrateEnabled = false,
+                    voicemailNumber = "+919810000000",
+                    onDigitClick = { input += it },
+                    onBackspace = { input = input.dropLast(1) },
+                    onClearAll = { input = "" },
+                    onCall = {},
+                    onCreateContact = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        auditNow("Dialpad (very long number)")
+    }
+
+    @Suppress("unused")
+    private val anyNode = SemanticsMatcher("any") { true }
+}

@@ -1524,7 +1524,7 @@ fun ContactDetailSheet(
                                         .weight(1f)
                                         .testTag("contact_send_my_info_button"),
                                 ) {
-                                    Text("Send My Info", maxLines = 1)
+                                    Text("Send My Info", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             if (onOpenContactPayments != null) {
