@@ -109,10 +109,13 @@ tags:
     element:
       id: "contact_send_my_info_button"
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: "contact_send_my_info_button"
-- assertVisible:
-    id: "send_my_info_dialog"
+- extendedWaitUntil:
+    visible:
+      id: "send_my_info_dialog"
+    timeout: 10000
 - assertVisible: ".*42 MG Road Pune.*"
 - tapOn: "Close"
 - pressKey: back

@@ -80,6 +80,8 @@ tags:
     direction: DOWN
     speed: 40
     timeout: 60000
+    # Not at the screen edge, where the tap can land on the system gesture bar.
+    centerElement: true
 - tapOn:
     id: "settings_voice_dictation_language_row"
 - assertVisible: ".*English \\(India\\).*"
