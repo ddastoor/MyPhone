@@ -247,7 +247,7 @@ internal fun VoiceMessageRoutePicker(
             iconTint = Color(0xFF1E8E3E),
             title = "WhatsApp",
             subtitle = if (whatsAppAvailable) {
-                "Opens their chat with the voice note attached. You tap Send."
+                "Their chat opens with \"Voicemail for my call at …\", then the recording. You tap Send each time."
             } else {
                 "WhatsApp isn't installed"
             },
@@ -331,4 +331,89 @@ private fun RouteOption(
             }
         }
     }
+}
+
+/**
+ * WhatsApp voicemail, step 2: after sending the "Voicemail for my call at …" text, attach the
+ * recording so it lands right under it.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun WhatsAppRecordingStepDialog(
+    calleeLabel: String,
+    voicemailLabel: String,
+    onSendRecording: () -> Unit,
+    onDone: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .semantics { testTagsAsResourceId = true }
+            .testTag("unanswered_voice_whatsapp_step2"),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E8E3E).copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Chat,
+                    contentDescription = null,
+                    tint = Color(0xFF1E8E3E),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        },
+        title = {
+            Text(
+                text = "Now send the recording",
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "1. In WhatsApp, tap Send on \"$voicemailLabel\".",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = "2. Then attach the recording, so $calleeLabel gets it right under that text. " +
+                        "You can also tap the notification from WhatsApp.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onSendRecording,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("unanswered_voice_send_recording"),
+                ) {
+                    Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Attach recording in WhatsApp", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDone,
+                modifier = Modifier.testTag("unanswered_voice_step2_done"),
+            ) {
+                Text("Done", maxLines = 1)
+            }
+        },
+    )
 }

@@ -5,8 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.myphone.dialer.domain.export.DocumentShareHelper
 import com.myphone.dialer.system.runCatchingLogged
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Sends the voice message recorded after an unanswered call. MyPhone has no internet, so the clip
@@ -31,19 +36,69 @@ object VoiceMessageSender {
         }.getOrDefault(false)
     }
 
+    private val LABEL_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.ROOT)
+
+    /** File names can't hold "/" or ":". */
+    private val FILE_NAME_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy HH.mm", Locale.ROOT)
+
+    /** "Voicemail for my call at 11/12/2026 14:35" (day, month, year, hour, minute of the call). */
+    fun voicemailLabel(callStartedAtMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        "Voicemail for my call at " + Instant.ofEpochMilli(callStartedAtMillis).atZone(zone).format(LABEL_TIME)
+
+    /** The clip's file name as it shows in WhatsApp or another app: "Voicemail for my call at 11-12-2026 14.35.m4a". */
+    fun voicemailFileName(callStartedAtMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        "Voicemail for my call at " + Instant.ofEpochMilli(callStartedAtMillis).atZone(zone).format(FILE_NAME_TIME) + ".m4a"
+
     /**
-     * The SMS that goes with the clip: what you typed, or, with nothing typed, a line saying a voice
-     * message is waiting. Empty when there is nothing to say.
+     * The text that goes with the clip: on WhatsApp it is sent as its own message right before the
+     * recording (WhatsApp drops captions on audio), elsewhere as the share text. The voicemail label
+     * with the call's date and time, then what you typed.
      */
-    fun smsBody(typedText: String, audioRoute: AudioRoute): String {
+    fun caption(typedText: String, callStartedAtMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val typed = typedText.trim()
-        return when {
-            typed.isNotEmpty() && audioRoute == AudioRoute.WHATSAPP -> "$typed (Voice message on WhatsApp too.)"
-            typed.isNotEmpty() -> typed
-            audioRoute == AudioRoute.WHATSAPP -> "I tried calling you. I've sent you a voice message on WhatsApp."
-            audioRoute == AudioRoute.OTHER_APP -> "I tried calling you. I've sent you a voice message."
-            else -> ""
+        val label = voicemailLabel(callStartedAtMillis, zone)
+        return if (typed.isEmpty()) label else "$label: $typed"
+    }
+
+    /**
+     * The SMS that goes with the clip, starting with "Voicemail for my call at <date time>" and saying
+     * where the recording is, plus what you typed. With the recording kept back, only typed text is
+     * sent (as an ordinary note); empty when there is nothing to say.
+     */
+    fun smsText(
+        typedText: String,
+        audioRoute: AudioRoute,
+        callStartedAtMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val typed = typedText.trim()
+        val label = voicemailLabel(callStartedAtMillis, zone)
+        return when (audioRoute) {
+            AudioRoute.WHATSAPP ->
+                if (typed.isEmpty()) "$label has been sent to you on WhatsApp." else "$label (sent on WhatsApp): $typed"
+            AudioRoute.OTHER_APP ->
+                if (typed.isEmpty()) "$label has been sent to you." else "$label: $typed"
+            AudioRoute.NONE ->
+                if (typed.isEmpty()) "" else UnansweredCallNoteFormatter.formatOutgoingNote(typed, callStartedAtMillis, zone)
         }
+    }
+
+    /**
+     * Renames the recording to [voicemailFileName] (" (2)", " (3)"... if two calls share the minute), so
+     * the person sees what it is. Returns the renamed file, or [clip] when renaming isn't possible.
+     */
+    fun renameForSending(clip: File, callStartedAtMillis: Long, zone: ZoneId = ZoneId.systemDefault()): File {
+        val baseName = voicemailFileName(callStartedAtMillis, zone)
+        if (clip.name == baseName) return clip
+        val dir = clip.parentFile ?: return clip
+        val stem = baseName.removeSuffix(".m4a")
+        var target = File(dir, baseName)
+        var n = 2
+        while (target.exists()) {
+            target = File(dir, "$stem ($n).m4a")
+            n++
+        }
+        return if (runCatchingLogged { clip.renameTo(target) }.getOrDefault(false)) target else clip
     }
 
     /** The WhatsApp chat id for a number: its international digits, e.g. 919820417392. */
@@ -92,11 +147,12 @@ object VoiceMessageSender {
         return false
     }
 
-    fun buildShareIntent(audioUri: Uri, label: String): Intent {
+    fun buildShareIntent(audioUri: Uri, label: String, caption: String = ""): Intent {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = AUDIO_MIME
             putExtra(Intent.EXTRA_STREAM, audioUri)
-            putExtra(Intent.EXTRA_SUBJECT, "Voice message for $label")
+            putExtra(Intent.EXTRA_SUBJECT, caption.ifBlank { "Voice message for $label" })
+            if (caption.isNotBlank()) putExtra(Intent.EXTRA_TEXT, caption)
             clipData = ClipData.newRawUri("Voice message", audioUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -106,18 +162,24 @@ object VoiceMessageSender {
     }
 
     /** The share sheet with the clip (Telegram, Signal, Gmail, Drive...). */
-    fun shareAudio(context: Context, audioFile: File, label: String): Boolean {
+    fun shareAudio(context: Context, audioFile: File, label: String, caption: String = ""): Boolean {
         val uri = contentUri(context, audioFile) ?: return false
         return runCatchingLogged {
-            context.startActivity(buildShareIntent(uri, label))
+            context.startActivity(buildShareIntent(uri, label, caption))
             true
         }.getOrDefault(false)
     }
 
     private fun contentUri(context: Context, file: File): Uri? {
         if (!file.exists() || file.length() <= 0L) return null
+        val authority = "${context.packageName}.fileprovider"
         return runCatchingLogged {
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            try {
+                FileProvider.getUriForFile(context, authority, file)
+            } catch (_: IllegalArgumentException) {
+                DocumentShareHelper.evictFileProviderCache(authority)
+                FileProvider.getUriForFile(context, authority, file)
+            }
         }.getOrNull()
     }
 }

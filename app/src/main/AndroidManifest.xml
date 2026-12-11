@@ -440,6 +440,15 @@
             </intent-filter>
         </service>
 
+        <!-- Step 2 of a WhatsApp voicemail: attaches the recording (from a button or notification). -->
+        <activity
+            android:name=".ui.incall.SendVoicemailAudioActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name=".ui.incall.FakeIncomingCallActivity"
             android:excludeFromRecents="true"

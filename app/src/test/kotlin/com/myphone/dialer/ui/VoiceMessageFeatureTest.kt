@@ -33,6 +33,7 @@ import com.myphone.dialer.telecom.UnansweredOutgoingNotePrompt
 import com.myphone.dialer.telecom.VoiceNoteRecorderController
 import com.myphone.dialer.telecom.VoicePlayerBackend
 import com.myphone.dialer.telecom.VoiceRecorderBackend
+import com.myphone.dialer.ui.incall.SendVoicemailAudioActivity
 import com.myphone.dialer.ui.incall.UnansweredCallNoteOverlay
 import com.myphone.dialer.ui.incall.UnansweredNoteFlowPhase
 import com.myphone.dialer.ui.incall.VoiceMessageDraft
@@ -87,15 +88,30 @@ class VoiceMessageFeatureTest {
     // --- Sending ---------------------------------------------------------------------------------
 
     @Test
-    fun `the SMS says where the voice note is, or carries what was typed`() {
+    fun `the SMS and the clip both start with Voicemail for my call at date and time`() {
+        val zone = ZoneId.systemDefault()
+        assertEquals("Voicemail for my call at 09/12/2026 10:11", VoiceMessageSender.voicemailLabel(callMillis, zone))
         assertEquals(
-            "I tried calling you. I've sent you a voice message on WhatsApp.",
-            VoiceMessageSender.smsBody("", AudioRoute.WHATSAPP),
+            "Voicemail for my call at 09/12/2026 10:11 has been sent to you on WhatsApp.",
+            VoiceMessageSender.smsText("", AudioRoute.WHATSAPP, callMillis, zone),
         )
-        assertEquals("I tried calling you. I've sent you a voice message.", VoiceMessageSender.smsBody(" ", AudioRoute.OTHER_APP))
-        assertEquals("", VoiceMessageSender.smsBody("", AudioRoute.NONE))
-        assertEquals("Call me back (Voice message on WhatsApp too.)", VoiceMessageSender.smsBody("Call me back", AudioRoute.WHATSAPP))
-        assertEquals("Call me back", VoiceMessageSender.smsBody("Call me back", AudioRoute.NONE))
+        assertEquals(
+            "Voicemail for my call at 09/12/2026 10:11 has been sent to you.",
+            VoiceMessageSender.smsText(" ", AudioRoute.OTHER_APP, callMillis, zone),
+        )
+        assertEquals(
+            "Voicemail for my call at 09/12/2026 10:11 (sent on WhatsApp): Call me back",
+            VoiceMessageSender.smsText("Call me back", AudioRoute.WHATSAPP, callMillis, zone),
+        )
+        assertEquals("", VoiceMessageSender.smsText("", AudioRoute.NONE, callMillis, zone))
+        assertEquals(
+            "recording kept back: an ordinary note",
+            "[Re. my call on 09122026 : 1011] => Call me back",
+            VoiceMessageSender.smsText("Call me back", AudioRoute.NONE, callMillis, zone),
+        )
+        assertEquals("Voicemail for my call at 09/12/2026 10:11", VoiceMessageSender.caption(" ", callMillis, zone))
+        assertEquals("Voicemail for my call at 09/12/2026 10:11: Call me back", VoiceMessageSender.caption("Call me back", callMillis, zone))
+        assertEquals("Voicemail for my call at 09-12-2026 10.11.m4a", VoiceMessageSender.voicemailFileName(callMillis, zone))
         assertEquals("919820011223@s.whatsapp.net", VoiceMessageSender.whatsAppJid("098200 11223", "IN"))
         assertNull(VoiceMessageSender.whatsAppJid("123", "IN"))
     }
@@ -110,23 +126,33 @@ class VoiceMessageFeatureTest {
             whatsApp,
             IntentFilter(Intent.ACTION_SEND).apply { addDataType(VoiceMessageSender.AUDIO_MIME) },
         )
-        val clip = File(app.filesDir, "voice_notes/vm_test.m4a").apply {
+        val recorded = File(app.filesDir, "voice_notes/vn_919820011223_1.m4a").apply {
             parentFile?.mkdirs()
             writeBytes(ByteArray(2_048) { 1 })
         }
+        // The attachment is named after the call; a second voicemail in the same minute gets " (2)".
+        val clip = VoiceMessageSender.renameForSending(recorded, callMillis)
+        assertEquals("Voicemail for my call at 09-12-2026 10.11.m4a", clip.name)
+        assertTrue(clip.exists())
+        assertFalse(recorded.exists())
+        val second = File(app.filesDir, "voice_notes/vn_919820011223_2.m4a").apply { writeBytes(ByteArray(16) { 3 }) }
+        assertEquals("Voicemail for my call at 09-12-2026 10.11 (2).m4a", VoiceMessageSender.renameForSending(second, callMillis).name)
 
-        assertTrue(VoiceMessageSender.openWhatsAppWithAudio(app, "+919820011223", clip, "IN"))
+        val caption = VoiceMessageSender.caption("", callMillis)
+        assertTrue(VoiceMessageSender.openWhatsAppWithAudio(app, "+919820011223", clip, "IN", caption = caption))
         val started = shadowOf(app).nextStartedActivity
         assertNotNull(started)
         assertEquals(Intent.ACTION_SEND, started.action)
         assertEquals("com.whatsapp", started.`package`)
         assertEquals(VoiceMessageSender.AUDIO_MIME, started.type)
         assertEquals("919820011223@s.whatsapp.net", started.getStringExtra("jid"))
+        assertEquals("Voicemail for my call at 09/12/2026 10:11", started.getStringExtra(Intent.EXTRA_TEXT))
         @Suppress("DEPRECATION")
         val stream = started.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
         assertEquals("content", stream?.scheme)
         assertEquals("${app.packageName}.fileprovider", stream?.authority)
         assertTrue(started.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertTrue(stream.toString().endsWith("Voicemail%20for%20my%20call%20at%2009-12-2026%2010.11.m4a"))
         assertFalse("MyPhone never sends: no auto-send extras", started.hasExtra("send"))
 
         assertFalse("no recording, nothing opened", VoiceMessageSender.openWhatsAppWithAudio(app, "+919820011223", File(app.filesDir, "missing.m4a"), "IN"))
@@ -185,6 +211,8 @@ class VoiceMessageFeatureTest {
         var reRecorded = 0
         var deleted = 0
         var sent = 0
+        var sentRecording = 0
+        var finished = 0
     }
 
     private fun overlay(
@@ -227,6 +255,8 @@ class VoiceMessageFeatureTest {
                     onTogglePlayVoiceMessage = { callbacks.played++ },
                     onReRecordVoiceMessage = { callbacks.reRecorded++ },
                     onDeleteVoiceMessage = { callbacks.deleted++ },
+                    onSendRecordingInWhatsApp = { callbacks.sentRecording++ },
+                    onFinishVoiceMessage = { callbacks.finished++ },
                 )
             }
         }
@@ -255,16 +285,16 @@ class VoiceMessageFeatureTest {
         assertEquals(listOf(1, 1, 1), listOf(callbacks.played, callbacks.reRecorded, callbacks.deleted))
         composeRule.onNodeWithTag("unanswered_note_edit_next").assertIsEnabled().performClick()
 
-        // Channels: the clip goes to WhatsApp, the SMS says so.
+        // Channels: the clip goes to WhatsApp, the SMS says so, prefixed with the voicemail's call time.
         composeRule.onNodeWithText(
-            "[Re. my call on 09122026 : 1011] => I tried calling you. I've sent you a voice message on WhatsApp.",
+            "Voicemail for my call at 09/12/2026 10:11 has been sent to you on WhatsApp.",
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("unanswered_note_channel_whatsapp").assertDoesNotExist()
         composeRule.onNodeWithText("Send").assertIsEnabled()
 
         composeRule.onNodeWithTag("unanswered_voice_route_other").performClick()
         composeRule.onNodeWithText(
-            "[Re. my call on 09122026 : 1011] => I tried calling you. I've sent you a voice message.",
+            "Voicemail for my call at 09/12/2026 10:11 has been sent to you.",
         ).assertIsDisplayed()
 
         // Keeping the clip and no SMS leaves nothing to send.
@@ -329,5 +359,68 @@ class VoiceMessageFeatureTest {
             filePath = screenshotPath("unanswered_voice_channels.png"),
             roborazziOptions = roborazziOptions,
         )
+    }
+
+    @Test
+    fun `after the voicemail text is sent in WhatsApp, step 2 attaches the recording under it`() {
+        val callbacks = overlay(UnansweredNoteFlowPhase.WHATSAPP_RECORDING_STEP, voice = VoiceMessageDraft(23))
+        composeRule.onNodeWithText("Now send the recording").assertIsDisplayed()
+        composeRule.onNodeWithText("1. In WhatsApp, tap Send on \"Voicemail for my call at 09/12/2026 10:11\".").assertIsDisplayed()
+        composeRule.onNodeWithTag("unanswered_voice_send_recording").performClick()
+        assertEquals(1, callbacks.sentRecording)
+        composeRule.onNodeWithTag("unanswered_voice_step2_done").performClick()
+        assertEquals("Done keeps the recording", 1, callbacks.finished)
+    }
+
+    @Test
+    fun voiceWhatsAppStep2Screenshot() {
+        overlay(UnansweredNoteFlowPhase.WHATSAPP_RECORDING_STEP, voice = VoiceMessageDraft(23))
+        composeRule.waitForIdle()
+        composeRule.onNode(isDialog()).captureRoboImage(
+            filePath = screenshotPath("unanswered_voice_whatsapp_step2.png"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    @Test
+    fun `the step 2 notification and its button attach only MyPhone recordings`() {
+        val app = ApplicationProvider.getApplicationContext<MyPhoneApplication>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val pm = shadowOf(app.packageManager)
+        val whatsApp = ComponentName("com.whatsapp", "com.whatsapp.ContactPicker")
+        pm.addActivityIfNotPresent(whatsApp)
+        pm.addIntentFilterForActivity(
+            whatsApp,
+            IntentFilter(Intent.ACTION_SEND).apply { addDataType(VoiceMessageSender.AUDIO_MIME) },
+        )
+        val clip = File(app.filesDir, "voice_notes/Voicemail for my call at 09-12-2026 10.11.m4a").apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(1_024) { 4 })
+        }
+        assertTrue(SendVoicemailAudioActivity.postNotification(app, clip, "+919820011223", "IN", "Aarav"))
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        val posted = shadowOf(nm).allNotifications.single()
+        assertEquals(
+            "Send the voicemail recording to Aarav",
+            posted.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_TITLE).toString(),
+        )
+
+        val step2 = org.robolectric.Robolectric.buildActivity(
+            SendVoicemailAudioActivity::class.java,
+            SendVoicemailAudioActivity.buildIntent(app, clip, "+919820011223", "IN"),
+        ).create().get()
+        val started = shadowOf(step2).nextStartedActivity
+        assertEquals("com.whatsapp", started.`package`)
+        assertEquals("919820011223@s.whatsapp.net", started.getStringExtra("jid"))
+        assertTrue("tapping it clears the notification", shadowOf(nm).allNotifications.isEmpty())
+
+        // A file outside MyPhone's recordings is never sent.
+        val outside = File(app.cacheDir, "secret.m4a").apply { writeBytes(ByteArray(8)) }
+        assertFalse(SendVoicemailAudioActivity.isVoiceNoteFile(app, outside))
+        val refused = org.robolectric.Robolectric.buildActivity(
+            SendVoicemailAudioActivity::class.java,
+            SendVoicemailAudioActivity.buildIntent(app, outside, "+919820011223", "IN"),
+        ).create().get()
+        assertNull(shadowOf(refused).nextStartedActivity)
     }
 }

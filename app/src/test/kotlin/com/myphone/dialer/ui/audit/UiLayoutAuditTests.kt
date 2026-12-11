@@ -462,6 +462,12 @@ abstract class UiLayoutAuditTests {
     }
 
     @Test
+    fun voiceNoteWhatsAppStep2() {
+        voiceNoteOverlay(UnansweredNoteFlowPhase.WHATSAPP_RECORDING_STEP)
+        auditNow("Voice note (WhatsApp step 2)")
+    }
+
+    @Test
     fun voiceNoteChannels() {
         voiceNoteOverlay(UnansweredNoteFlowPhase.CHOOSE_CHANNEL)
         auditNow("Voice note (send options)")

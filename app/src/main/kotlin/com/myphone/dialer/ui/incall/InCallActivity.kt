@@ -387,10 +387,14 @@ class InCallActivity : ComponentActivity() {
                 }
             }
 
-            fun dispatchVoiceMessage(prompt: UnansweredOutgoingNotePrompt, clip: java.io.File) {
+            fun dispatchVoiceMessage(prompt: UnansweredOutgoingNotePrompt, recorded: java.io.File) {
                 val typed = unansweredNoteDraft.trim()
                 val route = voiceAudioRoute
                 val targetName = prompt.displayName?.takeIf { it.isNotBlank() } ?: prompt.number
+                // The attachment is named "Voicemail for my call at <date time>.m4a".
+                val clip = VoiceMessageSender.renameForSending(recorded, prompt.callStartedAtMillis)
+                voiceClipPath = clip.absolutePath
+                val caption = VoiceMessageSender.caption(typed, prompt.callStartedAtMillis)
                 // Keep the clip in Voice Memos for this call (and so WhatsApp can still read it).
                 runCatchingLogged {
                     app.container.voiceNotesRepository.saveVoiceNote(
@@ -410,15 +414,12 @@ class InCallActivity : ComponentActivity() {
                     }
                     app.container.callLogRepository.refresh()
                 }
-                val smsBody = VoiceMessageSender.smsBody(typed, route)
-                val smsFeedback = if (unansweredSendSms && smsBody.isNotBlank()) {
+                val smsText = VoiceMessageSender.smsText(typed, route, prompt.callStartedAtMillis)
+                val smsFeedback = if (unansweredSendSms && smsText.isNotBlank()) {
                     val smsResult = UnansweredCallNoteDispatcher.sendSmsSmart(
                         context = this@InCallActivity,
                         rawNumber = prompt.number,
-                        fullMessage = UnansweredCallNoteFormatter.formatOutgoingNote(
-                            noteBody = smsBody,
-                            callStartedAtMillis = prompt.callStartedAtMillis,
-                        ),
+                        fullMessage = smsText,
                         defaultCountryIso = defaultIso,
                         subscriptionId = prompt.subscriptionId,
                     )
@@ -430,28 +431,48 @@ class InCallActivity : ComponentActivity() {
                 } else {
                     null
                 }
+                var waitingForRecordingStep = false
                 val audioFeedback = when (route) {
-                    VoiceMessageSender.AudioRoute.WHATSAPP ->
-                        if (VoiceMessageSender.openWhatsAppWithAudio(
+                    // WhatsApp drops captions on audio, so the "Voicemail for my call at <date time>" text
+                    // goes first as its own message (you tap Send), then the recording (step 2).
+                    VoiceMessageSender.AudioRoute.WHATSAPP -> when {
+                        UnansweredCallNoteDispatcher.launchWhatsAppPrefilled(
+                            context = this@InCallActivity,
+                            rawNumber = prompt.number,
+                            fullMessage = caption,
+                            defaultCountryIso = defaultIso,
+                        ) -> {
+                            SendVoicemailAudioActivity.postNotification(
                                 context = this@InCallActivity,
-                                rawNumber = prompt.number,
                                 audioFile = clip,
-                                defaultCountryIso = defaultIso,
+                                number = prompt.number,
+                                countryIso = defaultIso,
+                                recipientLabel = targetName,
                             )
-                        ) {
-                            "Voice note ready in WhatsApp, tap Send"
-                        } else {
-                            "WhatsApp unavailable"
+                            waitingForRecordingStep = true
+                            "Step 1 of 2: tap Send in WhatsApp"
                         }
+                        VoiceMessageSender.openWhatsAppWithAudio(
+                            context = this@InCallActivity,
+                            rawNumber = prompt.number,
+                            audioFile = clip,
+                            defaultCountryIso = defaultIso,
+                        ) -> "Voice note ready in WhatsApp, tap Send"
+                        else -> "WhatsApp unavailable"
+                    }
                     VoiceMessageSender.AudioRoute.OTHER_APP ->
-                        if (VoiceMessageSender.shareAudio(this@InCallActivity, clip, targetName)) null else "No app to share with"
+                        if (VoiceMessageSender.shareAudio(this@InCallActivity, clip, targetName, caption)) null else "No app to share with"
                     VoiceMessageSender.AudioRoute.NONE -> "Voice note saved"
                 }
                 val toastText = listOfNotNull(smsFeedback, audioFeedback).joinToString(" · ")
                 if (toastText.isNotEmpty()) {
                     Toast.makeText(this@InCallActivity, "$toastText ($targetName)", Toast.LENGTH_SHORT).show()
                 }
-                cancelUnansweredNoteFlow(keepVoiceClip = true)
+                if (waitingForRecordingStep) {
+                    unansweredNotePhase = UnansweredNoteFlowPhase.WHATSAPP_RECORDING_STEP
+                } else {
+                    cancelUnansweredNoteFlow(keepVoiceClip = true)
+                }
             }
 
             fun dispatchUnansweredNote(prompt: UnansweredOutgoingNotePrompt) {
@@ -686,6 +707,25 @@ class InCallActivity : ComponentActivity() {
                         },
                         onReRecordVoiceMessage = { requestVoiceRecording(activeUnansweredPrompt) },
                         onDeleteVoiceMessage = { discardVoiceClip() },
+                        onSendRecordingInWhatsApp = {
+                            SendVoicemailAudioActivity.cancelNotification(this@InCallActivity)
+                            val clip = voiceClipPath?.let { java.io.File(it) }
+                            val opened = clip != null && VoiceMessageSender.openWhatsAppWithAudio(
+                                context = this@InCallActivity,
+                                rawNumber = activeUnansweredPrompt.number,
+                                audioFile = clip,
+                                defaultCountryIso = defaultIso,
+                            )
+                            if (!opened) {
+                                Toast.makeText(
+                                    this@InCallActivity,
+                                    "Couldn't open WhatsApp. The recording is in Voice Memos.",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                            cancelUnansweredNoteFlow(keepVoiceClip = true)
+                        },
+                        onFinishVoiceMessage = { cancelUnansweredNoteFlow(keepVoiceClip = true) },
                     )
                 } else {
                 InCallScreen(

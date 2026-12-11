@@ -88,6 +88,8 @@ enum class UnansweredNoteFlowPhase {
     DICTATING,
     EDIT_NOTE,
     CHOOSE_CHANNEL,
+    /** WhatsApp voicemail, step 2: the text went first; now attach the recording under it. */
+    WHATSAPP_RECORDING_STEP,
 }
 
 /** A recorded voice note waiting to be sent. */
@@ -135,22 +137,33 @@ fun UnansweredCallNoteOverlay(
     onTogglePlayVoiceMessage: () -> Unit = {},
     onReRecordVoiceMessage: () -> Unit = {},
     onDeleteVoiceMessage: () -> Unit = {},
+    onSendRecordingInWhatsApp: () -> Unit = {},
+    /** Closes the flow keeping the recording (in Voice Memos). */
+    onFinishVoiceMessage: () -> Unit = onCancelAll,
 ) {
     var showLanguagePicker by remember { mutableStateOf(false) }
     val calleeLabel = remember(prompt.displayName, prompt.number) {
         prompt.displayName?.takeIf { it.isNotBlank() }
             ?: PhoneDisplayFormatter.formatNumberForDisplay(prompt.number)
     }
-    val notePrefix = remember(prompt.callStartedAtMillis) {
-        UnansweredCallNoteFormatter.formatPrefix(prompt.callStartedAtMillis)
+    val hasVoiceMessage = voiceMessage != null
+    val notePrefix = remember(prompt.callStartedAtMillis, hasVoiceMessage) {
+        if (hasVoiceMessage) {
+            VoiceMessageSender.voicemailLabel(prompt.callStartedAtMillis)
+        } else {
+            UnansweredCallNoteFormatter.formatPrefix(prompt.callStartedAtMillis)
+        }
     }
-    // With a voice note the SMS says where to find it (or carries what you typed).
-    val smsBodyText = if (voiceMessage != null) VoiceMessageSender.smsBody(draftText, audioRoute) else draftText
-    val fullOutgoingMessage = remember(smsBodyText, prompt.callStartedAtMillis) {
-        UnansweredCallNoteFormatter.formatOutgoingNote(
-            noteBody = smsBodyText,
-            callStartedAtMillis = prompt.callStartedAtMillis,
-        )
+    // With a voice note the SMS starts "Voicemail for my call at <date time>" and says where it is.
+    val fullOutgoingMessage = remember(draftText, prompt.callStartedAtMillis, hasVoiceMessage, audioRoute) {
+        if (hasVoiceMessage) {
+            VoiceMessageSender.smsText(draftText, audioRoute, prompt.callStartedAtMillis)
+        } else {
+            UnansweredCallNoteFormatter.formatOutgoingNote(
+                noteBody = draftText,
+                callStartedAtMillis = prompt.callStartedAtMillis,
+            )
+        }
     }
     val smsAnalysis = remember(fullOutgoingMessage, notePrefix) {
         SmartSmsLengthAnalyzer.analyze(
@@ -290,6 +303,15 @@ fun UnansweredCallNoteOverlay(
             onStop = onStopRecording,
             onTypeInstead = onTypeInstead,
             onCancel = onCancelAll,
+        )
+    }
+
+    if (phase == UnansweredNoteFlowPhase.WHATSAPP_RECORDING_STEP) {
+        WhatsAppRecordingStepDialog(
+            calleeLabel = calleeLabel,
+            voicemailLabel = VoiceMessageSender.voicemailLabel(prompt.callStartedAtMillis),
+            onSendRecording = onSendRecordingInWhatsApp,
+            onDone = onFinishVoiceMessage,
         )
     }
 
@@ -752,7 +774,7 @@ fun UnansweredCallNoteOverlay(
                 Button(
                     onClick = onConfirmSend,
                     enabled = if (voiceMessage != null) {
-                        audioRoute != VoiceMessageSender.AudioRoute.NONE || (sendSms && smsBodyText.isNotBlank())
+                        audioRoute != VoiceMessageSender.AudioRoute.NONE || (sendSms && fullOutgoingMessage.isNotBlank())
                     } else {
                         (sendSms || sendWhatsApp) && draftText.trim().isNotEmpty()
                     },

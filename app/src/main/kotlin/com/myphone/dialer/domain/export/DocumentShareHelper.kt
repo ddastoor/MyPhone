@@ -494,7 +494,8 @@ object DocumentShareHelper {
         }
     }
 
-    private fun evictFileProviderCache(authority: String) {
+    /** FileProvider caches its roots per authority; drop them when the app's data folder moved. */
+    internal fun evictFileProviderCache(authority: String) {
         runCatchingLogged {
             val cacheField = FileProvider::class.java.getDeclaredField("sCache").apply {
                 isAccessible = true
