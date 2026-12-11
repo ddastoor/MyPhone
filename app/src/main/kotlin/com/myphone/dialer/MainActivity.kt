@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,6 +26,7 @@ import com.myphone.dialer.ui.MainPhoneScreen
 import com.myphone.dialer.ui.MainViewModel
 import com.myphone.dialer.ui.PhoneTab
 import com.myphone.dialer.ui.theme.MyPhoneTheme
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
 
@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val settings by mainViewModel.settingsFlow.collectAsState()
+            val settings by mainViewModel.settingsFlow.collectAsStateWithLifecycle()
             val lifecycleOwner = LocalLifecycleOwner.current
 
             var hasPromptedDefaultOnLaunch by rememberSaveable { mutableStateOf(false) }

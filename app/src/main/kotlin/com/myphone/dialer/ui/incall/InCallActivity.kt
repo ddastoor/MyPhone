@@ -20,7 +20,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +42,7 @@ import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.CallbackReminderScheduler
 import com.myphone.dialer.telecom.UnansweredOutgoingNotePrompt
 import com.myphone.dialer.ui.theme.MyPhoneTheme
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class InCallActivity : ComponentActivity() {
 
@@ -66,18 +66,18 @@ class InCallActivity : ComponentActivity() {
         val app = application as MyPhoneApplication
 
         setContent {
-            val settings by app.container.settingsRepository.settingsFlow.collectAsState()
-            val callState by CallManager.uiState.collectAsState()
-            val rawUnansweredPrompt by CallManager.unansweredOutgoingNotePrompt.collectAsState()
+            val settings by app.container.settingsRepository.settingsFlow.collectAsStateWithLifecycle()
+            val callState by CallManager.uiState.collectAsStateWithLifecycle()
+            val rawUnansweredPrompt by CallManager.unansweredOutgoingNotePrompt.collectAsStateWithLifecycle()
             val activeUnansweredPrompt = rawUnansweredPrompt?.takeIf {
                 settings.unansweredCallSendNoteEnabled && !settings.guestDialerModeEnabled
             }
-            val allShortcuts by app.container.ivrShortcutsRepository.shortcutsFlow.collectAsState()
-            val allNotes by app.container.callNotesRepository.notesFlow.collectAsState()
-            val allCallLogs by app.container.callLogRepository.callLogsFlow.collectAsState()
-            val contactTags by app.container.contactTagsRepository.tagsByPhoneKeyFlow.collectAsState()
-            val allSnippets by app.container.quickSnippetsRepository.snippetsFlow.collectAsState()
-            val allTalkingPoints by app.container.talkingPointsRepository.talkingPointsFlow.collectAsState()
+            val allShortcuts by app.container.ivrShortcutsRepository.shortcutsFlow.collectAsStateWithLifecycle()
+            val allNotes by app.container.callNotesRepository.notesFlow.collectAsStateWithLifecycle()
+            val allCallLogs by app.container.callLogRepository.callLogsFlow.collectAsStateWithLifecycle()
+            val contactTags by app.container.contactTagsRepository.tagsByPhoneKeyFlow.collectAsStateWithLifecycle()
+            val allSnippets by app.container.quickSnippetsRepository.snippetsFlow.collectAsStateWithLifecycle()
+            val allTalkingPoints by app.container.talkingPointsRepository.talkingPointsFlow.collectAsStateWithLifecycle()
 
             val primaryCall = callState.primaryCall
             val keyguardManager = remember { getSystemService(KeyguardManager::class.java) }

@@ -115,7 +115,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -226,6 +225,7 @@ import com.myphone.dialer.ui.theme.TabularNumeralStyle
 import com.myphone.dialer.ui.theme.isAppDarkSurface
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.withTabularNumerals
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private data class PendingUndoDialState(
     val token: Long,
@@ -255,21 +255,21 @@ fun MainPhoneScreen(
     val coroutineScope = rememberCoroutineScope()
     val mainLifecycleOwner = LocalLifecycleOwner.current
 
-    val settings by viewModel.settingsFlow.collectAsState()
-    val contacts by viewModel.contactsFlow.collectAsState()
-    val contactsSyncStatus by viewModel.contactsSyncStatusFlow.collectAsState()
-    val callLogs by viewModel.callLogsFlow.collectAsState()
-    val callNotes by viewModel.callNotesFlow.collectAsState()
-    val groupedCalls by viewModel.groupedCallLogs.collectAsState()
-    val voicemails by viewModel.voicemailsFlow.collectAsState()
-    val blockRules by viewModel.blockRulesFlow.collectAsState()
-    val blockedLogs by viewModel.blockedLogsFlow.collectAsState()
-    val inCallState by viewModel.inCallState.collectAsState()
-    val hasCalendarPermission by viewModel.hasCalendarPermission.collectAsState()
-    val upcomingMeetingDialIn by viewModel.upcomingMeetingDialIn.collectAsState()
-    val todayCalendarEvents by viewModel.todayCalendarEvents.collectAsState()
-    val recentCompletedCallFollowUp by viewModel.recentCompletedCallFollowUp.collectAsState()
-    val pendingSharedContact by viewModel.pendingSharedContact.collectAsState()
+    val settings by viewModel.settingsFlow.collectAsStateWithLifecycle()
+    val contacts by viewModel.contactsFlow.collectAsStateWithLifecycle()
+    val contactsSyncStatus by viewModel.contactsSyncStatusFlow.collectAsStateWithLifecycle()
+    val callLogs by viewModel.callLogsFlow.collectAsStateWithLifecycle()
+    val callNotes by viewModel.callNotesFlow.collectAsStateWithLifecycle()
+    val groupedCalls by viewModel.groupedCallLogs.collectAsStateWithLifecycle()
+    val voicemails by viewModel.voicemailsFlow.collectAsStateWithLifecycle()
+    val blockRules by viewModel.blockRulesFlow.collectAsStateWithLifecycle()
+    val blockedLogs by viewModel.blockedLogsFlow.collectAsStateWithLifecycle()
+    val inCallState by viewModel.inCallState.collectAsStateWithLifecycle()
+    val hasCalendarPermission by viewModel.hasCalendarPermission.collectAsStateWithLifecycle()
+    val upcomingMeetingDialIn by viewModel.upcomingMeetingDialIn.collectAsStateWithLifecycle()
+    val todayCalendarEvents by viewModel.todayCalendarEvents.collectAsStateWithLifecycle()
+    val recentCompletedCallFollowUp by viewModel.recentCompletedCallFollowUp.collectAsStateWithLifecycle()
+    val pendingSharedContact by viewModel.pendingSharedContact.collectAsStateWithLifecycle()
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -282,58 +282,58 @@ fun MainPhoneScreen(
         viewModel.syncContactsNow()
     }
 
-    val selectedTab by viewModel.selectedTab.collectAsState()
-    val subDestination by viewModel.subDestination.collectAsState()
-    val recentsFilter by viewModel.recentsFilter.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val dialpadOpen by viewModel.dialpadOpen.collectAsState()
-    val dialpadInput by viewModel.dialpadInput.collectAsState()
-    val t9Matches by viewModel.t9DialpadMatches.collectAsState()
-    val searchMatches by viewModel.textSearchContacts.collectAsState()
-    val searchCallNotes by viewModel.textSearchCallNotes.collectAsState()
-    val universalSearch by viewModel.universalSearchResults.collectAsState()
-    val starredCalls by viewModel.starredCallsFlow.collectAsState()
-    val paymentLedger by viewModel.paymentLedgerFlow.collectAsState()
-    val dismissedUnsavedNudges by viewModel.dismissedUnsavedNudgesFlow.collectAsState()
-    val autoRedialState by viewModel.autoRedialStateFlow.collectAsState()
-    val quickSnippets by viewModel.quickSnippetsFlow.collectAsState()
-    val talkingPoints by viewModel.talkingPointsFlow.collectAsState()
-    val contactCallPrefs by viewModel.contactCallPrefsFlow.collectAsState()
-    val callQueueState by viewModel.callQueueStateFlow.collectAsState()
-    val calendarSuggestions by viewModel.calendarCallbackSuggestionsFlow.collectAsState()
-    val frequentContacts by viewModel.frequentContacts.collectAsState()
-    val ivrShortcuts by viewModel.ivrShortcutsFlow.collectAsState()
-    val speedDials by viewModel.speedDialsFlow.collectAsState()
-    val preferredSims by viewModel.preferredSimsFlow.collectAsState()
-    val spamReputations by viewModel.spamReputationsFlow.collectAsState()
-    val activeReminders by viewModel.activeReminders.collectAsState()
-    val allCallbackReminders by viewModel.callbackRemindersFlow.collectAsState()
-    val openDriveBackupHubRequested by viewModel.openDriveBackupHubRequestedFlow.collectAsState()
-    val stayInTouchStatuses by viewModel.stayInTouchStatuses.collectAsState()
-    val contactUpis by viewModel.contactUpisFlow.collectAsState()
-    val contactTags by viewModel.contactTagsFlow.collectAsState()
-    val dismissedOccasionKeys by viewModel.dismissedOccasionKeysFlow.collectAsState()
-    val voiceNotes by viewModel.voiceNotesFlow.collectAsState()
-    val selectedTagFilter by viewModel.selectedTagFilter.collectAsState()
-    val availableTags by viewModel.availableTagsFlow.collectAsState()
-    val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsState()
-    val recordingVoiceTargetNumber by viewModel.recordingVoiceTargetNumber.collectAsState()
-    val recordingVoiceTargetCallLogId by viewModel.recordingVoiceTargetCallLogId.collectAsState()
-    val recordingVoiceTargetCallTimestamp by viewModel.recordingVoiceTargetCallTimestampMillis.collectAsState()
-    val recordingVoiceSeconds by viewModel.recordingVoiceSeconds.collectAsState()
-    val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsState()
-    val contactHygieneReport by viewModel.contactHygieneReport.collectAsState()
-    val callInsightsReport by viewModel.callInsightsReport.collectAsState()
-    val isDefaultDialer by viewModel.isDefaultDialer.collectAsState()
-    val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsState()
-    val prefillRulePattern by viewModel.prefillRulePattern.collectAsState()
-    val openVoiceMemosRequested by viewModel.openVoiceMemosRequestedFlow.collectAsState()
-    val quickAliases by viewModel.quickAliasesFlow.collectAsState()
-    val dueQuickAliases by viewModel.dueQuickAliasesFlow.collectAsState()
-    val tempAllowlistEntries by viewModel.tempAllowlistFlow.collectAsState()
-    val missedTriageItems by viewModel.missedCallTriageItemsFlow.collectAsState()
-    val pendingCallLaterPrompt by viewModel.pendingCallLaterPromptFlow.collectAsState()
-    val openQuickAliasReviewRequested by viewModel.openQuickAliasReviewRequestedFlow.collectAsState()
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val subDestination by viewModel.subDestination.collectAsStateWithLifecycle()
+    val recentsFilter by viewModel.recentsFilter.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val dialpadOpen by viewModel.dialpadOpen.collectAsStateWithLifecycle()
+    val dialpadInput by viewModel.dialpadInput.collectAsStateWithLifecycle()
+    val t9Matches by viewModel.t9DialpadMatches.collectAsStateWithLifecycle()
+    val searchMatches by viewModel.textSearchContacts.collectAsStateWithLifecycle()
+    val searchCallNotes by viewModel.textSearchCallNotes.collectAsStateWithLifecycle()
+    val universalSearch by viewModel.universalSearchResults.collectAsStateWithLifecycle()
+    val starredCalls by viewModel.starredCallsFlow.collectAsStateWithLifecycle()
+    val paymentLedger by viewModel.paymentLedgerFlow.collectAsStateWithLifecycle()
+    val dismissedUnsavedNudges by viewModel.dismissedUnsavedNudgesFlow.collectAsStateWithLifecycle()
+    val autoRedialState by viewModel.autoRedialStateFlow.collectAsStateWithLifecycle()
+    val quickSnippets by viewModel.quickSnippetsFlow.collectAsStateWithLifecycle()
+    val talkingPoints by viewModel.talkingPointsFlow.collectAsStateWithLifecycle()
+    val contactCallPrefs by viewModel.contactCallPrefsFlow.collectAsStateWithLifecycle()
+    val callQueueState by viewModel.callQueueStateFlow.collectAsStateWithLifecycle()
+    val calendarSuggestions by viewModel.calendarCallbackSuggestionsFlow.collectAsStateWithLifecycle()
+    val frequentContacts by viewModel.frequentContacts.collectAsStateWithLifecycle()
+    val ivrShortcuts by viewModel.ivrShortcutsFlow.collectAsStateWithLifecycle()
+    val speedDials by viewModel.speedDialsFlow.collectAsStateWithLifecycle()
+    val preferredSims by viewModel.preferredSimsFlow.collectAsStateWithLifecycle()
+    val spamReputations by viewModel.spamReputationsFlow.collectAsStateWithLifecycle()
+    val activeReminders by viewModel.activeReminders.collectAsStateWithLifecycle()
+    val allCallbackReminders by viewModel.callbackRemindersFlow.collectAsStateWithLifecycle()
+    val openDriveBackupHubRequested by viewModel.openDriveBackupHubRequestedFlow.collectAsStateWithLifecycle()
+    val stayInTouchStatuses by viewModel.stayInTouchStatuses.collectAsStateWithLifecycle()
+    val contactUpis by viewModel.contactUpisFlow.collectAsStateWithLifecycle()
+    val contactTags by viewModel.contactTagsFlow.collectAsStateWithLifecycle()
+    val dismissedOccasionKeys by viewModel.dismissedOccasionKeysFlow.collectAsStateWithLifecycle()
+    val voiceNotes by viewModel.voiceNotesFlow.collectAsStateWithLifecycle()
+    val selectedTagFilter by viewModel.selectedTagFilter.collectAsStateWithLifecycle()
+    val availableTags by viewModel.availableTagsFlow.collectAsStateWithLifecycle()
+    val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsStateWithLifecycle()
+    val recordingVoiceTargetNumber by viewModel.recordingVoiceTargetNumber.collectAsStateWithLifecycle()
+    val recordingVoiceTargetCallLogId by viewModel.recordingVoiceTargetCallLogId.collectAsStateWithLifecycle()
+    val recordingVoiceTargetCallTimestamp by viewModel.recordingVoiceTargetCallTimestampMillis.collectAsStateWithLifecycle()
+    val recordingVoiceSeconds by viewModel.recordingVoiceSeconds.collectAsStateWithLifecycle()
+    val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsStateWithLifecycle()
+    val contactHygieneReport by viewModel.contactHygieneReport.collectAsStateWithLifecycle()
+    val callInsightsReport by viewModel.callInsightsReport.collectAsStateWithLifecycle()
+    val isDefaultDialer by viewModel.isDefaultDialer.collectAsStateWithLifecycle()
+    val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsStateWithLifecycle()
+    val prefillRulePattern by viewModel.prefillRulePattern.collectAsStateWithLifecycle()
+    val openVoiceMemosRequested by viewModel.openVoiceMemosRequestedFlow.collectAsStateWithLifecycle()
+    val quickAliases by viewModel.quickAliasesFlow.collectAsStateWithLifecycle()
+    val dueQuickAliases by viewModel.dueQuickAliasesFlow.collectAsStateWithLifecycle()
+    val tempAllowlistEntries by viewModel.tempAllowlistFlow.collectAsStateWithLifecycle()
+    val missedTriageItems by viewModel.missedCallTriageItemsFlow.collectAsStateWithLifecycle()
+    val pendingCallLaterPrompt by viewModel.pendingCallLaterPromptFlow.collectAsStateWithLifecycle()
+    val openQuickAliasReviewRequested by viewModel.openQuickAliasReviewRequestedFlow.collectAsStateWithLifecycle()
     val defaultCountryIso = remember(settings.defaultCountryIsoOverride) {
         viewModel.resolveDefaultCountryIso()
     }
@@ -372,7 +372,7 @@ fun MainPhoneScreen(
     var unlockedBiometricHubs by remember { mutableStateOf(setOf<BiometricHub>()) }
     var isAuthenticatingBiometric by remember { mutableStateOf(false) }
     var pendingLocalDeviceCredentialAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val grantedDeviceCredentialRequestId by viewModel.grantedDeviceCredentialRequestIdFlow.collectAsState()
+    val grantedDeviceCredentialRequestId by viewModel.grantedDeviceCredentialRequestIdFlow.collectAsStateWithLifecycle()
     val deviceCredentialFallbackLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
