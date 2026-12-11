@@ -21,6 +21,7 @@ Whenever you complete a code, UI, resource, build, or behavior change in this pr
    - Create and push annotated tag `v<VERSION_NAME>` (`git tag -a v<VERSION_NAME> -m "Release v<VERSION_NAME>" && git push origin v<VERSION_NAME>`).
    - Publish the GitHub Release attaching `dist/MyPhone-v<VERSION_NAME>.apk` (`gh release create v<VERSION_NAME> dist/MyPhone-v<VERSION_NAME>.apk --repo ddastoor/MyPhone --title "Phone v<VERSION_NAME>" --notes "..."`), including release highlights and the APK SHA-256 checksum.
    - Verify the live release and uploaded APK asset with `gh release view v<VERSION_NAME> --repo ddastoor/MyPhone --json tagName,name,url,assets`.
+   - **Without the private keystore (e.g. cloud sessions):** never publish an unsigned or differently-signed APK. Push the annotated tag with the release highlights as its message; `.github/workflows/release.yml` then tests, signs with the keystore held in repository Actions secrets (`MYPHONE_KEYSTORE_BASE64`, `MYPHONE_KEYSTORE_PASS`, `MYPHONE_KEY_PASS`), verifies, and publishes the release with the APK SHA-256. Watch that workflow run and verify the live release and asset afterwards (`gh api repos/ddastoor/MyPhone/releases/tags/v<VERSION_NAME>`).
 
 ## Mandatory UI, Geometry & Headless Visual Verification Standards
 
