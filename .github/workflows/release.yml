@@ -1,13 +1,16 @@
 name: Signed Release
 
-# Pushing an annotated tag v<VERSION_NAME> builds, tests, signs (with the private
-# keystore held in repository Actions secrets), verifies and publishes the APK.
+# Pushing an annotated tag v<VERSION_NAME> builds, tests, signs, verifies and publishes the APK.
 # The tag message becomes the release highlights; the APK SHA-256 is appended.
 #
-# Required repository secrets (Settings > Secrets and variables > Actions):
-#   MYPHONE_KEYSTORE_BASE64  base64 of keystore/myphone-private.jks
-#   MYPHONE_KEYSTORE_PASS    keystore password (optional if it is the build default)
-#   MYPHONE_KEY_PASS         key password (optional if it is the build default)
+# Signing key: created on the first release run inside GitHub Actions, encrypted with the
+# MYPHONE_SIGNING_PASSPHRASE repository secret (gpg AES-256) and committed to main as
+# signing/myphone-release.p12.gpg. Every later release decrypts that same key, so updates
+# install over each other. The private key never exists anywhere else in plain form.
+#
+# Required repository secret (Settings > Secrets and variables > Actions):
+#   MYPHONE_SIGNING_PASSPHRASE  long random passphrase (20+ characters); keep a copy in a
+#                               password manager - losing it means losing the signing key.
 
 on:
   push:
@@ -17,15 +20,20 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  # One release at a time across all tags, so two first runs can never create two keys.
+  group: myphone-signed-release
   cancel-in-progress: false
+
+env:
+  ENCRYPTED_KEY_PATH: signing/myphone-release.p12.gpg
+  KEYSTORE_PATH: keystore/myphone-private.jks
 
 jobs:
   release:
     name: Test, Sign & Publish Release APK
     if: github.repository == 'ddastoor/MyPhone'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - name: Checkout tag
@@ -49,45 +57,85 @@ jobs:
           fi
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
 
-      - name: Restore signing keystore
+      - name: Check signing passphrase secret
         env:
-          KEYSTORE_BASE64: ${{ secrets.MYPHONE_KEYSTORE_BASE64 }}
+          SIGNING_PASSPHRASE: ${{ secrets.MYPHONE_SIGNING_PASSPHRASE }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Repository secret MYPHONE_KEYSTORE_BASE64 is not set; refusing to publish an unsigned APK."
+          if [ "${#SIGNING_PASSPHRASE}" -lt 20 ]; then
+            echo "::error::Repository secret MYPHONE_SIGNING_PASSPHRASE is missing or shorter than 20 characters; refusing to sign."
             exit 1
           fi
+
+      - name: Unlock or create the signing key
+        id: key
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.MYPHONE_SIGNING_PASSPHRASE }}
+        run: |
+          set -euo pipefail
           mkdir -p keystore
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/myphone-private.jks
+          git fetch --depth=1 origin main
+          if git cat-file -e "origin/main:${ENCRYPTED_KEY_PATH}" 2>/dev/null; then
+            git show "origin/main:${ENCRYPTED_KEY_PATH}" > /tmp/release-key.gpg
+            printf '%s' "$SIGNING_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --decrypt --output "$KEYSTORE_PATH" /tmp/release-key.gpg
+            rm -f /tmp/release-key.gpg
+            echo "created=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "No signing key in the repository yet: creating the MyPhone release key."
+            export KS_PASS="$SIGNING_PASSPHRASE"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_PATH" -storetype PKCS12 \
+              -alias myphone -keyalg RSA -keysize 4096 -validity 36500 \
+              -dname "CN=MyPhone Release, O=ddastoor" \
+              -storepass:env KS_PASS -keypass:env KS_PASS
+            # Persist only the encrypted key, and do it BEFORE signing anything with it:
+            # if this push fails, no APK is ever published with a key that would be lost.
+            git worktree add /tmp/key-main origin/main
+            mkdir -p "/tmp/key-main/$(dirname "$ENCRYPTED_KEY_PATH")"
+            printf '%s' "$SIGNING_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
+              --output "/tmp/key-main/${ENCRYPTED_KEY_PATH}" "$KEYSTORE_PATH"
+            cd /tmp/key-main
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$ENCRYPTED_KEY_PATH"
+            git commit -m "release: add encrypted MyPhone signing key (created by ${GITHUB_REF_NAME} release)"
+            git push origin HEAD:main
+            echo "created=true" >> "$GITHUB_OUTPUT"
+          fi
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass:env SIGNING_PASSPHRASE -alias myphone >/dev/null
 
       - name: Test, build, align, sign & verify APK
         env:
-          KS_PASS: ${{ secrets.MYPHONE_KEYSTORE_PASS }}
-          KEY_PASS: ${{ secrets.MYPHONE_KEY_PASS }}
-        run: |
-          # Export only non-empty secrets so Gradle and the script keep their defaults otherwise.
-          if [ -n "$KS_PASS" ]; then export MYPHONE_KEYSTORE_PASS="$KS_PASS"; fi
-          if [ -n "$KEY_PASS" ]; then export MYPHONE_KEY_PASS="$KEY_PASS"; fi
-          ./scripts/publish-release.sh --skip-e2e
+          MYPHONE_KEYSTORE_PASS: ${{ secrets.MYPHONE_SIGNING_PASSPHRASE }}
+          MYPHONE_KEY_PASS: ${{ secrets.MYPHONE_SIGNING_PASSPHRASE }}
+        run: ./scripts/publish-release.sh --skip-e2e
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          KEY_CREATED: ${{ steps.key.outputs.created }}
         run: |
           TAG="${GITHUB_REF_NAME}"
           APK="dist/MyPhone-v${VERSION_NAME}.apk"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists (published locally); leaving it unchanged."
+            echo "Release $TAG already exists; leaving it unchanged."
             exit 0
           fi
           SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          CERT_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env MYPHONE_KEYSTORE_PASS -alias myphone \
+            | awk -F': ' '/SHA256:/ {print $2; exit}')"
           # actions/checkout drops annotated tag messages; fetch the tag object to read its highlights.
           git fetch --force --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
           HIGHLIGHTS="$(git tag -l --format='%(contents)' "$TAG")"
           {
+            if [ "$KEY_CREATED" = "true" ]; then
+              printf '> **New signing key.** This release is signed with a new key, so Android cannot install it over an older MyPhone. Back up your data first (Settings > Backup), uninstall the old app, install this APK, then restore. Later releases update normally.\n\n'
+            fi
             printf '%s\n\n' "$HIGHLIGHTS"
             printf -- '- **APK Artifact:** `MyPhone-v%s.apk`\n' "$VERSION_NAME"
             printf -- '- **SHA-256:** `%s`\n' "$SHA256"
+            printf -- '- **Signing certificate SHA-256:** `%s`\n' "$CERT_SHA256"
             printf -- '- **Compatibility:** Android 10+ (`minSdk = 29`, `targetSdk = 36`), 16 KB page-aligned, signed v1/v2/v3.\n'
           } > release-notes.md
           gh release create "$TAG" "$APK" \
@@ -98,4 +146,4 @@ jobs:
 
       - name: Remove keystore
         if: always()
-        run: rm -f keystore/myphone-private.jks
+        run: rm -rf keystore /tmp/key-main

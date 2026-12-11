@@ -2,7 +2,8 @@ name: Android CI Quality Gate
 
 on:
   push:
-    branches: [ main ]
+    # claude/** lets a cloud session verify a change on its own branch before it lands on main.
+    branches: [ main, 'claude/**' ]
   pull_request:
     branches: [ main ]
 

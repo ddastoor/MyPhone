@@ -57,6 +57,20 @@ if [[ -f "$KEYSTORE_PATH" ]]; then
     --v2-signing-enabled true \
     --v3-signing-enabled true \
     "$OUT_APK"
+elif [[ -f "$HOME/.android/debug.keystore" ]]; then
+  # No release key here (releases are signed only by .github/workflows/release.yml): sign this local
+  # verification copy with the Android debug key so alignment/version/signature checks still run.
+  echo "WARNING: Release keystore not found; signing this LOCAL VERIFICATION build with the debug key. Never distribute it."
+  "$APKSIGNER" sign \
+    --ks "$HOME/.android/debug.keystore" \
+    --ks-key-alias androiddebugkey \
+    --ks-pass pass:android \
+    --key-pass pass:android \
+    --min-sdk-version 24 \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    "$OUT_APK"
 else
   echo "WARNING: Keystore not found at $KEYSTORE_PATH; skipping re-sign."
 fi
@@ -94,14 +108,8 @@ fi
 
 if [[ "$PUBLISH" -eq 1 ]]; then
   TAG="v${VERSION_NAME}"
-  echo "==> Tagging and publishing GitHub Release $TAG..."
+  echo "==> Tagging $TAG; .github/workflows/release.yml builds, signs with the MyPhone release key and publishes it."
+  echo "    (The APK built here is only a local verification build and is never uploaded.)"
   git tag -a "$TAG" -m "Release $TAG"
   git push origin "$TAG"
-  gh release create "$TAG" "$OUT_APK" \
-    --title "Phone $TAG" \
-    --notes "Private Google Phone clone release $TAG (build ${VERSION_CODE}).
-
-- **APK Artifact:** \`MyPhone-v${VERSION_NAME}.apk\`
-- **SHA-256:** \`${SHA256}\`
-- **Compatibility:** Android 10–16+ (\`minSdk = 29\`, \`targetSdk = 36\`), Pixel & non-Pixel OEMs, Dual-SIM, 16 KB page-aligned, signed v1/v2/v3."
 fi
