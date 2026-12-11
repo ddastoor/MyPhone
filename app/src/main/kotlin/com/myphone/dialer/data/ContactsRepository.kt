@@ -507,12 +507,39 @@ class ContactsRepository(
         }?.let { return it }
 
         if (!syncEnabled || !hasReadContactsPermission()) return null
-        return querySystemContacts().firstOrNull { contact ->
-            contact.phones.any { phone ->
-                PhoneNumberNormalizer.numbersMatch(phone.number, sanitized)
-            }
+        // Indexed caller-ID lookup (the same one Android's own dialer uses) instead of materializing the
+        // whole address book: for unknown callers, the common spam case, this used to read every contact.
+        val contactId = when (val lookup = phoneLookupContactId(sanitized)) {
+            PhoneLookupResult.NotFound -> return null
+            is PhoneLookupResult.Found -> lookup.contactId
+            PhoneLookupResult.Unavailable -> null
         }
+        val candidates = if (contactId != null) querySystemContacts(onlyContactId = contactId) else querySystemContacts()
+        return candidates.firstOrNull { it.id == contactId }
+            ?: candidates.firstOrNull { contact ->
+                contact.phones.any { phone -> PhoneNumberNormalizer.numbersMatch(phone.number, sanitized) }
+            }
     }
+
+    private sealed interface PhoneLookupResult {
+        data class Found(val contactId: Long) : PhoneLookupResult
+        data object NotFound : PhoneLookupResult
+        data object Unavailable : PhoneLookupResult
+    }
+
+    private fun phoneLookupContactId(sanitized: String): PhoneLookupResult = runCatching {
+        val lookupUri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(sanitized))
+        val cursor = context.contentResolver.query(
+            lookupUri,
+            arrayOf(ContactsContract.PhoneLookup._ID),
+            null,
+            null,
+            null,
+        ) ?: return@runCatching PhoneLookupResult.Unavailable
+        cursor.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) PhoneLookupResult.Found(c.getLong(0)) else PhoneLookupResult.NotFound
+        }
+    }.getOrDefault(PhoneLookupResult.Unavailable)
 
     fun saveContact(
         displayName: String,
@@ -941,7 +968,12 @@ class ContactsRepository(
         return updatedCount
     }
 
-    private fun querySystemContacts(): List<PhoneContact> {
+    /**
+     * Builds [PhoneContact]s from the system Contacts provider. With [onlyContactId] every query is
+     * restricted to that contact (caller-ID lookups), instead of reading the whole address book.
+     */
+    private fun querySystemContacts(onlyContactId: Long? = null): List<PhoneContact> {
+        val idArgs = onlyContactId?.let { arrayOf(it.toString()) }
         return runCatching {
             val map = LinkedHashMap<Long, MutableContactBuilder>()
             val projection = arrayOf(
@@ -957,8 +989,8 @@ class ContactsRepository(
             context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 projection,
-                null,
-                null,
+                onlyContactId?.let { "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?" },
+                idArgs,
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} COLLATE NOCASE ASC",
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
@@ -1002,8 +1034,8 @@ class ContactsRepository(
                     context.contentResolver.query(
                         ContactsContract.CommonDataKinds.Email.CONTENT_URI,
                         emailProjection,
-                        null,
-                        null,
+                        onlyContactId?.let { "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?" },
+                        idArgs,
                         null,
                     )?.use { cursor ->
                         while (cursor.moveToNext()) {
@@ -1024,8 +1056,9 @@ class ContactsRepository(
                     context.contentResolver.query(
                         ContactsContract.Data.CONTENT_URI,
                         noteProjection,
-                        "${ContactsContract.Data.MIMETYPE} = ?",
-                        arrayOf(ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE),
+                        "${ContactsContract.Data.MIMETYPE} = ?" +
+                            (if (onlyContactId != null) " AND ${ContactsContract.Data.CONTACT_ID} = ?" else ""),
+                        arrayOf(ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE) + idArgs.orEmpty(),
                         null,
                     )?.use { cursor ->
                         while (cursor.moveToNext()) {
@@ -1046,8 +1079,8 @@ class ContactsRepository(
                     context.contentResolver.query(
                         ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_URI,
                         postalProjection,
-                        null,
-                        null,
+                        onlyContactId?.let { "${ContactsContract.CommonDataKinds.StructuredPostal.CONTACT_ID} = ?" },
+                        idArgs,
                         null,
                     )?.use { cursor ->
                         while (cursor.moveToNext()) {
@@ -1070,8 +1103,9 @@ class ContactsRepository(
                     context.contentResolver.query(
                         ContactsContract.Data.CONTENT_URI,
                         eventProjection,
-                        "${ContactsContract.Data.MIMETYPE} = ?",
-                        arrayOf(ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE),
+                        "${ContactsContract.Data.MIMETYPE} = ?" +
+                            (if (onlyContactId != null) " AND ${ContactsContract.Data.CONTACT_ID} = ?" else ""),
+                        arrayOf(ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE) + idArgs.orEmpty(),
                         null,
                     )?.use { cursor ->
                         while (cursor.moveToNext()) {

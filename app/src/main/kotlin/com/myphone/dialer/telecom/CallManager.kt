@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AudioRouteOption(val label: String) {
     EARPIECE("Phone"),
@@ -271,6 +272,8 @@ object CallManager {
         callCallbacks.clear()
         callAddedTimes.clear()
         callSessions.clear()
+        callerContextCache.clear()
+        callerNameCache.clear()
         pendingAccountHandles = emptyList()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             Api34CallEndpointHelper.clear()
@@ -414,6 +417,8 @@ object CallManager {
         if (_uiState.value.primaryCall?.id == id) {
             drainDtmfQueue()
         }
+        callerContextCache.remove(id)
+        callerNameCache.remove(id)
         if (serviceUnbinding) {
             // Not a hang-up: skip call-log recording, follow-up cards, "no answer" note prompts,
             // auto-redial and Focus Shield auto-replies. The call is re-added if Telecom rebinds.
@@ -673,6 +678,123 @@ object CallManager {
     fun isEmergencyRelatedCall(callId: String): Boolean =
         EmergencyCallGuard.hasEmergencyProperty(trackedCalls[callId]?.details)
 
+    private data class CallerNameEntry(val number: String, val contactName: String?, val aliasName: String?)
+
+    private val callerNameCache = java.util.concurrent.ConcurrentHashMap<String, CallerNameEntry>()
+
+    private data class CallerContextSnapshot(
+        val number: String,
+        val callContext: CallContextSummary?,
+        val busyDeclineMessage: String?,
+        val nextMeetingWarning: String?,
+    )
+
+    private val callerContextCache = java.util.concurrent.ConcurrentHashMap<String, CallerContextSnapshot>()
+    private val callerContextInFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val callerContextScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** True once the background caller context for [callId] is available (used to time the announcer). */
+    fun isCallerContextReady(callId: String): Boolean = callerContextCache.containsKey(callId)
+
+    private fun requestCallerContext(appContext: Context, primaryUi: ManagedCallUi) {
+        val key = primaryUi.id + "|" + primaryUi.number
+        if (!callerContextInFlight.add(key)) return
+        callerContextScope.launch {
+            val snapshot = runCatching { computeCallerContext(appContext, primaryUi) }.getOrNull()
+                ?: CallerContextSnapshot(primaryUi.number, null, null, null)
+            withContext(Dispatchers.Main) {
+                callerContextInFlight.remove(key)
+                if (!trackedCalls.containsKey(primaryUi.id)) return@withContext
+                callerContextCache[primaryUi.id] = snapshot
+                val current = _uiState.value
+                val currentPrimary = current.primaryCall
+                if (currentPrimary?.id == primaryUi.id && currentPrimary.number == snapshot.number) {
+                    val ringing = currentPrimary.state == Call.STATE_RINGING ||
+                        currentPrimary.state == Call.STATE_SIMULATED_RINGING
+                    _uiState.value = current.copy(
+                        callContext = snapshot.callContext,
+                        busyDeclineMessage = if (ringing) snapshot.busyDeclineMessage else null,
+                        nextMeetingWarning = snapshot.nextMeetingWarning,
+                    )
+                    (inCallService as? PhoneInCallService)?.onCallStateUpdated(currentPrimary)
+                }
+            }
+        }
+    }
+
+    private fun computeCallerContext(appContext: Context, primaryUi: ManagedCallUi): CallerContextSnapshot {
+        val app = appContext as? MyPhoneApplication
+        val matchedContact = if (app != null) {
+            runCatching { app.container.contactsRepository.lookupContactByNumber(primaryUi.number) }.getOrNull()
+        } else {
+            null
+        }
+        val contactAddress = matchedContact?.postalAddress?.takeIf { it.isNotBlank() }
+        val occasionLabel = ContactOccasionEvaluator.evaluateContact(matchedContact)?.label
+
+        var calendarContext: String? = null
+        var busyDeclineMessage: String? = null
+        var nextMeetingWarning: String? = null
+        if (app != null && app.container.calendarRepository.hasReadCalendarPermission()) {
+            val events = runCatching {
+                app.container.calendarRepository.queryTodayAndUpcomingEvents()
+            }.getOrDefault(emptyList())
+            if (events.isNotEmpty()) {
+                if (app.container.settingsRepository.currentSettings.showCalendarContextOnInCall) {
+                    val matchedEvent = CalendarRepository.findMatchingCallerEvent(
+                        events = events,
+                        callerName = primaryUi.displayName ?: matchedContact?.displayName,
+                        callerNumber = primaryUi.number,
+                        callerEmail = matchedContact?.email,
+                    )
+                    calendarContext = matchedEvent?.let { CalendarRepository.formatEventContextLabel(it) }
+                }
+                busyDeclineMessage = CalendarRepository.findActiveBusyEvent(events)?.let {
+                    CalendarRepository.buildBusySmartDeclineMessage(it)
+                }
+                nextMeetingWarning = CalendarRepository.findImminentMeetingWarningLabel(events)
+            }
+        }
+
+        val callContext = if (app != null) {
+            val baseSummary = runCatching {
+                CallContextSummarizer.summarize(
+                    rawNumber = primaryUi.number,
+                    callLogs = app.container.callLogRepository.callLogsFlow.value,
+                    notes = app.container.callNotesRepository.getNotesSnapshot(),
+                    defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
+                    excludeSessionKey = primaryUi.id,
+                    excludeCallStartedAtMillis = primaryUi.addedAtMillis,
+                    occasionLabel = occasionLabel,
+                )
+            }.getOrNull()
+            if (baseSummary != null) {
+                baseSummary.copy(
+                    calendarContext = calendarContext,
+                    contactAddress = contactAddress,
+                    occasionLabel = baseSummary.occasionLabel ?: occasionLabel,
+                )
+            } else if (!calendarContext.isNullOrBlank() || !contactAddress.isNullOrBlank() || !occasionLabel.isNullOrBlank()) {
+                CallContextSummary(
+                    calendarContext = calendarContext,
+                    contactAddress = contactAddress,
+                    occasionLabel = occasionLabel,
+                )
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
+        return CallerContextSnapshot(
+            number = primaryUi.number,
+            callContext = callContext,
+            busyDeclineMessage = busyDeclineMessage,
+            nextMeetingWarning = nextMeetingWarning,
+        )
+    }
+
     private fun refreshState(context: Context) {
         val activeList = trackedCalls.values.filter {
             it.parent == null && it.state != Call.STATE_DISCONNECTED
@@ -716,72 +838,17 @@ object CallManager {
             0L
         }
 
-        val app = context.applicationContext as? MyPhoneApplication
-        val matchedContact = if (app != null) {
-            runCatching { app.container.contactsRepository.lookupContactByNumber(primaryUi.number) }.getOrNull()
-        } else {
-            null
-        }
-        val contactAddress = matchedContact?.postalAddress?.takeIf { it.isNotBlank() }
-        val occasionLabel = ContactOccasionEvaluator.evaluateContact(matchedContact)?.label
-
         val isRinging = primary.state == Call.STATE_RINGING || primary.state == Call.STATE_SIMULATED_RINGING
-        var calendarContext: String? = null
-        var busyDeclineMessage: String? = null
-        var nextMeetingWarning: String? = null
-        if (app != null && app.container.calendarRepository.hasReadCalendarPermission()) {
-            val events = runCatching {
-                app.container.calendarRepository.queryTodayAndUpcomingEvents()
-            }.getOrDefault(emptyList())
-            if (events.isNotEmpty()) {
-                if (app.container.settingsRepository.currentSettings.showCalendarContextOnInCall) {
-                    val matchedEvent = CalendarRepository.findMatchingCallerEvent(
-                        events = events,
-                        callerName = primaryUi.displayName ?: matchedContact?.displayName,
-                        callerNumber = primaryUi.number,
-                        callerEmail = matchedContact?.email,
-                    )
-                    calendarContext = matchedEvent?.let { CalendarRepository.formatEventContextLabel(it) }
-                }
-                if (isRinging) {
-                    busyDeclineMessage = CalendarRepository.findActiveBusyEvent(events)?.let {
-                        CalendarRepository.buildBusySmartDeclineMessage(it)
-                    }
-                }
-                nextMeetingWarning = CalendarRepository.findImminentMeetingWarningLabel(events)
-            }
+        // Caller context (contact address/occasion, calendar, call history, notes) needs contacts,
+        // calendar and database reads: compute it once per call on a background thread and reuse it
+        // for every later call event instead of redoing it on the main thread each time.
+        val cachedContext = callerContextCache[primaryUi.id]?.takeIf { it.number == primaryUi.number }
+        if (cachedContext == null) {
+            requestCallerContext(context.applicationContext, primaryUi)
         }
-
-        val callContext = if (app != null) {
-            val baseSummary = runCatching {
-                CallContextSummarizer.summarize(
-                    rawNumber = primaryUi.number,
-                    callLogs = app.container.callLogRepository.callLogsFlow.value,
-                    notes = app.container.callNotesRepository.getNotesSnapshot(),
-                    defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
-                    excludeSessionKey = primaryUi.id,
-                    excludeCallStartedAtMillis = primaryUi.addedAtMillis,
-                    occasionLabel = occasionLabel,
-                )
-            }.getOrNull()
-            if (baseSummary != null) {
-                baseSummary.copy(
-                    calendarContext = calendarContext,
-                    contactAddress = contactAddress,
-                    occasionLabel = baseSummary.occasionLabel ?: occasionLabel,
-                )
-            } else if (!calendarContext.isNullOrBlank() || !contactAddress.isNullOrBlank() || !occasionLabel.isNullOrBlank()) {
-                CallContextSummary(
-                    calendarContext = calendarContext,
-                    contactAddress = contactAddress,
-                    occasionLabel = occasionLabel,
-                )
-            } else {
-                null
-            }
-        } else {
-            null
-        }
+        val callContext = cachedContext?.callContext
+        val busyDeclineMessage = if (isRinging) cachedContext?.busyDeclineMessage else null
+        val nextMeetingWarning = cachedContext?.nextMeetingWarning
 
         val previousPrimaryId = _uiState.value.primaryCall?.id
         val primaryChanged = previousPrimaryId != null && previousPrimaryId != primaryUi.id
@@ -949,13 +1016,20 @@ object CallManager {
         val details = call.details
         val rawNumber = details.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: "Unknown"
         val app = context.applicationContext as? MyPhoneApplication
-        val contactName = app?.container?.contactsRepository?.lookupDisplayName(rawNumber)
-        val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val quickAliasName = if (contactName.isNullOrBlank()) {
-            app?.container?.quickAliasesRepository?.lookupAliasForNumber(rawNumber, defaultIso)?.aliasName
-        } else {
-            null
+        val callKey = callIdFor(call)
+        // Resolve the caller's name once per call; every later call event reuses it.
+        val names = callerNameCache[callKey]?.takeIf { it.number == rawNumber } ?: run {
+            val resolvedContactName = app?.container?.contactsRepository?.lookupDisplayName(rawNumber)
+            val aliasIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
+            val alias = if (resolvedContactName.isNullOrBlank()) {
+                app?.container?.quickAliasesRepository?.lookupAliasForNumber(rawNumber, aliasIso)?.aliasName
+            } else {
+                null
+            }
+            CallerNameEntry(rawNumber, resolvedContactName, alias).also { callerNameCache[callKey] = it }
         }
+        val contactName = names.contactName
+        val quickAliasName = names.aliasName
         val callerDisplayName = details.callerDisplayName?.takeIf { it.isNotBlank() }
         val isConference = (details.callProperties and Call.Details.PROPERTY_CONFERENCE) != 0
 

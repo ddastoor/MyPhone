@@ -404,7 +404,9 @@ class PhoneInCallService : InCallService() {
         val noteMayBeSpoken = !settings.guestDialerModeEnabled && runCatching {
             getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != true
         }.getOrDefault(false)
-        callerIdAnnouncer?.announceIfEligible(
+        // Announce once the caller context (pinned note) is ready; CallManager re-runs these helpers
+        // when it arrives, typically a few milliseconds after the call starts ringing.
+        if (CallManager.isCallerContextReady(primaryCall.id)) callerIdAnnouncer?.announceIfEligible(
             callId = primaryCall.id,
             displayName = primaryCall.displayName,
             number = primaryCall.number,
