@@ -301,6 +301,7 @@ class BugHuntRound2RegressionTest {
 
     @Test
     fun `voicemail uses the number on the SIM unless the user set their own`() {
+        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.READ_PHONE_STATE)
         val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
         shadowOf(tm).setVoiceMailNumber("+919810000000")
         assertEquals("+919810000000", com.myphone.dialer.telecom.VoicemailNumberResolver.resolve(context, ""))
