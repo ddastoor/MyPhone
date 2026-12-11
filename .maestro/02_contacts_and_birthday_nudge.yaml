@@ -4,6 +4,12 @@ tags:
   - regression
 ---
 - launchApp
+# A search left over from an earlier flow hides the normal Contacts list.
+- runFlow:
+    when:
+      visible: "Clear search"
+    commands:
+      - tapOn: "Clear search"
 - tapOn:
     id: "nav_tab_contacts"
 - assertVisible: "Create new contact"

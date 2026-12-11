@@ -58,7 +58,14 @@ You hadn't chosen from my last two idea lists (7 integrations, 4 conveniences) b
 - **Quiet hours for Work contacts is off by default** (Settings → Sounds & calling). It uses the same hours as "Work SIM quiet hours" (7 PM–9 AM and weekends unless you change them there), on any SIM. Contacts tagged Work ring silently then, and if you don't answer they get "Off work right now. I'll call you back tomorrow." by SMS. Calling again within 5 minutes rings normally (for urgent cases). VIPs, emergency numbers and Delivery Pass always ring.
 - **Gentle ringing was not built.** MyPhone doesn't play the normal ringtone (Android does), so ramping it up would mean changing your ring volume during each call; if anything went wrong it could stay quiet and you'd miss calls. Most phones have this built in: Settings → Sound → "Vibrate first, then ring gradually".
 - **Crash fix (important, existed since v1.11.0).** On phones with older time-zone data (Android 10/11 without a time-zone update), opening the dialpad or a contact crashed MyPhone: the time-zone table used the new name "Europe/Kyiv", which those phones don't know. Unknown names are now skipped, with "Europe/Kiev" as a fallback. Found by the Android 11 emulator run once it printed crash logs.
-- **Emulator test suite (GitHub).** It had been failing since mid-afternoon; I traced it while you slept: on the Pixel 7 the notification shade covered the app, and on the small phone the app ended up behind the home screen. The script now resets the screen before each flow and prints crashes and the foreground app when a flow fails. A new flow checks tonight's Settings rows, the backup dialog and the SIM toolbox, and a device check checks "Send to contact".
+- **Emulator test suite (GitHub) is green again on the Pixel 7.** It had failed on every push since mid-afternoon (before the overnight work). Causes:
+  - the notification shade was left open over the app;
+  - the Android 11 time-zone crash above;
+  - flows that never scrolled on a small screen or at large fonts;
+  - checks that looked for phone numbers Android masks or now shows with spaces;
+  - a share check broken by shell quoting.
+
+  Now: Pixel 7 (Android 14) passes everything, including live blocked, incoming and outgoing calls, one-tap Recents delete, "Send to contact", alarms and zero crashes. The small phone (Android 11, 130% font) passes all live checks. Its last flow issue, a leftover search on the main screen, is fixed but not yet confirmed by a run. A failed flow now prints the screen, crash log and foreground app, and the live call checks still run.
 
 ## v1.45.1 (fixes from a code review of tonight's work)
 I had a separate reviewer read the night's code. It found no crashes; these were fixed:
