@@ -237,6 +237,7 @@ object UniversalSearchEngine {
 
         val matchedContacts = contacts.filter { contact ->
             fold(contact.displayName).contains(qLower) ||
+                contact.nicknames.any { fold(it).contains(qLower) } ||
                 fold(contact.email).contains(qLower) ||
                 fold(contact.notes).contains(qLower) ||
                 fold(contact.postalAddress.orEmpty()).contains(qLower) ||

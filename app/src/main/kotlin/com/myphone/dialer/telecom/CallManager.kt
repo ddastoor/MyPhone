@@ -305,6 +305,7 @@ object CallManager {
         serviceUnbinding = false
         stopTimer()
         drainDtmfQueue()
+        CallConvenienceTimers.reset()
         _uiState.value = InCallUiState()
         _lastCompletedCall.value = null
         _unansweredOutgoingNotePrompt.value = null
@@ -365,6 +366,16 @@ object CallManager {
                 val session = callSessions[id]
                 if (session != null) {
                     updateHoldTracking(session, state, nowStateMillis)
+                    if (call.parent == null) {
+                        CallConvenienceTimers.onHoldStateChanged(
+                            context = context,
+                            callId = id,
+                            isHolding = state == Call.STATE_HOLDING,
+                            heldSinceMillis = session.holdStartedAtMillis.takeIf { it > 0L } ?: nowStateMillis,
+                            enabled = (context.applicationContext as? MyPhoneApplication)
+                                ?.container?.settingsRepository?.currentSettings?.holdReminderEnabled ?: true,
+                        )
+                    }
                     if (state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING) {
                         session.wasIncoming = true
                     }
@@ -454,6 +465,7 @@ object CallManager {
         callerContextCache.remove(id)
         callerNameCache.remove(id)
         postDialWaits.remove(id)
+        CallConvenienceTimers.onCallEnded(id)
         if (serviceUnbinding) {
             // Not a hang-up: skip call-log recording, follow-up cards, "no answer" note prompts,
             // auto-redial and Focus Shield auto-replies. The call is re-added if Telecom rebinds.
@@ -587,6 +599,13 @@ object CallManager {
         } else {
             call.disconnect()
         }
+    }
+
+    /** Ends one call by id (the "Hang up in…" timer); false when it is already gone. */
+    fun disconnectCallById(callId: String): Boolean {
+        val call = trackedCalls[callId]?.takeIf { it.state != Call.STATE_DISCONNECTED } ?: return false
+        call.disconnect()
+        return true
     }
 
     fun toggleHoldPrimaryCall() {

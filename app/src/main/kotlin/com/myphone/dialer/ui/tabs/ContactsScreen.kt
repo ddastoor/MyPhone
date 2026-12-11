@@ -1626,6 +1626,31 @@ fun ContactDetailSheet(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        val bestTimeToReach = remember(recentCalls) {
+                            com.myphone.dialer.domain.calllog.BestTimeToReach.analyzeCalls(recentCalls)
+                        }
+                        if (bestTimeToReach != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                                    .testTag("contact_best_time_to_reach"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Usually picks up ${bestTimeToReach.description}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
                         recentCalls.take(5).forEach { call ->
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                                 Row(

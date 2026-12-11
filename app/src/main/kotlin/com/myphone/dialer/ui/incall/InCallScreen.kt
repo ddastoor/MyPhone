@@ -244,6 +244,16 @@ fun InCallScreen(
     tonesEnabled: Boolean = true,
     isPrivateContextRedacted: Boolean = false,
     voiceDictationLanguageTag: String = com.myphone.dialer.data.AppSettings.DEFAULT_VOICE_DICTATION_LANGUAGE,
+    /** When the "Hang up in…" timer ends the call; null when none is set. */
+    scheduledHangUpAtMillis: Long? = null,
+    onScheduleHangUp: ((minutes: Int) -> Unit)? = null,
+    onCancelScheduledHangUp: () -> Unit = {},
+    holdReminder: com.myphone.dialer.telecom.HoldReminder? = null,
+    onDismissHoldReminder: () -> Unit = {},
+    lowBatteryHelperEnabled: Boolean = false,
+    onSendLowBatteryText: ((number: String, message: String) -> Unit)? = null,
+    /** Tests only: a fixed battery reading instead of the phone's. */
+    batteryStatusOverride: BatteryStatus? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -269,6 +279,10 @@ fun InCallScreen(
     var showSnippetsDialog by remember { mutableStateOf(false) }
     var showAddTalkingPointDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
+    var showHangUpTimerDialog by remember { mutableStateOf(false) }
+    var lowBatteryOfferDismissed by remember(primary?.id) { mutableStateOf(false) }
+    val liveBatteryStatus = if (batteryStatusOverride == null && lowBatteryHelperEnabled) rememberBatteryStatus() else null
+    val batteryStatus = batteryStatusOverride ?: liveBatteryStatus
     var dismissedOtpCode by remember { mutableStateOf<String?>(null) }
     var clipboardRefreshTick by remember { mutableIntStateOf(0) }
     var videoCallChooserTargets by remember { mutableStateOf<List<VideoCallTarget>?>(null) }
@@ -616,6 +630,58 @@ fun InCallScreen(
                         }
                     }
 
+                    if (scheduledHangUpAtMillis != null && !isIncoming) {
+                        HangUpTimerBanner(
+                            endAtMillis = scheduledHangUpAtMillis,
+                            onCancel = onCancelScheduledHangUp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    holdReminder?.let { reminder ->
+                        val heldCall = listOfNotNull(primary, state.secondaryCall).firstOrNull { it.id == reminder.callId }
+                        if (heldCall != null && heldCall.state == Call.STATE_HOLDING) {
+                            val who = heldCall.displayName?.takeIf { it.isNotBlank() }?.substringBefore(' ')
+                                ?: PhoneDisplayFormatter.formatNumberForDisplay(heldCall.number)
+                            val twoCalls = state.secondaryCall != null
+                            HoldReminderBanner(
+                                who = who,
+                                heldSinceMillis = reminder.heldSinceMillis,
+                                actionLabel = if (twoCalls) "Switch" else "Resume",
+                                onAction = {
+                                    onDismissHoldReminder()
+                                    if (twoCalls) onSwapCalls() else onToggleHold()
+                                },
+                                onDismiss = onDismissHoldReminder,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                    }
+                    val lowBattery = batteryStatus
+                    if (lowBatteryHelperEnabled &&
+                        onSendLowBatteryText != null &&
+                        !lowBatteryOfferDismissed &&
+                        primary.state == Call.STATE_ACTIVE &&
+                        lowBattery != null &&
+                        lowBattery.percent <= LOW_BATTERY_CALL_PERCENT &&
+                        !lowBattery.isCharging &&
+                        primary.number.isNotBlank() &&
+                        primary.number != "Unknown"
+                    ) {
+                        val who = primary.displayName?.takeIf { it.isNotBlank() }
+                            ?.substringBefore(' ')
+                            ?: PhoneDisplayFormatter.formatNumberForDisplay(primary.number)
+                        LowBatteryCallBanner(
+                            who = who,
+                            batteryPercent = lowBattery.percent,
+                            onSendText = {
+                                lowBatteryOfferDismissed = true
+                                onSendLowBatteryText(primary.number, LOW_BATTERY_TEXT_MESSAGE)
+                            },
+                            onDismiss = { lowBatteryOfferDismissed = true },
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+
                     if (isIncoming && isDeliveryPassActive && !primary.isSpam) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -901,6 +967,36 @@ fun InCallScreen(
                                             color = InCallOnBackground,
                                             style = MaterialTheme.typography.labelMedium,
                                         )
+                                    }
+                                }
+                                if (onScheduleHangUp != null && primary.state == Call.STATE_ACTIVE) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = if (scheduledHangUpAtMillis != null) GoogleBluePrimaryContainerLight else InCallButtonContainer,
+                                        border = myPhoneCardBorder(InCallOnBackground.copy(alpha = 0.08f)),
+                                        modifier = Modifier
+                                            .heightIn(min = 34.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable { showHangUpTimerDialog = true }
+                                            .testTag("incall_action_hangup_timer"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CallEnd,
+                                                contentDescription = null,
+                                                tint = InCallOnBackground,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                text = "Hang up in…",
+                                                color = InCallOnBackground,
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2398,6 +2494,21 @@ fun InCallScreen(
                     Text("Cancel", color = InCallOnBackgroundSecondary)
                 }
             },
+        )
+    }
+
+    if (showHangUpTimerDialog && onScheduleHangUp != null) {
+        HangUpTimerDialog(
+            isScheduled = scheduledHangUpAtMillis != null,
+            onPick = { minutes ->
+                showHangUpTimerDialog = false
+                onScheduleHangUp(minutes)
+            },
+            onCancelTimer = {
+                showHangUpTimerDialog = false
+                onCancelScheduledHangUp()
+            },
+            onDismiss = { showHangUpTimerDialog = false },
         )
     }
 

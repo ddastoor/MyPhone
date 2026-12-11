@@ -1193,6 +1193,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.settingsRepository.setHideBlockedAndSpamInAllRecents(enabled)
     }
 
+    fun setLowBatteryCallHelperEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setLowBatteryCallHelperEnabled(enabled)
+    }
+
+    fun setHoldReminderEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setHoldReminderEnabled(enabled)
+    }
+
+    fun setAssistedDialingEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setAssistedDialingEnabled(enabled)
+    }
+
+    fun setWrongNumberCheckEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsRepository.setWrongNumberCheckEnabled(enabled)
+    }
+
     fun setVibrateOnCallConnected(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setVibrateOnCallConnected(enabled)
     }

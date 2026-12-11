@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallDirectionType
+import com.myphone.dialer.domain.dialing.AssistedDialing
 import com.myphone.dialer.domain.telecom.DialUriBuilder
 import com.myphone.dialer.domain.telecom.PrivateDialSessionTracker
 import com.myphone.dialer.domain.telecom.SimRoutingEvaluator
@@ -28,15 +29,19 @@ object DialerCallController {
         onShowDeviceInfoDialog: ((String) -> Unit)? = null,
         isPrivateDial: Boolean = false,
     ): Boolean {
-        val number = rawNumber.trim()
-        if (number.isEmpty()) return false
+        val original = rawNumber.trim()
+        if (original.isEmpty()) return false
 
-        if (DialUriBuilder.isImeiCheckCode(number)) {
+        if (DialUriBuilder.isImeiCheckCode(original)) {
             onShowDeviceInfoDialog?.invoke(
-                "USSD / Device Info code ($number) entered.\nDial via carrier or check Settings > About phone for IMEI."
+                "USSD / Device Info code ($original) entered.\nDial via carrier or check Settings > About phone for IMEI."
             )
             return true
         }
+
+        val app = context.applicationContext as? MyPhoneApplication
+        val isEmergency = isEmergencyDialNumber(context, original)
+        val number = if (isEmergency) original else assistedDialingNumber(context, app, original) ?: original
 
         val uri = DialUriBuilder.buildTelUri(number)
         val hasCallPhone = ContextCompat.checkSelfPermission(
@@ -45,11 +50,16 @@ object DialerCallController {
         ) == PackageManager.PERMISSION_GRANTED
 
         val telecomManager = context.getSystemService(TelecomManager::class.java)
-        val app = context.applicationContext as? MyPhoneApplication
         val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val isEmergency = isEmergencyDialNumber(context, number)
-        val effectivePrivateDial = !isEmergency &&
-            (isPrivateDial || PrivateDialSessionTracker.isMarkedPrivate(number, defaultIso))
+        val markedPrivate = PrivateDialSessionTracker.isMarkedPrivate(number, defaultIso) ||
+            (number != original && PrivateDialSessionTracker.isMarkedPrivate(original, defaultIso))
+        val effectivePrivateDial = !isEmergency && (isPrivateDial || markedPrivate)
+        if (effectivePrivateDial && number != original) {
+            // Dialing help abroad changed the number: keep the private mark on the number actually
+            // dialled, which is what the call log and CallManager see.
+            val markedAt = PrivateDialSessionTracker.consumeIfPrivate(original, defaultIso)
+            PrivateDialSessionTracker.markNextCallPrivate(number, defaultIso, markedAt ?: System.currentTimeMillis())
+        }
         val preferredHandle = if (isEmergency) {
             null
         } else {
@@ -130,6 +140,31 @@ object DialerCallController {
             Toast.makeText(context, "Unable to place call to $number", Toast.LENGTH_SHORT).show()
             false
         }
+    }
+
+    /**
+     * Dialing help abroad: while roaming, a saved contact's number without a country code gets the
+     * home country code, so "98204 17392" still reaches India from Dubai. Null when nothing changes.
+     */
+    private fun assistedDialingNumber(context: Context, app: MyPhoneApplication?, number: String): String? {
+        val container = app?.container ?: return null
+        if (!container.settingsRepository.currentSettings.assistedDialingEnabled) return null
+        val tm = runCatchingLogged { context.getSystemService(TelephonyManager::class.java) }.getOrNull()
+            ?: return null
+        val networkIso = runCatchingLogged { tm.networkCountryIso }.getOrNull()
+        val homeIso = container.settingsRepository.resolveSimOrOverrideCountryIso()
+        val rewritten = AssistedDialing.homeNumberAbroad(number, homeIso, networkIso) ?: return null
+        val isSavedContact = runCatchingLogged { container.contactsRepository.isSavedPhoneNumber(number) }
+            .getOrDefault(false)
+        if (!isSavedContact) return null
+        runCatchingLogged {
+            Toast.makeText(
+                context,
+                "You're abroad, so calling $rewritten (added your home country code)",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        return rewritten
     }
 
     internal fun isEmergencyDialNumber(context: Context, number: String): Boolean {

@@ -10,6 +10,7 @@ data class SearchableContact(
     val isFavorite: Boolean = false,
     val photoUri: String? = null,
     val lookupKey: String? = null,
+    val nicknames: List<String> = emptyList(),
 )
 
 data class T9MatchResult(
@@ -82,22 +83,11 @@ object T9DialerSearchEngine {
                 }
             }
 
-            // 2. Contact name T9 matching (word-start priority)
-            if (digitsOnlyQuery.isNotEmpty() && contact.displayName.isNotBlank()) {
-                val decomposed = Normalizer.normalize(contact.displayName, Normalizer.Form.NFD)
-                val asciiName = DIACRITICS_REGEX.replace(decomposed, "").lowercase(Locale.ROOT)
-                val words = asciiName.split(Regex("[\\s._-]+")).filter { it.isNotEmpty() }
-
-                val fullT9 = toT9Digits(asciiName)
-                val initialsT9 = words.mapNotNull { it.firstOrNull()?.let(::charToT9Digit) }.joinToString("")
-
-                val nameScore = when {
-                    fullT9.startsWith(digitsOnlyQuery) -> 15
-                    words.any { toT9Digits(it).startsWith(digitsOnlyQuery) } -> 20
-                    initialsT9.startsWith(digitsOnlyQuery) -> 30
-                    fullT9.contains(digitsOnlyQuery) -> 60
-                    else -> Int.MAX_VALUE
-                }
+            // 2. Contact name T9 matching (word-start priority), then nicknames ("Mom" = 666)
+            if (digitsOnlyQuery.isNotEmpty() && (contact.displayName.isNotBlank() || contact.nicknames.isNotEmpty())) {
+                val nameScore = (listOf(contact.displayName) + contact.nicknames)
+                    .filter { it.isNotBlank() }
+                    .minOf { t9NameScore(it, digitsOnlyQuery) }
                 if (nameScore < bestScore) {
                     bestScore = nameScore
                     bestNumber = primaryNumber
@@ -116,8 +106,25 @@ object T9DialerSearchEngine {
         )
     }
 
+    private fun t9NameScore(name: String, digitsOnlyQuery: String): Int {
+        val decomposed = Normalizer.normalize(name, Normalizer.Form.NFD)
+        val asciiName = DIACRITICS_REGEX.replace(decomposed, "").lowercase(Locale.ROOT)
+        val words = asciiName.split(Regex("[\\s._-]+")).filter { it.isNotEmpty() }
+
+        val fullT9 = toT9Digits(asciiName)
+        val initialsT9 = words.mapNotNull { it.firstOrNull()?.let(::charToT9Digit) }.joinToString("")
+
+        return when {
+            fullT9.startsWith(digitsOnlyQuery) -> 15
+            words.any { toT9Digits(it).startsWith(digitsOnlyQuery) } -> 20
+            initialsT9.startsWith(digitsOnlyQuery) -> 30
+            fullT9.contains(digitsOnlyQuery) -> 60
+            else -> Int.MAX_VALUE
+        }
+    }
+
     /**
-     * Plain text contact/call-log search by name or phone digits.
+     * Plain text contact/call-log search by name, nickname or phone digits.
      */
     fun filterContactsByText(query: String, contacts: List<SearchableContact>): List<SearchableContact> {
         val trimmed = query.trim()
@@ -126,6 +133,7 @@ object T9DialerSearchEngine {
         val queryDigits = trimmed.filter { it in '0'..'9' }
         return contacts.filter { contact ->
             NumberSearchMatcher.foldForTextSearch(contact.displayName).contains(folded) ||
+                contact.nicknames.any { NumberSearchMatcher.foldForTextSearch(it).contains(folded) } ||
                 contact.phoneNumbers.any { num ->
                     num.contains(trimmed, ignoreCase = true) ||
                         (queryDigits.isNotEmpty() && NumberSearchMatcher.matches(trimmed, num))

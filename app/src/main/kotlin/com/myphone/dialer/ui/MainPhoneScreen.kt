@@ -181,6 +181,7 @@ import com.myphone.dialer.domain.search.AppQuickActionId
 import com.myphone.dialer.domain.search.UniversalSearchResults
 import com.myphone.dialer.telecom.DailyDigestScheduler
 import com.myphone.dialer.telecom.SafeExitCallScheduler
+import com.myphone.dialer.ui.components.BestTimeFollowUpRow
 import com.myphone.dialer.ui.components.SecureWindowEffect
 import com.myphone.dialer.ui.components.findHostActivity
 import com.myphone.dialer.ui.components.DailyDigestPreviewDialog
@@ -1326,6 +1327,10 @@ fun MainPhoneScreen(
                     onSetSpamProtectionMode = viewModel::setSpamProtectionMode,
                     onSetStrictTelemarketerScreening = viewModel::setStrictTelemarketerScreening,
                     onSetHideBlockedAndSpamInAll = viewModel::setHideBlockedAndSpamInAllRecents,
+                    onSetLowBatteryCallHelperEnabled = viewModel::setLowBatteryCallHelperEnabled,
+                    onSetHoldReminderEnabled = viewModel::setHoldReminderEnabled,
+                    onSetAssistedDialingEnabled = viewModel::setAssistedDialingEnabled,
+                    onSetWrongNumberCheckEnabled = viewModel::setWrongNumberCheckEnabled,
                     onSetVibrateOnCallConnected = viewModel::setVibrateOnCallConnected,
                     onSetAutoSpeakerWhenFlat = viewModel::setAutoSpeakerWhenFlatEnabled,
                     onOpenCallInsights = {
@@ -2176,6 +2181,37 @@ fun MainPhoneScreen(
                                                     Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
                                                 }
                                             }
+                                            if (followUp.direction == CallDirectionType.OUTGOING && followUp.durationSeconds == 0L) {
+                                                val bestWindow by produceState<com.myphone.dialer.domain.calllog.BestTimeToReach.Window?>(
+                                                    initialValue = null,
+                                                    callLogs,
+                                                    followUp.number,
+                                                    defaultCountryIso,
+                                                ) {
+                                                    value = withContext(Dispatchers.Default) {
+                                                        com.myphone.dialer.domain.calllog.BestTimeToReach.analyze(
+                                                            entries = callLogs,
+                                                            number = followUp.number,
+                                                            defaultCountryIso = defaultCountryIso,
+                                                        )
+                                                    }
+                                                }
+                                                bestWindow?.let { window ->
+                                                    BestTimeFollowUpRow(
+                                                        who = who,
+                                                        window = window,
+                                                        onRemind = { remindAtMillis, label ->
+                                                            viewModel.scheduleCallbackReminder(
+                                                                phoneNumber = followUp.number,
+                                                                displayName = who,
+                                                                noteText = "Usually picks up ${window.description}",
+                                                                remindAtMillis = remindAtMillis,
+                                                            )
+                                                            Toast.makeText(context, "Reminder set for $label", Toast.LENGTH_SHORT).show()
+                                                        },
+                                                    )
+                                                }
+                                            }
                                             val pendingFollowUpTalkingPoints = remember(talkingPoints, followUp.number, defaultCountryIso) {
                                                 talkingPoints.filter {
                                                     !it.checked && PhoneNumberNormalizer.numbersMatch(it.phoneKey, followUp.number, defaultCountryIso)
@@ -2964,6 +3000,12 @@ fun MainPhoneScreen(
                             onCall = { number ->
                                 placeCall(number)
                                 viewModel.closeDialpad()
+                            },
+                            wrongNumberCheckEnabled = settings.wrongNumberCheckEnabled,
+                            isKnownNumber = { typed ->
+                                callLogs.any { entry ->
+                                    PhoneNumberNormalizer.numbersMatch(entry.number, typed, defaultCountryIso)
+                                }
                             },
                             onCreateContact = { num ->
                                 createContactInitialNumber = num

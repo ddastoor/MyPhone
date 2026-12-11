@@ -195,6 +195,10 @@ fun SettingsScreen(
     onSetSpamProtectionMode: (SpamProtectionMode) -> Unit = {},
     onSetStrictTelemarketerScreening: (Boolean) -> Unit = {},
     onSetHideBlockedAndSpamInAll: (Boolean) -> Unit = {},
+    onSetLowBatteryCallHelperEnabled: (Boolean) -> Unit = {},
+    onSetHoldReminderEnabled: (Boolean) -> Unit = {},
+    onSetAssistedDialingEnabled: (Boolean) -> Unit = {},
+    onSetWrongNumberCheckEnabled: (Boolean) -> Unit = {},
     onSetVibrateOnCallConnected: (Boolean) -> Unit = {},
     onSetAutoSpeakerWhenFlat: (Boolean) -> Unit = {},
     onOpenCallInsights: (() -> Unit)? = null,
@@ -952,6 +956,54 @@ fun SettingsScreen(
                         checked = settings.flipToSilenceEnabled,
                         onCheckedChange = onSetFlipToSilence,
                         switchModifier = Modifier.testTag("settings_flip_to_silence_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Wrong-number check",
+                        subtitle = "Ask “Did you mean…?” when a number you type is one digit off a contact's",
+                        checked = settings.wrongNumberCheckEnabled,
+                        onCheckedChange = onSetWrongNumberCheckEnabled,
+                        switchModifier = Modifier.testTag("settings_wrong_number_check_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Dialing help abroad",
+                        subtitle = "While roaming, add your home country code to numbers saved without one",
+                        checked = settings.assistedDialingEnabled,
+                        onCheckedChange = onSetAssistedDialingEnabled,
+                        switchModifier = Modifier.testTag("settings_assisted_dialing_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "On-hold reminder",
+                        subtitle = "Buzz gently when someone has been on hold for 2 minutes",
+                        checked = settings.holdReminderEnabled,
+                        onCheckedChange = onSetHoldReminderEnabled,
+                        switchModifier = Modifier.testTag("settings_hold_reminder_switch"),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                    )
+                    SettingsSwitchRow(
+                        title = "Low-battery warning on calls",
+                        subtitle = "At 5% battery, offer a one-tap “battery dying, I'll call you back” text",
+                        checked = settings.lowBatteryCallHelperEnabled,
+                        onCheckedChange = onSetLowBatteryCallHelperEnabled,
+                        switchModifier = Modifier.testTag("settings_low_battery_call_switch"),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -3221,7 +3273,7 @@ internal object SettingsSearchKeywords {
     const val DISPLAY =
         "theme dark light system dynamic color material you wallpaper sort contacts first last name sync google contacts phone account migrate local choose match palette tools"
     const val SOUNDS =
-        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation"
+        "dialpad tones haptic vibrate connect speakerphone desk flip silence caller id announcer tts headset auto answer raise ear flash blink vibration pattern ringtone my card work sim quiet routing speed dial quick responses voicemail calling accounts sound dnd calendar meeting auto-silence duration nudge jarvis whisper conference auto mute 1800 reminder destination default international quiet hours guard timezone quick alias cadence accidental dial undo confirm polite ping free to talk keep screen awake keypad hold snippets quick reference helplines ivr unanswered call send a note voice dictate sms whatsapp language india english en-in hindi marathi gujarati tamil speech pad play dtmf while dialing feedback press actions hangup placed flat place phone face down incoming announcement pinned nudges info bridges speaker tag patterns assign custom pulses vip family tags switch smart dual number cards wi fi forwarding system settings do not disturb preferences context unknown callers during meetings show event chips promotion dictation wrong number did you mean typo abroad roaming travel country code assisted dialing on hold reminder low battery dying"
     const val DEVICE =
         "battery optimization unrestricted background call screening full screen incoming call alerts samsung xiaomi oneplus vivo exact alarm alarms autostart auto-start doze redial reminder reminders safe exit oem protection"
     const val INSIGHTS_VAULT =

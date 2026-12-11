@@ -90,6 +90,7 @@ import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
+import com.myphone.dialer.domain.dialing.WrongNumberCheck
 import com.myphone.dialer.domain.search.T9MatchResult
 import com.myphone.dialer.domain.telecom.CountryTimeZoneResolver
 import com.myphone.dialer.domain.telecom.DialpadNumberInspector
@@ -165,6 +166,10 @@ fun DialpadSheet(
     onScheduleCallback: ((number: String, label: String) -> Unit)? = null,
     onDialPrivately: ((number: String) -> Unit)? = null,
     onSmartCopy: ((number: String) -> Unit)? = null,
+    /** Ask "Did you mean …?" when a typed number is one slip away from a contact's number. */
+    wrongNumberCheckEnabled: Boolean = false,
+    /** True when the number is already in the call history (a real number, not a typo). */
+    isKnownNumber: (String) -> Boolean = { false },
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -181,6 +186,21 @@ fun DialpadSheet(
     var showDirectChatDialog by remember { mutableStateOf(false) }
     var showMultiClipPicker by remember { mutableStateOf(false) }
     var pendingPremiumCallNumber by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+    var pendingWrongNumber by remember {
+        mutableStateOf<Triple<String, WrongNumberCheck.Suggestion, Boolean>?>(null)
+    }
+    fun callTypedNumber(number: String, isPrivate: Boolean) {
+        val suggestion = if (wrongNumberCheckEnabled) {
+            WrongNumberCheck.findLikelyIntended(number, contacts, defaultCountryIso, isKnownNumber)
+        } else {
+            null
+        }
+        when {
+            suggestion != null -> pendingWrongNumber = Triple(number, suggestion, isPrivate)
+            isPrivate -> onDialPrivately?.invoke(number)
+            else -> onCall(number)
+        }
+    }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var clipboardRefreshTick by remember { mutableStateOf(0) }
     DisposableEffect(lifecycleOwner) {
@@ -956,7 +976,7 @@ fun DialpadSheet(
                                             false,
                                         )
                                     } else {
-                                        onCall(input)
+                                        callTypedNumber(input, isPrivate = false)
                                     }
                                 } else if (!lastOutgoingNumber.isNullOrBlank()) {
                                     onPopulateInput(lastOutgoingNumber)
@@ -975,7 +995,7 @@ fun DialpadSheet(
                                             true,
                                         )
                                     } else {
-                                        onDialPrivately(input)
+                                        callTypedNumber(input, isPrivate = true)
                                     }
                                 }
                             },
@@ -1112,6 +1132,20 @@ fun DialpadSheet(
                     Text("Cancel")
                 }
             },
+        )
+    }
+
+    pendingWrongNumber?.let { (typedNumber, suggestion, isPrivate) ->
+        fun dial(number: String) {
+            pendingWrongNumber = null
+            if (isPrivate && onDialPrivately != null) onDialPrivately(number) else onCall(number)
+        }
+        WrongNumberDialog(
+            typedNumber = typedNumber,
+            suggestion = suggestion,
+            onCallSuggestion = { dial(suggestion.contactNumber) },
+            onCallTyped = { dial(typedNumber) },
+            onDismiss = { pendingWrongNumber = null },
         )
     }
 

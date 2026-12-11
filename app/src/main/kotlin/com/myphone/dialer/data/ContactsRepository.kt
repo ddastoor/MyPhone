@@ -78,6 +78,8 @@ data class PhoneContact(
     val postalAddress: String? = null,
     val birthday: String? = null,
     val anniversary: String? = null,
+    /** Nicknames saved on the contact ("Mom", "Bhai"), matched by search and the dialpad. */
+    val nicknames: List<String> = emptyList(),
 ) {
     val primaryNumber: String
         get() = phones.firstOrNull()?.number.orEmpty()
@@ -89,6 +91,7 @@ data class PhoneContact(
         isFavorite = isFavorite,
         photoUri = photoUri,
         lookupKey = lookupKey,
+        nicknames = nicknames,
     )
 }
 
@@ -1142,6 +1145,30 @@ class ContactsRepository(
                         }
                     }
                 }
+                runCatchingLogged {
+                    context.contentResolver.query(
+                        ContactsContract.Data.CONTENT_URI,
+                        arrayOf(
+                            ContactsContract.CommonDataKinds.Nickname.CONTACT_ID,
+                            ContactsContract.CommonDataKinds.Nickname.NAME,
+                        ),
+                        "${ContactsContract.Data.MIMETYPE} = ?" +
+                            (if (onlyContactId != null) " AND ${ContactsContract.Data.CONTACT_ID} = ?" else ""),
+                        arrayOf(ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE) + idArgs.orEmpty(),
+                        null,
+                    )?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val contactId = cursor.getLong(0)
+                            val nickname = cursor.getString(1)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                            val builder = map[contactId] ?: continue
+                            if (builder.nicknames.none { it.equals(nickname, ignoreCase = true) } &&
+                                !nickname.equals(builder.displayName, ignoreCase = true)
+                            ) {
+                                builder.nicknames.add(nickname)
+                            }
+                        }
+                    }
+                }
             }
             map.values.map { it.build() }
         }.getOrDefault(emptyList())
@@ -1583,6 +1610,7 @@ class ContactsRepository(
         var postalAddress: String? = null,
         var birthday: String? = null,
         var anniversary: String? = null,
+        val nicknames: MutableList<String> = mutableListOf(),
     ) {
         fun build() = PhoneContact(
             id = id,
@@ -1597,6 +1625,7 @@ class ContactsRepository(
             postalAddress = postalAddress,
             birthday = birthday,
             anniversary = anniversary,
+            nicknames = nicknames.toList(),
         )
     }
 

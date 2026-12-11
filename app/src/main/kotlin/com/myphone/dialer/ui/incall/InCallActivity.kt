@@ -74,6 +74,10 @@ class InCallActivity : ComponentActivity() {
         setContent {
             val settings by app.container.settingsRepository.settingsFlow.collectAsStateWithLifecycle()
             val callState by CallManager.uiState.collectAsStateWithLifecycle()
+            val scheduledHangUp by com.myphone.dialer.telecom.CallConvenienceTimers.scheduledHangUp
+                .collectAsStateWithLifecycle()
+            val holdReminder by com.myphone.dialer.telecom.CallConvenienceTimers.holdReminder
+                .collectAsStateWithLifecycle()
             val rawUnansweredPrompt by CallManager.unansweredOutgoingNotePrompt.collectAsStateWithLifecycle()
             val activeUnansweredPrompt = rawUnansweredPrompt?.takeIf {
                 settings.unansweredCallSendNoteEnabled && !settings.guestDialerModeEnabled
@@ -514,6 +518,41 @@ class InCallActivity : ComponentActivity() {
                     contactId = matchedContactId,
                     isDeliveryPassActive = settings.isDeliveryPassActive(),
                     isVipCaller = isVipCaller,
+                    scheduledHangUpAtMillis = scheduledHangUp
+                        ?.takeIf { it.callId == primaryCall?.id }
+                        ?.endAtMillis,
+                    onScheduleHangUp = { minutes ->
+                        primaryCall?.id?.let { callId ->
+                            com.myphone.dialer.telecom.CallConvenienceTimers.scheduleHangUp(
+                                context = this@InCallActivity,
+                                callId = callId,
+                                minutes = minutes,
+                            )
+                        }
+                    },
+                    onCancelScheduledHangUp = { com.myphone.dialer.telecom.CallConvenienceTimers.cancelHangUp() },
+                    holdReminder = holdReminder,
+                    onDismissHoldReminder = { com.myphone.dialer.telecom.CallConvenienceTimers.dismissHoldReminder() },
+                    lowBatteryHelperEnabled = settings.lowBatteryCallHelperEnabled && !redactPrivateContext,
+                    onSendLowBatteryText = { number, message ->
+                        val sent = com.myphone.dialer.domain.telecom.PreCallContextHelper.sendDirectSms(
+                            context = this@InCallActivity,
+                            rawNumber = number,
+                            message = message,
+                            defaultCountryIso = defaultIso,
+                        )
+                        if (sent) {
+                            android.widget.Toast.makeText(this@InCallActivity, "Sending…", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            com.myphone.dialer.domain.telecom.PreCallContextHelper
+                                .buildSmsIntent(number, message, defaultIso)
+                                ?.let { intent ->
+                                    runCatchingLogged {
+                                        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }
+                                }
+                        }
+                    },
                     onStartTimer = { minutes ->
                         val p = primaryCall
                         val label = p?.displayName?.takeIf { it.isNotBlank() } ?: p?.number.orEmpty()

@@ -151,6 +151,10 @@ data class AppSettings(
     val spamProtectionMode: SpamProtectionMode = SpamProtectionMode.WARN_ONLY,
     val strictTelemarketerScreening: Boolean = false,
     val hideBlockedAndSpamInAllRecents: Boolean = false,
+    val lowBatteryCallHelperEnabled: Boolean = true,
+    val holdReminderEnabled: Boolean = true,
+    val assistedDialingEnabled: Boolean = true,
+    val wrongNumberCheckEnabled: Boolean = true,
     val vibrateOnCallConnected: Boolean = true,
     val autoSpeakerWhenFlatEnabled: Boolean = false,
     val strictFocusShieldEnabled: Boolean = false,
@@ -417,6 +421,22 @@ class SettingsRepository(
 
     suspend fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) {
         updatePreference { it[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = enabled }
+    }
+
+    suspend fun setLowBatteryCallHelperEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_LOW_BATTERY_CALL_HELPER] = enabled }
+    }
+
+    suspend fun setHoldReminderEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_HOLD_REMINDER] = enabled }
+    }
+
+    suspend fun setAssistedDialingEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_ASSISTED_DIALING] = enabled }
+    }
+
+    suspend fun setWrongNumberCheckEnabled(enabled: Boolean) {
+        updatePreference { it[KEY_WRONG_NUMBER_CHECK] = enabled }
     }
 
     suspend fun setVibrateOnCallConnected(enabled: Boolean) {
@@ -709,6 +729,10 @@ class SettingsRepository(
             prefs[KEY_SPAM_PROTECTION_MODE] = spamMode.name
             prefs[KEY_STRICT_TELEMARKETER_SCREENING] = dto.strictTelemarketerScreening
             prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] = dto.hideBlockedAndSpamInAllRecents
+            prefs[KEY_LOW_BATTERY_CALL_HELPER] = dto.lowBatteryCallHelperEnabled
+            prefs[KEY_HOLD_REMINDER] = dto.holdReminderEnabled
+            prefs[KEY_ASSISTED_DIALING] = dto.assistedDialingEnabled
+            prefs[KEY_WRONG_NUMBER_CHECK] = dto.wrongNumberCheckEnabled
             prefs[KEY_VIBRATE_ON_CALL_CONNECTED] = dto.vibrateOnCallConnected
             prefs[KEY_AUTO_SPEAKER_WHEN_FLAT] = dto.autoSpeakerWhenFlatEnabled
             prefs[KEY_STRICT_FOCUS_SHIELD_ENABLED] = dto.strictFocusShieldEnabled
@@ -857,6 +881,10 @@ class SettingsRepository(
             spamProtectionMode = spamMode,
             strictTelemarketerScreening = prefs[KEY_STRICT_TELEMARKETER_SCREENING] ?: false,
             hideBlockedAndSpamInAllRecents = prefs[KEY_HIDE_BLOCKED_SPAM_IN_ALL] ?: false,
+            lowBatteryCallHelperEnabled = prefs[KEY_LOW_BATTERY_CALL_HELPER] ?: true,
+            holdReminderEnabled = prefs[KEY_HOLD_REMINDER] ?: true,
+            assistedDialingEnabled = prefs[KEY_ASSISTED_DIALING] ?: true,
+            wrongNumberCheckEnabled = prefs[KEY_WRONG_NUMBER_CHECK] ?: true,
             vibrateOnCallConnected = prefs[KEY_VIBRATE_ON_CALL_CONNECTED] ?: true,
             autoSpeakerWhenFlatEnabled = prefs[KEY_AUTO_SPEAKER_WHEN_FLAT] ?: false,
             strictFocusShieldEnabled = prefs[KEY_STRICT_FOCUS_SHIELD_ENABLED] ?: false,
@@ -953,6 +981,10 @@ class SettingsRepository(
         private val KEY_SPAM_PROTECTION_MODE = stringPreferencesKey("spam_protection_mode")
         private val KEY_STRICT_TELEMARKETER_SCREENING = booleanPreferencesKey("strict_telemarketer_screening")
         private val KEY_HIDE_BLOCKED_SPAM_IN_ALL = booleanPreferencesKey("hide_blocked_and_spam_in_all_recents")
+        private val KEY_LOW_BATTERY_CALL_HELPER = booleanPreferencesKey("low_battery_call_helper_enabled")
+        private val KEY_HOLD_REMINDER = booleanPreferencesKey("hold_reminder_enabled")
+        private val KEY_ASSISTED_DIALING = booleanPreferencesKey("assisted_dialing_enabled")
+        private val KEY_WRONG_NUMBER_CHECK = booleanPreferencesKey("wrong_number_check_enabled")
         private val KEY_VIBRATE_ON_CALL_CONNECTED = booleanPreferencesKey("vibrate_on_call_connected")
         private val KEY_AUTO_SPEAKER_WHEN_FLAT = booleanPreferencesKey("auto_speaker_when_flat_enabled")
         private val KEY_STRICT_FOCUS_SHIELD_ENABLED = booleanPreferencesKey("strict_focus_shield_enabled")

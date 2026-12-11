@@ -24,8 +24,10 @@ import com.myphone.dialer.domain.calllog.CallLogEntry
 import com.myphone.dialer.domain.calllog.DayBucket
 import com.myphone.dialer.domain.calllog.GroupedCallLogItem
 import com.myphone.dialer.domain.calllog.RecentsFilter
+import com.myphone.dialer.domain.dialing.WrongNumberCheck
 import com.myphone.dialer.domain.spam.SpamCategory
 import com.myphone.dialer.domain.spam.SpamVerdict
+import com.myphone.dialer.telecom.HoldReminder
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.ManagedCallUi
 import com.myphone.dialer.ui.MainPhoneScreen
@@ -33,6 +35,8 @@ import com.myphone.dialer.ui.MainViewModel
 import com.myphone.dialer.ui.PhoneTab
 import com.myphone.dialer.ui.SubDestination
 import com.myphone.dialer.ui.dialpad.DialpadSheet
+import com.myphone.dialer.ui.dialpad.WrongNumberDialog
+import com.myphone.dialer.ui.incall.BatteryStatus
 import com.myphone.dialer.ui.incall.InCallScreen
 import com.myphone.dialer.ui.tabs.RecentsScreen
 import com.myphone.dialer.ui.theme.MyPhoneTheme
@@ -392,10 +396,33 @@ abstract class UiLayoutAuditTests {
                     onAddCall = {},
                     onPlayDtmf = {},
                     currentNote = longNote,
+                    // Every in-call notice at once: "Hang up in…" countdown, on-hold reminder, low battery.
+                    scheduledHangUpAtMillis = System.currentTimeMillis() + 272_000L,
+                    onScheduleHangUp = {},
+                    holdReminder = HoldReminder(callId = "c2", heldSinceMillis = System.currentTimeMillis() - 134_000L),
+                    lowBatteryHelperEnabled = true,
+                    onSendLowBatteryText = { _, _ -> },
+                    batteryStatusOverride = BatteryStatus(percent = 4, isCharging = false),
                 )
             }
         }
         auditNow("In-call (active + held call)")
+    }
+
+    @Test
+    fun wrongNumberDialog() {
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                WrongNumberDialog(
+                    typedNumber = "+91 98204 17329",
+                    suggestion = WrongNumberCheck.Suggestion(contactName = longName, contactNumber = "+91 98204 17392"),
+                    onCallSuggestion = {},
+                    onCallTyped = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        auditNow("Wrong-number dialog")
     }
 
     @Test
