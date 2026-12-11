@@ -233,8 +233,9 @@ adb -s "$SERIAL" exec-out screencap -p > "$REPORT_DIR/after_single_delete.png"
 # 3c. "Send to contact" share target: text shared from another app opens MyPhone's recipient picker.
 echo "==> [Share Test] Sharing text to MyPhone's \"Send to contact\" must open the recipient picker..."
 adb -s "$SERIAL" shell am start -W -a android.intent.action.SEND -t text/plain \
-  --es android.intent.extra.TEXT "E2E shared address" -n com.myphone.dialer/.SendToContactActivity >/dev/null 2>&1 || true
-if ! wait_until 15 screen_contains "E2E shared address"; then
+  --es android.intent.extra.TEXT "E2E-shared-address" -n com.myphone.dialer/.SendToContactActivity >/dev/null 2>&1 || true
+# (No spaces in the text: adb shell splits arguments again on the device.)
+if ! wait_until 15 screen_contains "E2E-shared-address"; then
   echo "ERROR: Sharing text to Send to contact did not open MyPhone's recipient picker!" >&2
   dump_screen "share_send_to_contact"
   dump_diagnostics
