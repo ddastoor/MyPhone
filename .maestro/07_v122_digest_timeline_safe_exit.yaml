@@ -37,6 +37,12 @@ tags:
     direction: DOWN
 - tapOn:
     id: "timeline_filter_calls"
+# Filtering shortens the timeline, so on a small phone the chip row can end up above the fold.
+- scrollUntilVisible:
+    element:
+      id: "timeline_filter_all"
+    direction: UP
+    timeout: 10000
 - tapOn:
     id: "timeline_filter_all"
 - pressKey: back

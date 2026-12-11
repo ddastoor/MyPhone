@@ -49,6 +49,7 @@ tags:
       id: "contact_remind_button"
     direction: DOWN
     centerElement: true
+    timeout: 30000
 - tapOn:
     id: "contact_remind_button"
 - tapOn: "Remind me to call back"

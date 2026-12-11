@@ -22,7 +22,10 @@ telecom_mentions() { adb -s "$SERIAL" shell dumpsys telecom 2>/dev/null | grep -
 call_logged() {
   adb -s "$SERIAL" shell content query --uri content://call_log/calls --projection number 2>/dev/null | grep -q "$1"
 }
-call_seen() { telecom_mentions "$1" || call_logged "$1"; }
+# Telecom masks numbers in its dump (***), so a new incoming call is detected by its count.
+incoming_count() { adb -s "$SERIAL" shell dumpsys telecom 2>/dev/null | grep -c "(MT - incoming)" || true; }
+INCOMING_BEFORE=0
+call_seen() { telecom_mentions "$1" || call_logged "$1" || (( $(incoming_count) > INCOMING_BEFORE )); }
 incall_visible() { adb -s "$SERIAL" shell dumpsys window windows 2>/dev/null | grep -q "InCallActivity"; }
 screen_contains() {
   adb -s "$SERIAL" shell uiautomator dump /sdcard/e2e_probe.xml >/dev/null 2>&1 &&
@@ -134,6 +137,7 @@ echo "==> Running Live Virtual GSM Cellular Modem, AlarmManager & Telecom Integr
 
 # 1. Blocked 140* telemarketer incoming call (created in 03_delivery_pass_and_spam_rules.yaml)
 echo "==> [GSM Test 1] Incoming +911409998888 must be blocked by 140* and must NOT emit Follow-Up card..."
+INCOMING_BEFORE="$(incoming_count)"
 adb -s "$SERIAL" emu gsm call +911409998888
 # Wait until Telecom has actually seen the call, so "not ringing" below really means blocked.
 if ! wait_until 30 call_seen 1409998888; then
@@ -163,12 +167,15 @@ if ! grep -q "<hierarchy" "$REPORT_DIR/ui_after_blocked.xml"; then
   echo "ERROR: Failed to dump UI hierarchy after blocked call!" >&2
   exit 1
 fi
-if grep -qE "Follow up with.*1409998888" "$REPORT_DIR/ui_after_blocked.xml"; then
+# Recents shows numbers spaced ("+91 140999 8888"): match the digits with spacing removed.
+tr -d ' \302\240' < "$REPORT_DIR/ui_after_blocked.xml" > "$REPORT_DIR/ui_after_blocked_nospace.xml" || true
+if grep -qE "Followupwith.*1409998888" "$REPORT_DIR/ui_after_blocked_nospace.xml"; then
   echo "ERROR: Blocked/spam call +911409998888 leaked a Post-Call Follow-Up card!" >&2
   exit 1
 fi
-if ! grep -qE "Blocked by pattern 140\*" "$REPORT_DIR/ui_after_blocked.xml" || ! grep -q "1409998888" "$REPORT_DIR/ui_after_blocked.xml"; then
+if ! grep -qE "Blocked by pattern 140\*" "$REPORT_DIR/ui_after_blocked.xml" || ! grep -q "1409998888" "$REPORT_DIR/ui_after_blocked_nospace.xml"; then
   echo "ERROR: Expected 'Blocked by pattern 140*' entry for +911409998888 in Recents!" >&2
+  dump_screen "after_blocked_call"
   exit 1
 fi
 
