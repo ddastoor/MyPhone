@@ -21,8 +21,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
-import com.myphone.dialer.telecom.WhatsAppAutoCallEngine
-import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 import com.myphone.dialer.system.runCatchingLogged
 
 enum class VideoCallProvider(
@@ -821,13 +819,10 @@ object VideoCallIntegrationHelper {
         isVideo: Boolean = true,
         onFeedback: ((String) -> Unit)? = null,
     ): Boolean {
-        val autoCallEnabled = WhatsAppCallAccessibilityService.isServiceEnabled(context)
-        val targetPkg = packageName.ifBlank { WHATSAPP_PACKAGE }
-        val hintMessage = when {
-            autoCallEnabled && isVideo -> "Starting WhatsApp video call..."
-            autoCallEnabled -> "Starting WhatsApp voice call..."
-            isVideo -> "Tap the video icon at top right in WhatsApp to start video call"
-            else -> "Tap the call icon at top right in WhatsApp to start voice call"
+        val hintMessage = if (isVideo) {
+            "Tap the video icon at top right in WhatsApp to start video call"
+        } else {
+            "Tap the call icon at top right in WhatsApp to start voice call"
         }
 
         if (digitsOnly.isNotEmpty()) {
@@ -844,23 +839,12 @@ object VideoCallIntegrationHelper {
             }
             for (candidate in candidates) {
                 if (!isResolvable(context, candidate)) continue
-                if (autoCallEnabled) {
-                    WhatsAppAutoCallEngine.arm(
-                        packageName = candidate.`package` ?: targetPkg,
-                        isVideo = isVideo,
-                        rawNumber = digitsOnly,
-                    )
-                }
                 val started = runCatchingLogged {
                     context.startActivity(candidate)
                     true
                 }.getOrDefault(false)
                 if (started) {
-                    if (autoCallEnabled) {
-                        onFeedback?.invoke(hintMessage)
-                    } else {
-                        emitFeedback(context, hintMessage, onFeedback)
-                    }
+                    emitFeedback(context, hintMessage, onFeedback)
                     return true
                 }
             }
@@ -880,9 +864,6 @@ object VideoCallIntegrationHelper {
                 emitFeedback(context, hintMessage, onFeedback)
                 return true
             }
-        }
-        if (autoCallEnabled) {
-            WhatsAppAutoCallEngine.disarm()
         }
         return false
     }
@@ -1011,28 +992,6 @@ object VideoCallIntegrationHelper {
             .ifBlank { target.normalizedNumberForClipboard }
             .ifBlank { normalizeNumberForVideo(target.rawNumber, target.defaultCountryIso) }
         val digitsOnly = norm.filter { it.isDigit() }
-        val autoCallEnabled = isWhatsApp && WhatsAppCallAccessibilityService.isServiceEnabled(context)
-
-        if (autoCallEnabled) {
-            if (digitsOnly.isNotEmpty() && isNonSystemDialerApp(context)) {
-                val directChatIntent = when {
-                    isResolvable(context, buildWhatsAppSchemeIntent(digitsOnly, target.packageName)) ->
-                        buildWhatsAppSchemeIntent(digitsOnly, target.packageName)
-                    isResolvable(context, buildWhatsAppWaMeIntent(digitsOnly, target.packageName)) ->
-                        buildWhatsAppWaMeIntent(digitsOnly, target.packageName)
-                    else -> null
-                }
-                if (directChatIntent != null) {
-                    effectiveIntent = directChatIntent
-                }
-            }
-            WhatsAppAutoCallEngine.arm(
-                packageName = target.packageName,
-                isVideo = true,
-                rawNumber = norm,
-                contactName = target.contactName,
-            )
-        }
 
         val isWhatsAppContactsRow = isWhatsApp && effectiveIntent.data?.authority == ContactsContract.AUTHORITY
 
@@ -1052,7 +1011,6 @@ object VideoCallIntegrationHelper {
         }
         if (launchAttempt.isSuccess) {
             if (isWhatsApp &&
-                !autoCallEnabled &&
                 !isWhatsAppContactsRow &&
                 (effectiveIntent.data?.scheme == "whatsapp" || effectiveIntent.data?.host == "wa.me") &&
                 target.requiresInAppCallTap
@@ -1124,9 +1082,6 @@ object VideoCallIntegrationHelper {
             }
         }
 
-        if (autoCallEnabled) {
-            WhatsAppAutoCallEngine.disarm()
-        }
         emitFeedback(context, VIDEO_UNAVAILABLE_MESSAGE, onFeedback)
         return false
     }

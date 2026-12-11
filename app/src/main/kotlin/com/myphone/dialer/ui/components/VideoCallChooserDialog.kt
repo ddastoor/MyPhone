@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,11 +22,9 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,17 +35,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.VideoCallProvider
 import com.myphone.dialer.domain.telecom.VideoCallResolution
 import com.myphone.dialer.domain.telecom.VideoCallTarget
-import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 import com.myphone.dialer.ui.theme.GoogleSurfaceContainerLowLight
 import com.myphone.dialer.ui.theme.InCallOnBackground
 import com.myphone.dialer.ui.theme.InCallOnBackgroundSecondary
@@ -57,7 +48,6 @@ import com.myphone.dialer.ui.theme.InCallStatusAccent
 import com.myphone.dialer.ui.theme.withTabularNumerals
 import com.myphone.dialer.system.runCatchingLogged
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoCallChooserDialog(
     rawNumber: String,
@@ -68,26 +58,9 @@ fun VideoCallChooserDialog(
     onSelectTarget: (VideoCallTarget) -> Unit,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var isAutoCallEnabled by remember(context) {
-        mutableStateOf(WhatsAppCallAccessibilityService.isServiceEnabled(context))
-    }
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                isAutoCallEnabled = WhatsAppCallAccessibilityService.isServiceEnabled(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     val normalized = VideoCallIntegrationHelper.normalizeNumberForVideo(rawNumber, defaultCountryIso)
         .ifEmpty { rawNumber.trim() }
-    val hasWhatsAppTarget = targets.any {
-        it.provider == VideoCallProvider.WHATSAPP_VIDEO ||
-            it.provider == VideoCallProvider.WHATSAPP_BUSINESS_VIDEO
-    }
 
     val containerColor = if (lightSurfaceOnly) Color.White else MaterialTheme.colorScheme.surface
     val titleColor = if (lightSurfaceOnly) InCallOnBackground else MaterialTheme.colorScheme.onSurface
@@ -166,61 +139,15 @@ fun VideoCallChooserDialog(
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = primaryTextColor,
                                 )
-                                val isWhatsAppOption = target.provider == VideoCallProvider.WHATSAPP_VIDEO ||
-                                    target.provider == VideoCallProvider.WHATSAPP_BUSINESS_VIDEO
                                 Text(
                                     text = when {
                                         target.usesClipboardFallback -> "Copy number and open ${target.displayName}"
-                                        isWhatsAppOption && isAutoCallEnabled -> "Auto-start video call via ${target.displayName}"
                                         target.requiresInAppCallTap -> "Open ${target.displayName} chat to start video call"
                                         else -> "Start video call via ${target.displayName}"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = secondaryTextColor,
                                 )
-                            }
-                        }
-                    }
-                }
-                if (hasWhatsAppTarget && !isAutoCallEnabled) {
-                    TonalSurfaceCard(
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = cardContainerColor,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("whatsapp_auto_call_banner"),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = "Auto-start WhatsApp video calls",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = primaryTextColor,
-                            )
-                            Text(
-                                text = "WhatsApp blocks non-system apps from auto-ringing. Enable Phone WhatsApp Video Call Helper once in Accessibility so video calls start automatically. (On Android 13+, if greyed out, tap App Info -> top-right menu -> Allow restricted settings.)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = secondaryTextColor,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = { WhatsAppCallAccessibilityService.openAccessibilitySettings(context) },
-                                    modifier = Modifier.testTag("whatsapp_enable_auto_call_button"),
-                                ) {
-                                    Text("Enable Auto-Call", color = accentColor)
-                                }
-                                TextButton(
-                                    onClick = { WhatsAppCallAccessibilityService.openAppDetailsSettings(context) },
-                                    modifier = Modifier.testTag("whatsapp_app_info_button"),
-                                ) {
-                                    Text("App Info", color = accentColor)
-                                }
                             }
                         }
                     }

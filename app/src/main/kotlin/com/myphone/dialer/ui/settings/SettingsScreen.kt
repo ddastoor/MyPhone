@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -144,7 +143,6 @@ import com.myphone.dialer.domain.telecom.WorkSimQuietEvaluator
 import com.myphone.dialer.domain.telecom.WorkspaceActionsHelper
 import com.myphone.dialer.telecom.DefaultDialerHelper
 import com.myphone.dialer.telecom.SimAccountOption
-import com.myphone.dialer.telecom.WhatsAppCallAccessibilityService
 import com.myphone.dialer.ui.components.CallLogCsvExportDialog
 import com.myphone.dialer.ui.components.ContactCleanupDialog
 import com.myphone.dialer.ui.components.ContactsSyncDialog
@@ -353,16 +351,12 @@ fun SettingsScreen(
         contactHygieneReport ?: ContactHygieneAnalyzer.analyze(contacts, defaultCountryIso)
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isWhatsAppAutoCallEnabled by remember(context) {
-        mutableStateOf(WhatsAppCallAccessibilityService.isServiceEnabled(context))
-    }
     var reliabilityStatus by remember(context) {
         mutableStateOf(DefaultDialerHelper.readBackgroundReliabilityStatus(context))
     }
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                isWhatsAppAutoCallEnabled = WhatsAppCallAccessibilityService.isServiceEnabled(context)
                 reliabilityStatus = DefaultDialerHelper.readBackgroundReliabilityStatus(context)
             }
         }
@@ -497,11 +491,6 @@ fun SettingsScreen(
         keywords = "personal upi id receive qr code contact hygiene cleanup duplicates unformatted e164",
         query = settingsSearchQuery,
     )
-    val showVideoVoipSection = matchesSettingsSection(
-        title = "Video & VoIP calling",
-        keywords = "whatsapp auto-call helper accessibility video voice meet",
-        query = settingsSearchQuery,
-    )
     val showVipSection = matchesSettingsSection(
         title = "VIP & call priority",
         keywords = "vip urgent ring escalation manage vip contacts silent vibrate bypass priority",
@@ -514,7 +503,7 @@ fun SettingsScreen(
     )
     val anySettingsMatch = showScreeningSection || showDisplaySection || showSoundsSection ||
         showDeviceSection || showInsightsVaultSection || showPrivacySection ||
-        showDigestSafeExitSection || showPaymentsHygieneSection || showVideoVoipSection ||
+        showDigestSafeExitSection || showPaymentsHygieneSection ||
         showVipSection || showAboutSection
     val isDark = isAppDarkSurface()
 
@@ -1630,23 +1619,6 @@ fun SettingsScreen(
                         },
                         onClick = { showContactCleanupDialog = true },
                         modifier = Modifier.testTag("settings_contact_cleanup_button"),
-                    )
-                }
-                }
-                }
-
-                if (showVideoVoipSection) {
-                item {
-                    SettingsGroupCard(title = "Video & VoIP calling", icon = Icons.Rounded.Videocam) {
-                    SettingsNavRow(
-                        title = "WhatsApp auto-call helper",
-                        subtitle = if (isWhatsAppAutoCallEnabled) {
-                            "Enabled — automatically starts WhatsApp video and voice calls"
-                        } else {
-                            "Off — tap to enable in Accessibility so WhatsApp calls start automatically"
-                        },
-                        onClick = { WhatsAppCallAccessibilityService.openAccessibilitySettings(context) },
-                        modifier = Modifier.testTag("settings_whatsapp_auto_call_row"),
                     )
                 }
                 }

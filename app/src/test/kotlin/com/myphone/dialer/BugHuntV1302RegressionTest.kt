@@ -53,15 +53,8 @@ import com.myphone.dialer.domain.telecom.PolitePingHelper
 import com.myphone.dialer.domain.telecom.SmartCopyFormatter
 import com.myphone.dialer.domain.telecom.SmartDialClipParser
 import com.myphone.dialer.telecom.AudioRouteOption
-import com.myphone.dialer.telecom.AutoCallBounds
-import com.myphone.dialer.telecom.AutoCallDecision
-import com.myphone.dialer.telecom.AutoCallNode
-import com.myphone.dialer.telecom.AutoCallStage
-import com.myphone.dialer.telecom.AutoCallWindow
 import com.myphone.dialer.telecom.InCallUiState
 import com.myphone.dialer.telecom.ManagedCallUi
-import com.myphone.dialer.telecom.PendingAutoCall
-import com.myphone.dialer.telecom.WhatsAppAutoCallEngine
 import com.myphone.dialer.ui.components.ContactAvatar
 import com.myphone.dialer.ui.components.MissedCallTriageDialog
 import com.myphone.dialer.ui.components.ReceiveUpiQrDialog
@@ -546,94 +539,6 @@ class BugHuntV1302RegressionTest {
         } finally {
             AutoRedialController.cancel()
         }
-    }
-
-    @Test
-    fun whatsAppAutoCallEngine_waitsOnWrongConversationHeaderAndDisarmsOnNotOnWhatsAppError() {
-        val pending = PendingAutoCall(
-            packageName = "com.whatsapp",
-            isVideo = false,
-            rawNumber = "+919820011223",
-            contactName = "Alice",
-            armedAtElapsedMs = 1_000L,
-            expiresAtElapsedMs = 15_000L,
-            stage = AutoCallStage.CLICK_TOP_BAR,
-        )
-        val wrongChatWindow = AutoCallWindow(
-            windowId = 1,
-            packageName = "com.whatsapp",
-            windowType = 1,
-            layer = 1,
-            isActive = true,
-            bounds = AutoCallBounds(0, 0, 1080, 2400),
-            nodes = listOf(
-                AutoCallNode(
-                    id = 10,
-                    parentId = -1,
-                    className = "android.widget.TextView",
-                    text = "Bob",
-                    contentDescription = "",
-                    viewIdResourceName = "com.whatsapp:id/conversation_contact_name",
-                    isClickable = false,
-                    isEnabled = true,
-                    isVisibleToUser = true,
-                    bounds = AutoCallBounds(120, 80, 500, 150),
-                ),
-                AutoCallNode(
-                    id = 11,
-                    parentId = -1,
-                    className = "android.widget.ImageButton",
-                    text = "",
-                    contentDescription = "Voice call",
-                    viewIdResourceName = "com.whatsapp:id/menuitem_call",
-                    isClickable = true,
-                    isEnabled = true,
-                    isVisibleToUser = true,
-                    bounds = AutoCallBounds(880, 70, 980, 170),
-                ),
-            ),
-        )
-        val decisionWrongChat = WhatsAppAutoCallEngine.decideNextAction(
-            pending = pending,
-            windows = listOf(wrongChatWindow),
-            activeWindowClassName = "com.whatsapp.Conversation",
-            screenWidthPx = 1080,
-            screenHeightPx = 2400,
-            nowElapsedMs = 2_000L,
-        )
-        assertTrue("Expected Wait on wrong chat, got $decisionWrongChat", decisionWrongChat is AutoCallDecision.Wait)
-
-        val notOnWaWindow = AutoCallWindow(
-            windowId = 2,
-            packageName = "com.whatsapp",
-            windowType = 1,
-            layer = 2,
-            isActive = true,
-            bounds = AutoCallBounds(100, 900, 980, 1300),
-            nodes = listOf(
-                AutoCallNode(
-                    id = 20,
-                    parentId = -1,
-                    className = "android.widget.TextView",
-                    text = "The phone number +91 98200 11223 isn't on WhatsApp.",
-                    contentDescription = "",
-                    viewIdResourceName = "",
-                    isClickable = false,
-                    isEnabled = true,
-                    isVisibleToUser = true,
-                    bounds = AutoCallBounds(140, 960, 940, 1100),
-                ),
-            ),
-        )
-        val decisionError = WhatsAppAutoCallEngine.decideNextAction(
-            pending = pending,
-            windows = listOf(notOnWaWindow),
-            activeWindowClassName = "android.app.AlertDialog",
-            screenWidthPx = 1080,
-            screenHeightPx = 2400,
-            nowElapsedMs = 2_000L,
-        )
-        assertEquals(AutoCallDecision.Disarm, decisionError)
     }
 
     @Test
