@@ -42,6 +42,8 @@ data class UniversalSearchResults(
     val voiceMemos: List<VoiceCallNote> = emptyList(),
     val recentCalls: List<CallLogEntry> = emptyList(),
     val payments: List<PaymentLedgerEntry> = emptyList(),
+    /** Set when the query was read as a Recents filter ("missed yesterday"): its short description. */
+    val recentCallsFilterSummary: String? = null,
 ) {
     val isEmpty: Boolean
         get() = actions.isEmpty() && contacts.isEmpty() && callNotes.isEmpty() &&
@@ -214,9 +216,12 @@ object UniversalSearchEngine {
         callLogs: List<CallLogEntry>,
         payments: List<PaymentLedgerEntry>,
         defaultCountryIso: String = "IN",
+        nowMillis: Long = System.currentTimeMillis(),
     ): UniversalSearchResults {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return UniversalSearchResults()
+        // "missed yesterday", "calls with Rahul last week", "long calls this month": a Recents filter.
+        val recentsQuery = com.myphone.dialer.domain.calllog.RecentsQueryParser.parse(trimmed, nowMillis)
         // Accent-folded, so "jose" finds "José".
         val qLower = NumberSearchMatcher.foldForTextSearch(trimmed)
         val qDigits = trimmed.filter { it.isDigit() }
@@ -267,12 +272,16 @@ object UniversalSearchEngine {
                 fold(linkedCallNote).contains(qLower)
         }.take(20)
 
-        val matchedRecents = callLogs.filter { entry ->
-            fold(entry.cachedName.orEmpty()).contains(qLower) ||
-                fold(entry.note.orEmpty()).contains(qLower) ||
-                fold(entry.blockReasonLabel.orEmpty()).contains(qLower) ||
-                matchesNumber(entry.number)
-        }.take(20)
+        val matchedRecents = if (recentsQuery != null) {
+            com.myphone.dialer.domain.calllog.RecentsQueryParser.filter(recentsQuery, callLogs).take(50)
+        } else {
+            callLogs.filter { entry ->
+                fold(entry.cachedName.orEmpty()).contains(qLower) ||
+                    fold(entry.note.orEmpty()).contains(qLower) ||
+                    fold(entry.blockReasonLabel.orEmpty()).contains(qLower) ||
+                    matchesNumber(entry.number)
+            }.take(20)
+        }
 
         val matchedPayments = payments.filter { p ->
             fold(p.displayName).contains(qLower) ||
@@ -289,6 +298,7 @@ object UniversalSearchEngine {
             callNotes = matchedNotes,
             voiceMemos = matchedVoiceMemos,
             recentCalls = matchedRecents,
+            recentCallsFilterSummary = recentsQuery?.summary,
             payments = matchedPayments,
         )
     }

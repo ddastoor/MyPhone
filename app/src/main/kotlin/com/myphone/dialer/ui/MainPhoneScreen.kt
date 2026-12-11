@@ -2939,6 +2939,19 @@ fun MainPhoneScreen(
                         val lastOutgoing = remember(callLogs) {
                             callLogs.firstOrNull { it.type == CallDirectionType.OUTGOING }?.number
                         }
+                        // "Usually around now": worked out in the background each time the dialpad opens.
+                        val callSuggestions by produceState(
+                            initialValue = emptyList<com.myphone.dialer.domain.calllog.CallSuggestion>(),
+                            callLogs,
+                            defaultCountryIso,
+                        ) {
+                            value = withContext(Dispatchers.Default) {
+                                com.myphone.dialer.domain.calllog.CallSuggestionEngine.suggest(
+                                    entries = callLogs,
+                                    defaultCountryIso = defaultCountryIso,
+                                )
+                            }
+                        }
                         DialpadSheet(
                             input = dialpadInput,
                             t9Matches = t9Matches,
@@ -2961,6 +2974,7 @@ fun MainPhoneScreen(
                             lastOutgoingNumber = lastOutgoing,
                             onPopulateInput = viewModel::setDialpadInput,
                             speedDials = speedDials,
+                            callSuggestions = callSuggestions,
                             contacts = contacts,
                             onAssignSpeedDial = viewModel::assignSpeedDial,
                             onClearSpeedDial = viewModel::clearSpeedDial,
@@ -4809,7 +4823,14 @@ internal fun SearchResultsOverlay(
         universalResults.voiceMemos.isNotEmpty() ||
         universalResults.recentCalls.isNotEmpty() ||
         universalResults.payments.isNotEmpty()
-    if (!hasAnyResults && query.none { it.isDigit() }) {
+    val recentsFilterSummary = universalResults.recentCallsFilterSummary
+    if (!hasAnyResults && recentsFilterSummary != null) {
+        EmptyStatePlaceholder(
+            icon = Icons.Rounded.Search,
+            title = "No matching calls",
+            subtitle = "Nothing in Recents for: $recentsFilterSummary",
+        )
+    } else if (!hasAnyResults && query.none { it.isDigit() }) {
         EmptyStatePlaceholder(
             icon = Icons.Rounded.Search,
             title = "No matching results",
@@ -5171,10 +5192,12 @@ internal fun SearchResultsOverlay(
                     }
                 }
             }
-            if (universalResults.recentCalls.isNotEmpty()) {
+            if (universalResults.recentCalls.isNotEmpty() || universalResults.recentCallsFilterSummary != null) {
                 item {
                     SectionOverlineHeader(
-                        title = "Recent calls",
+                        title = universalResults.recentCallsFilterSummary
+                            ?.let { "Recent calls · $it (${universalResults.recentCalls.size})" }
+                            ?: "Recent calls",
                         accentColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .padding(horizontal = 6.dp, vertical = 4.dp)

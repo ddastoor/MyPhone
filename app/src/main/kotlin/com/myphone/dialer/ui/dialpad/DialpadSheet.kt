@@ -59,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -145,6 +146,8 @@ fun DialpadSheet(
     onPopulateInput: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     speedDials: Map<Int, SpeedDialEntry> = emptyMap(),
+    /** "Who you usually call now", from your call history (shown on the empty dialpad). */
+    callSuggestions: List<com.myphone.dialer.domain.calllog.CallSuggestion> = emptyList(),
     contacts: List<PhoneContact> = emptyList(),
     onAssignSpeedDial: ((Int, String, String) -> Unit)? = null,
     onClearSpeedDial: ((Int) -> Unit)? = null,
@@ -617,6 +620,67 @@ fun DialpadSheet(
             }
 
             Spacer(Modifier.height(4.dp))
+
+            if (input.isEmpty() && callSuggestions.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Usually around now",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (isCompactHeight) 4.dp else 8.dp)
+                        .testTag("dialpad_suggested_now"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(callSuggestions, key = { it.number }) { suggestion ->
+                        val label = suggestion.displayName
+                            ?: PhoneDisplayFormatter.formatNumberForDisplay(suggestion.number, defaultCountryIso)
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable { onCall(suggestion.number) }
+                                .semantics { contentDescription = "Call $label" }
+                                .testTag("dialpad_suggested_${suggestion.number}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.withPhoneNumerals(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 160.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             val assignedSpeedDials = remember(speedDials) {
                 (2..9).mapNotNull { digit ->
