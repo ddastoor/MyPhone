@@ -253,6 +253,24 @@ object CallManager {
     @Volatile
     private var serviceUnbinding = false
 
+    /** Marks of calls that were live when Telecom unbound MyPhone, until the same call is handed back. */
+    private data class CarriedSession(
+        val isPrivateDial: Boolean,
+        val privateMarkedAtMillis: Long,
+        val isFlashCall: Boolean,
+        val savedAtMillis: Long,
+    )
+
+    private val carriedSessions = java.util.concurrent.ConcurrentHashMap<String, CarriedSession>()
+    private const val CARRY_MAX_AGE_MILLIS = 12L * 60L * 60L * 1000L
+
+    /** The same Telecom call keeps its number and creation time across Call objects (rebinds). */
+    private fun carryKeyFor(call: Call): String? {
+        val details = call.details ?: return null
+        val created = details.creationTimeMillis.takeIf { it > 0L } ?: return null
+        return "${details.handle?.schemeSpecificPart.orEmpty()}|$created"
+    }
+
     fun onServiceUnbinding() {
         serviceUnbinding = true
     }
@@ -308,6 +326,7 @@ object CallManager {
         postDialWaits.clear()
         pendingAccountHandles = emptyList()
         serviceUnbinding = false
+        carriedSessions.clear()
         stopTimer()
         drainDtmfQueue()
         CallConvenienceTimers.reset()
@@ -338,16 +357,20 @@ object CallManager {
         val initialSpam = evaluateSpamForCall(call, context, isIncoming)
         val defaultIso = (context.applicationContext as? MyPhoneApplication)
             ?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val privateMarkedAt = if (!isIncoming && rawNumber.isNotBlank()) {
-            com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.consumeIfPrivate(
+        // The same call handed back after Telecom unbound MyPhone (Android Auto, a restart): it keeps
+        // its marks. Its "dial privately" / flash marks were used up when it was first added.
+        val carried = carryKeyFor(call)?.let { carriedSessions.remove(it) }
+        val privateMarkedAt = when {
+            carried != null -> carried.privateMarkedAtMillis.takeIf { carried.isPrivateDial }
+            !isIncoming && rawNumber.isNotBlank() -> com.myphone.dialer.domain.telecom.PrivateDialSessionTracker.consumeIfPrivate(
                 rawNumber = rawNumber,
                 defaultCountryIso = defaultIso,
             )
-        } else {
-            null
+            else -> null
         }
-        val isFlashCall = !isIncoming && rawNumber.isNotBlank() &&
-            FlashCallController.consumeIfFlash(rawNumber, defaultIso)
+        val isFlashCall = carried?.isFlashCall ?: (
+            !isIncoming && rawNumber.isNotBlank() && FlashCallController.consumeIfFlash(rawNumber, defaultIso)
+            )
 
         callSessions[id] = CallSessionRecord(
             id = id,
@@ -492,7 +515,20 @@ object CallManager {
         CallConvenienceTimers.onCallEnded(id)
         if (serviceUnbinding) {
             // Not a hang-up: skip call-log recording, follow-up cards, "no answer" note prompts,
-            // auto-redial and Focus Shield auto-replies. The call is re-added if Telecom rebinds.
+            // auto-redial and Focus Shield auto-replies. The call is re-added if Telecom rebinds:
+            // keep its "dial privately" and flash marks for then.
+            callSessions[id]?.let { session ->
+                carryKeyFor(call)?.let { key ->
+                    val nowMillis = System.currentTimeMillis()
+                    carriedSessions.entries.removeIf { nowMillis - it.value.savedAtMillis > CARRY_MAX_AGE_MILLIS }
+                    carriedSessions[key] = CarriedSession(
+                        isPrivateDial = session.isPrivateDial,
+                        privateMarkedAtMillis = session.privateMarkedAtMillis.takeIf { it > 0L } ?: session.startedAtMillis,
+                        isFlashCall = session.isFlashCall,
+                        savedAtMillis = nowMillis,
+                    )
+                }
+            }
             callSessions.remove(id)
             callCallbacks.remove(id)?.let { cb -> runCatchingLogged { call.unregisterCallback(cb) } }
             trackedCalls.remove(id)
