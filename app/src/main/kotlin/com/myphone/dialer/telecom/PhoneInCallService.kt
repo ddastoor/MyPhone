@@ -142,7 +142,14 @@ class PhoneInCallService : InCallService() {
             return
         }
 
-        trackedCallStates[System.identityHashCode(call).toString()] = call.state
+        val callId = System.identityHashCode(call).toString()
+        // A call that's already connected when it reaches MyPhone (Telecom re-attaching MyPhone after
+        // Android Auto or a restart, or a merged conference) had its on-connect automation already:
+        // don't switch the speaker or mute again in the middle of the call.
+        if (call.state == Call.STATE_ACTIVE || call.state == Call.STATE_HOLDING) {
+            audioAutomatedCallIds.add(callId)
+        }
+        trackedCallStates[callId] = call.state
         CallManager.onCallAdded(call, applicationContext)
     }
 
