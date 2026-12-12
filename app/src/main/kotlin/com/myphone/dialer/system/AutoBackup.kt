@@ -204,7 +204,7 @@ object AutoBackup {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CallNotificationManager.CHANNEL_REMINDERS)
+        val notification = NotificationCompat.Builder(context, CallNotificationManager.CHANNEL_SUGGESTIONS)
             .setSmallIcon(R.drawable.ic_phone_notification)
             .setContentTitle("Weekly backup didn't run")
             .setContentText(reason)

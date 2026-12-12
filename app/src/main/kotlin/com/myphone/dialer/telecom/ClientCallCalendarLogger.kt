@@ -67,7 +67,7 @@ object ClientCallCalendarLogger {
         CallNotificationManager.ensureChannels(context)
         val id = notificationIdFor(entry)
         val open = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, CallNotificationManager.CHANNEL_REMINDERS)
+        val notification = NotificationCompat.Builder(context, CallNotificationManager.CHANNEL_SUGGESTIONS)
             .setSmallIcon(R.drawable.ic_phone_notification)
             .setContentTitle("Add \"${entry.title}\" to your calendar?")
             .setContentText(entry.description.substringBefore('\n'))

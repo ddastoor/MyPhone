@@ -118,7 +118,7 @@ object QuickAliasReminderScheduler {
             "$previewNames — tap to save permanently in Contacts or keep local."
         }
 
-        val notification = NotificationCompat.Builder(context, CallNotificationManager.CHANNEL_REMINDERS)
+        val notification = NotificationCompat.Builder(context, CallNotificationManager.CHANNEL_SUGGESTIONS)
             .setSmallIcon(R.drawable.ic_shield_tile)
             .setContentTitle(title)
             .setContentText(body)

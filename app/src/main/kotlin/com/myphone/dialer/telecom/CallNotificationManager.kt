@@ -35,6 +35,9 @@ object CallNotificationManager {
     // "hide sensitive lock-screen content" choice; channel visibility cannot be changed after creation.
     const val LEGACY_CHANNEL_REMINDERS = "myphone_callback_reminders_channel"
     const val CHANNEL_REMINDERS = "myphone_callback_reminders_v2"
+    /** Suggestions and housekeeping (temporary-contact review, client-call calendar, backups): kept
+     *  apart from callback reminders so turning these down never silences a reminder. */
+    const val CHANNEL_SUGGESTIONS = "myphone_suggestions_backup"
     const val CALL_NOTIFICATION_ID = 1001
     const val REMINDER_NOTIFICATION_BASE_ID = 100_000
     const val FOCUS_SHIELD_NOTIFICATION_BASE_ID = 200_000
@@ -111,6 +114,18 @@ object CallNotificationManager {
                 )
             }
             nm.createNotificationChannel(remindersChannel)
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_SUGGESTIONS) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_SUGGESTIONS,
+                    "Suggestions & backup",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = "Temporary contacts to review, client calls to add to Calendar, backup results"
+                },
+            )
         }
     }
 
