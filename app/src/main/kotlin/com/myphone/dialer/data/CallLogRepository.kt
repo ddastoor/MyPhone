@@ -59,6 +59,7 @@ class CallLogRepository(
 
     private companion object {
         const val OBSERVER_REFRESH_DEBOUNCE_MILLIS = 250L
+        val UNANSWERED_TYPES = setOf(CallDirectionType.MISSED, CallDirectionType.REJECTED, CallDirectionType.BLOCKED)
     }
 
     /**
@@ -513,13 +514,6 @@ class CallLogRepository(
             runCatchingLogged { PhotoNotesStore.deleteFor(context, entry.number, entry.timestampMillis) }
         }
         val defaultCountryIso = settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val incomingCompatTypes = setOf(
-            CallDirectionType.INCOMING,
-            CallDirectionType.MISSED,
-            CallDirectionType.REJECTED,
-            CallDirectionType.BLOCKED,
-        )
-
         for (entry in entries) {
             // 1. Delete the primary row in its own backing store
             if (entry.id <= -1_000_000L) {
@@ -552,18 +546,19 @@ class CallLogRepository(
                     SELECT id, number, call_type, timestamp_millis
                     FROM ${AppDatabaseHelper.TABLE_LOCAL_CALL_LOGS}
                     WHERE timestamp_millis BETWEEN ? AND ?
+                    ORDER BY ABS(timestamp_millis - ?) ASC
                     """.trimIndent(),
-                    arrayOf(minTs.toString(), maxTs.toString()),
+                    arrayOf(minTs.toString(), maxTs.toString(), entry.timestampMillis.toString()),
                 ).use { cursor ->
-                    while (cursor.moveToNext()) {
+                    // Closest matching row only: another call from the same number seconds later
+                    // is a different call and must stay.
+                    while (matchingLocalIds.isEmpty() && cursor.moveToNext()) {
                         val localId = cursor.getLong(0)
                         val localNum = cursor.getString(1) ?: ""
                         val localType = CallDirectionType.entries.firstOrNull {
                             it.name == cursor.getString(2)
                         } ?: CallDirectionType.INCOMING
-                        val dirCompatible = localType == entry.type ||
-                            (localType in incomingCompatTypes && entry.type in incomingCompatTypes)
-                        if (!dirCompatible) continue
+                        if (!isTwinDirection(localType, entry.type)) continue
                         val numCompatible = PhoneNumberNormalizer.numbersMatch(
                             localNum,
                             entry.number,
@@ -589,9 +584,10 @@ class CallLogRepository(
                     val minTs = (entry.timestampMillis - 30_000L).coerceAtLeast(0L)
                     val maxTs = entry.timestampMillis + 30_000L
                     val matchingSysIds = mutableListOf<Long>()
+                    var bestDistance = Long.MAX_VALUE
                     context.contentResolver.query(
                         CallLog.Calls.CONTENT_URI,
-                        arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.TYPE),
+                        arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE),
                         "${CallLog.Calls.DATE} BETWEEN ? AND ?",
                         arrayOf(minTs.toString(), maxTs.toString()),
                         null,
@@ -600,15 +596,18 @@ class CallLogRepository(
                             val sysId = cursor.getLong(0)
                             val sysNum = cursor.getString(1) ?: ""
                             val sysType = mapSystemType(cursor.getInt(2))
-                            val dirCompatible = sysType == entry.type ||
-                                (sysType in incomingCompatTypes && entry.type in incomingCompatTypes)
-                            if (!dirCompatible) continue
+                            if (!isTwinDirection(sysType, entry.type)) continue
                             val numCompatible = PhoneNumberNormalizer.numbersMatch(
                                 sysNum,
                                 entry.number,
                                 defaultCountryIso,
                             ) || (isUnknownOrPrivateHandle(sysNum) && isUnknownOrPrivateHandle(entry.number))
-                            if (numCompatible) {
+                            // Only the one closest call is this entry's twin; another call from the
+                            // same number seconds later is a different call and must stay.
+                            val distance = kotlin.math.abs(cursor.getLong(3) - entry.timestampMillis)
+                            if (numCompatible && distance < bestDistance) {
+                                bestDistance = distance
+                                matchingSysIds.clear()
                                 matchingSysIds.add(sysId)
                             }
                         }
@@ -623,8 +622,9 @@ class CallLogRepository(
                 }
             }
 
-            // 4. Purge any deduplicated twin in blocked_call_logs (±5s)
-            if (entry.type == CallDirectionType.BLOCKED || entry.id > -1_000_000L) {
+            // 4. Purge the deduplicated twin in blocked_call_logs (±5s): only for a call that wasn't
+            // answered (an outgoing or answered call is never a blocked call's twin), closest one only.
+            if (entry.id > -1_000_000L && entry.type in UNANSWERED_TYPES) {
                 runCatchingLogged {
                     blockedNumbersRepository.getBlockedLogsSnapshot()
                         .filter { blk ->
@@ -637,14 +637,21 @@ class CallLogRepository(
                                     blk.rawNumber.filter { it.isDigit() } == entry.number.filter { it.isDigit() }) ||
                                     (isUnknownOrPrivateHandle(blk.rawNumber) && isUnknownOrPrivateHandle(entry.number)))
                         }
-                        .forEach { blk ->
-                            blockedNumbersRepository.deleteBlockedLog(blk.id)
-                        }
+                        .minByOrNull { blk -> kotlin.math.abs(blk.timestampMillis - entry.timestampMillis) }
+                        ?.let { blk -> blockedNumbersRepository.deleteBlockedLog(blk.id) }
                 }
             }
         }
         refresh()
     }
+
+    /**
+     * Whether a row in another store can be the same call: the same direction, or two kinds of
+     * unanswered incoming call (missed / rejected / blocked are recorded differently by Android and
+     * MyPhone). An answered call is never the twin of an unanswered one.
+     */
+    private fun isTwinDirection(a: CallDirectionType, b: CallDirectionType): Boolean =
+        a == b || (a in UNANSWERED_TYPES && b in UNANSWERED_TYPES)
 
     fun deleteRecentCallsForNumber(
         rawNumber: String,

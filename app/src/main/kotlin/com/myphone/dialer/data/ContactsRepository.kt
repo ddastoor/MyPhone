@@ -1326,20 +1326,15 @@ class ContactsRepository(
                 null,
                 null,
             )
-            context.contentResolver.update(
+            updateSystemContactName(contactId, name)
+            val primaryPhoneRow = context.contentResolver.query(
                 ContactsContract.Data.CONTENT_URI,
-                ContentValues().apply {
-                    put(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
-                },
-                "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
                 arrayOf(
-                    contactId.toString(),
-                    ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
+                    ContactsContract.Data._ID,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ContactsContract.CommonDataKinds.Phone.TYPE,
+                    ContactsContract.CommonDataKinds.Phone.LABEL,
                 ),
-            )
-            val primaryPhoneDataId = context.contentResolver.query(
-                ContactsContract.Data.CONTENT_URI,
-                arrayOf(ContactsContract.Data._ID),
                 "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
                 arrayOf(
                     contactId.toString(),
@@ -1347,8 +1342,17 @@ class ContactsRepository(
                 ),
                 "${ContactsContract.Data.IS_PRIMARY} DESC, ${ContactsContract.Data._ID} ASC",
             )?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getLong(0) else null
+                if (cursor.moveToFirst()) {
+                    PhoneRow(cursor.getLong(0), cursor.getString(1), cursor.getInt(2), cursor.getString(3))
+                } else {
+                    null
+                }
             }
+            val primaryPhoneDataId = primaryPhoneRow?.id
+            val phoneUnchanged = primaryPhoneRow != null &&
+                primaryPhoneRow.number?.trim() == phone.trim() &&
+                primaryPhoneRow.type == phoneTypeInt &&
+                (phoneCustomLabel == null || primaryPhoneRow.label == phoneCustomLabel)
             val phoneValues = ContentValues().apply {
                 put(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
                 put(ContactsContract.CommonDataKinds.Phone.TYPE, phoneTypeInt)
@@ -1358,23 +1362,26 @@ class ContactsRepository(
                     putNull(ContactsContract.CommonDataKinds.Phone.LABEL)
                 }
             }
-            if (primaryPhoneDataId != null) {
+            if (phoneUnchanged) {
+                // Nothing to write: leave the row (and its sync state) alone.
+            } else if (primaryPhoneDataId != null) {
                 context.contentResolver.update(
                     ContactsContract.Data.CONTENT_URI,
                     phoneValues,
                     "${ContactsContract.Data._ID} = ?",
                     arrayOf(primaryPhoneDataId.toString()),
                 )
-            } else {
-                context.contentResolver.update(
-                    ContactsContract.Data.CONTENT_URI,
-                    phoneValues,
-                    "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
-                    arrayOf(
-                        contactId.toString(),
-                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
-                    ),
-                )
+            } else if (phone.isNotBlank()) {
+                // No phone row yet: add one to the contact's main (editable) entry.
+                editableRawContactId(contactId)?.let { rawId ->
+                    context.contentResolver.insert(
+                        ContactsContract.Data.CONTENT_URI,
+                        ContentValues(phoneValues).apply {
+                            put(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                            put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                        },
+                    )
+                }
             }
             upsertSystemSingleDataRow(
                 contactId = contactId,
@@ -1389,6 +1396,8 @@ class ContactsRepository(
                 mimeType = ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE,
                 valueColumn = ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
                 rawValue = postalAddress,
+                // The street/city fields would otherwise still describe the old address.
+                clearOnChange = POSTAL_COMPONENT_COLUMNS,
             ) {
                 put(
                     ContactsContract.CommonDataKinds.StructuredPostal.TYPE,
@@ -1412,15 +1421,7 @@ class ContactsRepository(
         extraPhones: List<ContactPhone>,
     ): Boolean {
         if (extraPhones.isEmpty()) return true
-        val rawContactId = runCatchingLogged {
-            context.contentResolver.query(
-                ContactsContract.RawContacts.CONTENT_URI,
-                arrayOf(ContactsContract.RawContacts._ID),
-                "${ContactsContract.RawContacts.CONTACT_ID} = ?",
-                arrayOf(contactId.toString()),
-                null,
-            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
-        }.getOrNull() ?: return false
+        val rawContactId = editableRawContactId(contactId) ?: return false
 
         return runCatchingLogged {
             for (extra in extraPhones) {
@@ -1454,41 +1455,116 @@ class ContactsRepository(
         }
     }
 
+    private data class PhoneRow(val id: Long, val number: String?, val type: Int, val label: String?)
+
+    /**
+     * The entry of a contact that MyPhone edits: the Google one first, then a phone-only one, never
+     * a messaging app's copy (WhatsApp, Telegram... rewrite those on their next sync).
+     */
+    private fun editableRawContactId(contactId: Long): Long? = runCatchingLogged {
+        val candidates = context.contentResolver.query(
+            ContactsContract.RawContacts.CONTENT_URI,
+            arrayOf(ContactsContract.RawContacts._ID, ContactsContract.RawContacts.ACCOUNT_TYPE),
+            "${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
+            arrayOf(contactId.toString()),
+            "${ContactsContract.RawContacts._ID} ASC",
+        )?.use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) }
+        }.orEmpty()
+        ContactPhotoWriter.pickRawContact(candidates)
+    }.getOrNull()
+
+    /** Renames the contact on its editable entry only, and only when the name actually changed. */
+    private fun updateSystemContactName(contactId: Long, name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val rawId = editableRawContactId(contactId) ?: return
+        val nameMime = ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
+        val row = runCatchingLogged {
+            context.contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                arrayOf(ContactsContract.Data._ID, ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME),
+                "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
+                arrayOf(rawId.toString(), nameMime),
+                "${ContactsContract.Data._ID} ASC",
+            )?.use { c -> if (c.moveToFirst()) c.getLong(0) to c.getString(1) else null }
+        }.getOrNull()
+        if (row != null && row.second?.trim() == clean) return
+        val values = ContentValues().apply {
+            put(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, clean)
+            // Android rebuilds first/last name from the new display name; stale parts would
+            // otherwise keep showing the old name in other contacts apps.
+            NAME_COMPONENT_COLUMNS.forEach { putNull(it) }
+        }
+        runCatchingLogged {
+            if (row != null) {
+                context.contentResolver.update(
+                    ContactsContract.Data.CONTENT_URI,
+                    values,
+                    "${ContactsContract.Data._ID} = ?",
+                    arrayOf(row.first.toString()),
+                )
+            } else {
+                context.contentResolver.insert(
+                    ContactsContract.Data.CONTENT_URI,
+                    values.apply {
+                        put(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                        put(ContactsContract.Data.MIMETYPE, nameMime)
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * Writes the one email / note / address the editor showed (the contact's first such row): the
+     * contact's other emails, notes and addresses, and its other linked entries, are left alone. An
+     * empty value removes just that row; an unchanged value writes nothing.
+     */
     private fun upsertSystemSingleDataRow(
         contactId: Long,
         mimeType: String,
         valueColumn: String,
         rawValue: String?,
+        clearOnChange: List<String> = emptyList(),
         extraInsertValues: (ContentValues.() -> Unit)? = null,
     ) {
         if (rawValue == null) return
         val clean = rawValue.trim()
-        val where = "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?"
-        val args = arrayOf(contactId.toString(), mimeType)
-        if (clean.isEmpty()) {
-            runCatchingLogged { context.contentResolver.delete(ContactsContract.Data.CONTENT_URI, where, args) }
+        val existing = runCatchingLogged {
+            context.contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                arrayOf(ContactsContract.Data._ID, valueColumn),
+                "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
+                arrayOf(contactId.toString(), mimeType),
+                "${ContactsContract.Data._ID} ASC",
+            )?.use { c -> if (c.moveToFirst()) c.getLong(0) to c.getString(1) else null }
+        }.getOrNull()
+
+        if (existing != null) {
+            val (rowId, current) = existing
+            if (current?.trim().orEmpty() == clean) return
+            val byId = "${ContactsContract.Data._ID} = ?"
+            val idArgs = arrayOf(rowId.toString())
+            runCatchingLogged {
+                if (clean.isEmpty()) {
+                    context.contentResolver.delete(ContactsContract.Data.CONTENT_URI, byId, idArgs)
+                } else {
+                    context.contentResolver.update(
+                        ContactsContract.Data.CONTENT_URI,
+                        ContentValues().apply {
+                            put(valueColumn, clean)
+                            clearOnChange.forEach { putNull(it) }
+                        },
+                        byId,
+                        idArgs,
+                    )
+                }
+            }
             return
         }
-        val updatedRows = runCatchingLogged {
-            context.contentResolver.update(
-                ContactsContract.Data.CONTENT_URI,
-                ContentValues().apply { put(valueColumn, clean) },
-                where,
-                args,
-            )
-        }.getOrDefault(0)
-        if (updatedRows > 0) return
-
-        val rawContactId = runCatchingLogged {
-            context.contentResolver.query(
-                ContactsContract.RawContacts.CONTENT_URI,
-                arrayOf(ContactsContract.RawContacts._ID),
-                "${ContactsContract.RawContacts.CONTACT_ID} = ?",
-                arrayOf(contactId.toString()),
-                null,
-            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
-        }.getOrNull() ?: return
-
+        if (clean.isEmpty()) return
+        val rawContactId = editableRawContactId(contactId) ?: return
         runCatchingLogged {
             context.contentResolver.insert(
                 ContactsContract.Data.CONTENT_URI,
@@ -1530,15 +1606,7 @@ class ContactsRepository(
         }.getOrDefault(0)
         if (updatedRows > 0) return
 
-        val rawContactId = runCatchingLogged {
-            context.contentResolver.query(
-                ContactsContract.RawContacts.CONTENT_URI,
-                arrayOf(ContactsContract.RawContacts._ID),
-                "${ContactsContract.RawContacts.CONTACT_ID} = ?",
-                arrayOf(contactId.toString()),
-                null,
-            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
-        }.getOrNull() ?: return
+        val rawContactId = editableRawContactId(contactId) ?: return
 
         runCatchingLogged {
             context.contentResolver.insert(
@@ -1633,6 +1701,25 @@ class ContactsRepository(
     }
 
     companion object {
+        private val NAME_COMPONENT_COLUMNS = listOf(
+            ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME,
+            ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME,
+            ContactsContract.CommonDataKinds.StructuredName.MIDDLE_NAME,
+            ContactsContract.CommonDataKinds.StructuredName.PREFIX,
+            ContactsContract.CommonDataKinds.StructuredName.SUFFIX,
+            ContactsContract.CommonDataKinds.StructuredName.PHONETIC_GIVEN_NAME,
+            ContactsContract.CommonDataKinds.StructuredName.PHONETIC_FAMILY_NAME,
+            ContactsContract.CommonDataKinds.StructuredName.PHONETIC_MIDDLE_NAME,
+        )
+        private val POSTAL_COMPONENT_COLUMNS = listOf(
+            ContactsContract.CommonDataKinds.StructuredPostal.STREET,
+            ContactsContract.CommonDataKinds.StructuredPostal.POBOX,
+            ContactsContract.CommonDataKinds.StructuredPostal.NEIGHBORHOOD,
+            ContactsContract.CommonDataKinds.StructuredPostal.CITY,
+            ContactsContract.CommonDataKinds.StructuredPostal.REGION,
+            ContactsContract.CommonDataKinds.StructuredPostal.POSTCODE,
+            ContactsContract.CommonDataKinds.StructuredPostal.COUNTRY,
+        )
         const val GOOGLE_ACCOUNT_TYPE = "com.google"
         const val DEVICE_ONLY_ACCOUNT_SENTINEL = "__DEVICE_LOCAL__"
 

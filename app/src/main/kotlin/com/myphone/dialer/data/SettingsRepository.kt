@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -29,7 +30,13 @@ import kotlinx.serialization.json.Json
 import java.util.Locale
 import com.myphone.dialer.system.runCatchingLogged
 
-private val Context.myPhoneDataStore: DataStore<Preferences> by preferencesDataStore(name = "myphone_settings")
+// A damaged settings file is replaced with defaults instead of crashing MyPhone on every start.
+private val Context.myPhoneDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "myphone_settings",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {
+        androidx.datastore.preferences.core.emptyPreferences()
+    },
+)
 
 enum class ThemeMode {
     SYSTEM,
@@ -283,6 +290,15 @@ class SettingsRepository(
     init {
         scope.launch {
             dataStore.data
+                // An unreadable file (I/O error) means defaults, never a crash.
+                .catch { e ->
+                    if (e is java.io.IOException) {
+                        com.myphone.dialer.system.AppLog.record(e)
+                        emit(androidx.datastore.preferences.core.emptyPreferences())
+                    } else {
+                        throw e
+                    }
+                }
                 .map(::mapPreferences)
                 .collect { mapped ->
                     _settings.value = mapped
@@ -840,7 +856,14 @@ class SettingsRepository(
     }
 
     private suspend fun updatePreference(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
-        val updated = dataStore.edit(block)
+        // A failed write (disk full, I/O error) keeps the previous settings instead of crashing the
+        // screen that changed them.
+        val updated = try {
+            dataStore.edit(block)
+        } catch (e: java.io.IOException) {
+            com.myphone.dialer.system.AppLog.record(e)
+            return
+        }
         _settings.value = mapPreferences(updated)
         loadedFromDisk = true
     }
