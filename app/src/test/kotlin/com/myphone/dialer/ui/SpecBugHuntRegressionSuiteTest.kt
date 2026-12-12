@@ -794,6 +794,10 @@ class SpecBugHuntRegressionSuiteTest {
             // Bug 5: SubDestination.CALL_HISTORY must display Delivery Pass banner & Relock button
             viewModel.openSubDestination(SubDestination.CALL_HISTORY)
             composeRule.waitForIdle()
+            // The pass is saved through DataStore (asynchronous): wait for the banner, don't race it.
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodes(hasTestTag("recents_delivery_pass_banner")).fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithTag("recents_delivery_pass_banner").assertIsDisplayed()
             composeRule.onNodeWithTag("recents_delivery_pass_relock").assertIsDisplayed()
             composeRule.onNodeWithTag("recents_delivery_pass_relock").performClick()

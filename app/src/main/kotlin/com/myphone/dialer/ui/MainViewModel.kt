@@ -1009,30 +1009,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Blocking & wildcard rule actions
+    private val blockingHistoryLock = Any()
+
     private fun applyBlockingChangesImmediately(
         addedOrEnabledRules: List<BlockRule> = emptyList(),
         removedOrDisabledRuleIds: List<Long> = emptyList(),
     ) {
-        val rawIncoming = container.callLogRepository.readRawIncomingCandidates()
         val iso = resolveDefaultCountryIso()
         val allowBypass = container.settingsRepository.currentSettings.allowContactsBypassPatterns
-
-        if (removedOrDisabledRuleIds.isNotEmpty()) {
-            container.blockedNumbersRepository.pruneRetroactiveBlockedLogs(
-                ruleIds = removedOrDisabledRuleIds,
-                rawIncomingCalls = rawIncoming,
-                defaultCountryIso = iso,
-            )
+        // Re-marking past calls reads the whole call log: off the main thread, one change at a time
+        // (two quick changes must not both add the same past call to the blocked list).
+        viewModelScope.launch(BackgroundWork.io) {
+            synchronized(blockingHistoryLock) {
+                runCatchingLogged {
+                    val rawIncoming = container.callLogRepository.readRawIncomingCandidates()
+                    if (removedOrDisabledRuleIds.isNotEmpty()) {
+                        container.blockedNumbersRepository.pruneRetroactiveBlockedLogs(
+                            ruleIds = removedOrDisabledRuleIds,
+                            rawIncomingCalls = rawIncoming,
+                            defaultCountryIso = iso,
+                        )
+                    }
+                    addedOrEnabledRules.filter { it.enabled }.forEach { rule ->
+                        container.blockedNumbersRepository.applyRuleToHistoricalIncomingCalls(
+                            rule = rule,
+                            candidateCalls = rawIncoming,
+                            defaultCountryIso = iso,
+                            allowContactsBypassPatterns = allowBypass,
+                        )
+                    }
+                }
+            }
+            container.callLogRepository.requestRefresh()
         }
-        addedOrEnabledRules.filter { it.enabled }.forEach { rule ->
-            container.blockedNumbersRepository.applyRuleToHistoricalIncomingCalls(
-                rule = rule,
-                candidateCalls = rawIncoming,
-                defaultCountryIso = iso,
-                allowContactsBypassPatterns = allowBypass,
-            )
-        }
-        container.callLogRepository.requestRefresh()
 
         val followUp = CallManager.lastCompletedCall.value
         if (followUp != null) {
