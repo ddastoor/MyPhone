@@ -188,14 +188,19 @@ object AutoRedialController {
         }
         appContext = resolvedCtx
         pendingAutoSpeakerForNumber = if (persisted.autoSpeakerOnConnect) persisted.targetNumber else null
-        _state.value = persisted
-        if (overdueMs >= 0L) {
-            executeNextAttempt(expectedTriggerAt = persisted.nextAttemptAtMillis, context = resolvedCtx)
+        // An attempt missed while MyPhone wasn't running (reboot, force-stop) is not dialled the
+        // moment it starts again: it is put back a little later, with the countdown notification
+        // (and its Cancel button) showing first.
+        val restored = if (overdueMs >= 0L) {
+            persisted.copy(nextAttemptAtMillis = nowMillis + RESTORE_GRACE_MS)
         } else {
-            AutoRedialAlarmScheduler.scheduleNextAttempt(resolvedCtx, persisted.nextAttemptAtMillis)
-            AutoRedialAlarmScheduler.showStatusNotification(resolvedCtx, persisted)
-            startCountdownTicker(expectedTriggerAt = persisted.nextAttemptAtMillis, context = resolvedCtx)
+            persisted
         }
+        _state.value = restored
+        AutoRedialAlarmScheduler.persistState(resolvedCtx, restored)
+        AutoRedialAlarmScheduler.scheduleNextAttempt(resolvedCtx, restored.nextAttemptAtMillis)
+        AutoRedialAlarmScheduler.showStatusNotification(resolvedCtx, restored)
+        startCountdownTicker(expectedTriggerAt = restored.nextAttemptAtMillis, context = resolvedCtx)
         return true
     }
 
@@ -291,4 +296,5 @@ object AutoRedialController {
     }
 
     private const val STALE_RESTORE_CUTOFF_MS = 5L * 60L * 1_000L
+    private const val RESTORE_GRACE_MS = 30_000L
 }

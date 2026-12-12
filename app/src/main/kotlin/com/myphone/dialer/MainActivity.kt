@@ -200,6 +200,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        // Another app can send extras that fail to unpack (BadParcelableException on Android 10-12):
+        // ignore such an intent instead of crashing.
+        if (runCatching { intent.extras?.size() }.isFailure) {
+            runCatching { intent.replaceExtras(null as Bundle?) }
+            return
+        }
         val app = application as? MyPhoneApplication
         val persistedSettings = app?.container?.settingsRepository?.readSnapshotBlocking()
         val isGuestMode = persistedSettings?.guestDialerModeEnabled

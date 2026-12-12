@@ -738,16 +738,21 @@ fun RecentsScreen(
                             itemsIndexed(sectionItems, key = { _, it -> it.key }) { index, item ->
                                 val rowVoiceNotes = voiceNotesByRowKey[item.key].orEmpty()
                                 val isRecordingRow = isRecordingForGroup(item)
-                                val isStarredRow = StarredCallsRepository.isAnyEntryStarred(
-                                    starred = starredCalls,
-                                    entries = item.entries,
-                                    defaultCountryIso = defaultCountryIso,
-                                )
-                                val frequentUnsavedCount = FrequentUnsavedCallerEvaluator.frequentCountForEntry(
-                                    entry = item.primaryEntry,
-                                    countsByKey = frequentUnsavedCounts,
-                                    defaultCountryIso = defaultCountryIso,
-                                )
+                                // Cached per row: not recomputed on every redraw while scrolling.
+                                val isStarredRow = remember(starredCalls, item.entries, defaultCountryIso) {
+                                    StarredCallsRepository.isAnyEntryStarred(
+                                        starred = starredCalls,
+                                        entries = item.entries,
+                                        defaultCountryIso = defaultCountryIso,
+                                    )
+                                }
+                                val frequentUnsavedCount = remember(frequentUnsavedCounts, item.primaryEntry, defaultCountryIso) {
+                                    FrequentUnsavedCallerEvaluator.frequentCountForEntry(
+                                        entry = item.primaryEntry,
+                                        countsByKey = frequentUnsavedCounts,
+                                        defaultCountryIso = defaultCountryIso,
+                                    )
+                                }
                                 RecentCallRow(
                                     item = item,
                                     modifier = Modifier.animateItem(),
@@ -766,7 +771,9 @@ fun RecentsScreen(
                                     rowVoiceNotes = rowVoiceNotes,
                                     playingVoiceNoteId = playingVoiceNoteId,
                                     isRecordingThisRow = isRecordingRow,
-                                    recordingVoiceSeconds = recordingVoiceSeconds,
+                                    // Only the row being recorded gets the ticking timer: the others don't
+                                    // redraw every second.
+                                    recordingVoiceSeconds = if (isRecordingRow) recordingVoiceSeconds else 0,
                                     isStarred = isStarredRow,
                                     frequentUnsavedCount = frequentUnsavedCount,
                                     onSaveFrequentUnsaved = { onCreateContact(item.primaryEntry.number) },

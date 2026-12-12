@@ -320,6 +320,8 @@ fun MainPhoneScreen(
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val subDestination by viewModel.subDestination.collectAsStateWithLifecycle()
+    // SIM list for Settings: several Telecom calls, so read once per screen visit, not per redraw.
+    val settingsSimOptions = remember(subDestination) { viewModel.getAvailableSimOptions() }
     val recentsFilter by viewModel.recentsFilter.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val dialpadOpen by viewModel.dialpadOpen.collectAsStateWithLifecycle()
@@ -1717,7 +1719,7 @@ fun MainPhoneScreen(
                     onSetRaiseToEarSwitchEnabled = viewModel::setRaiseToEarSwitchEnabled,
                     onMergeDuplicateContacts = viewModel::mergeDuplicateContacts,
                     onNormalizeContactsE164 = viewModel::normalizeContactsToE164,
-                    availableSims = viewModel.getAvailableSimOptions(),
+                    availableSims = settingsSimOptions,
                     availableTags = availableTags,
                     onSetSimRoutingRules = viewModel::setSimRoutingRules,
                     onSetFocusShieldAutoReplyEnabled = { enabled ->
@@ -3124,11 +3126,15 @@ fun MainPhoneScreen(
                                     },
                                 )
                             } else {
+                                val tabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                                 Crossfade(
                                     targetState = selectedTab,
                                     animationSpec = tween(durationMillis = 150),
                                     label = "main_tab",
                                 ) { tab ->
+                                    // Each tab keeps its saved state (scroll position, expanded rows) while
+                                    // another tab is shown, like the stock dialer.
+                                    tabStateHolder.SaveableStateProvider(tab.name) {
                                     when (tab) {
                                         PhoneTab.FAVORITES -> FavoritesScreen(
                                             callSuggestions = favoritesSuggestions,
@@ -3358,6 +3364,7 @@ fun MainPhoneScreen(
                                             },
                                         )
                                     }
+                                    }
                                 }
                             }
                         }
@@ -3530,7 +3537,11 @@ fun MainPhoneScreen(
                 }
             }
         }
-        val isBlocked = freshContact.phones.any { viewModel.isExactNumberBlocked(it.number) }
+        // Worked out when the contact or the rules change, not on every redraw (it asks Android's
+        // blocked-number list for each number).
+        val isBlocked = remember(freshContact, blockRules) {
+            freshContact.phones.any { viewModel.isExactNumberBlocked(it.number) }
+        }
         val contactShortcuts = remember(ivrShortcuts, freshContact, defaultCountryIso) {
             ivrShortcuts.filter { shortcut ->
                 freshContact.phones.any { phone ->

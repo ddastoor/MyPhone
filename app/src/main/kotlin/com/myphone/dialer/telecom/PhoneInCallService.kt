@@ -45,6 +45,19 @@ class PhoneInCallService : InCallService() {
     private val audioAutomatedCallIds = mutableSetOf<String>()
     private val silencedCallIds = mutableSetOf<String>()
     private val workQuietCallIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** Per-call lookups for the ringing helpers (see handleRingingHelpers); cleared when calls end. */
+    private val ringingLookups = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private object NoValue
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> ringingMemo(callId: String, key: String, compute: () -> T): T? {
+        val k = "$callId|$key"
+        ringingLookups[k]?.let { return if (it === NoValue) null else it as T }
+        val value = compute()
+        ringingLookups[k] = value ?: NoValue
+        return value
+    }
     private val selfSilencedSystemRingerCallIds = mutableSetOf<String>()
     private val selfSilencingInFlightCallIds = mutableSetOf<String>()
     private val handledDisconnectedCallIds = mutableSetOf<String>()
@@ -139,6 +152,7 @@ class PhoneInCallService : InCallService() {
         handleCallDisconnected(call = call, callId = id, removedSession = null)
         CallManager.onCallRemoved(call, applicationContext)
         if (calls.isEmpty()) {
+            ringingLookups.clear()
             val settings = (application as? MyPhoneApplication)?.container?.settingsRepository?.readSnapshotBlocking()
             MusicResumer.onAllCallsEnded(this, enabled = settings?.resumeMusicAfterCallsEnabled == true)
         }
@@ -451,10 +465,13 @@ class PhoneInCallService : InCallService() {
             ?: com.myphone.dialer.data.AppSettings()
         val deliveryPassActive = settings.isDeliveryPassActive()
         val defaultIso = app?.container?.settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val tempAllowMatch = app?.container?.tempAllowlistRepository?.findActiveMatch(
-            rawNumber = primaryCall.number,
-            defaultCountryIso = defaultIso,
-        )
+        val cid = primaryCall.id
+        val tempAllowMatch = ringingMemo(cid, "allow") {
+            app?.container?.tempAllowlistRepository?.findActiveMatch(
+                rawNumber = primaryCall.number,
+                defaultCountryIso = defaultIso,
+            )
+        }
         val isTempAllowlisted = tempAllowMatch != null
         val emergencyBypass = CallManager.isEmergencyRelatedCall(primaryCall.id) ||
             EmergencyCallGuard.shouldBypassBlocking(this, null, primaryCall.number)
@@ -470,10 +487,17 @@ class PhoneInCallService : InCallService() {
             return
         }
 
-        val matchedContact = app?.container?.contactsRepository?.lookupContactByNumber(primaryCall.number)
-        val isSavedContact = matchedContact != null ||
-            (app?.container?.contactsRepository?.isSavedPhoneNumber(primaryCall.number) == true)
-        val isVip = app?.container?.contactTagsRepository?.isVipNumber(primaryCall.number, defaultIso) == true
+        // Who is calling doesn't change while the call rings: these lookups run once per call, not on
+        // every state / audio-route / caller-context update.
+        val matchedContact = ringingMemo(cid, "contact") {
+            app?.container?.contactsRepository?.lookupContactByNumber(primaryCall.number)
+        }
+        val isSavedContact = matchedContact != null || ringingMemo(cid, "saved") {
+            app?.container?.contactsRepository?.isSavedPhoneNumber(primaryCall.number) == true
+        } == true
+        val isVip = ringingMemo(cid, "vip") {
+            app?.container?.contactTagsRepository?.isVipNumber(primaryCall.number, defaultIso) == true
+        } == true
 
         val isEmergency = PhoneNumberNormalizer.isEmergencyNumber(primaryCall.number)
         val workSimSilenced = !isTempAllowlisted && WorkSimQuietEvaluator.shouldSilenceIncomingCall(
@@ -500,9 +524,11 @@ class PhoneInCallService : InCallService() {
             !isEmergency &&
             app.container.calendarRepository.hasReadCalendarPermission()
         ) {
-            val events = runCatchingLogged {
-                app.container.calendarRepository.queryTodayAndUpcomingEvents()
-            }.getOrDefault(emptyList())
+            val events = ringingMemo(cid, "events") {
+                runCatchingLogged {
+                    app.container.calendarRepository.queryTodayAndUpcomingEvents()
+                }.getOrDefault(emptyList())
+            }.orEmpty()
             // A caller your own calendar says you're expecting still rings during a meeting.
             com.myphone.dialer.domain.calendar.ExpectedCallMatcher.findEvent(primaryCall.number, events) == null &&
                 com.myphone.dialer.data.CalendarRepository.shouldSilenceCallerForBusyMeeting(
@@ -519,15 +545,19 @@ class PhoneInCallService : InCallService() {
         val workContactSilenced = !isTempAllowlisted && app != null && settings.workContactsQuietEnabled &&
             com.myphone.dialer.domain.telecom.WorkContactQuiet.shouldSilence(
                 settings = settings,
-                callerTags = app.container.contactTagsRepository.getTagsForNumber(primaryCall.number, defaultIso),
+                callerTags = ringingMemo(cid, "tags") {
+                    app.container.contactTagsRepository.getTagsForNumber(primaryCall.number, defaultIso)
+                }.orEmpty(),
                 isVipContact = isVip,
                 isEmergencyNumber = isEmergency,
                 deliveryPassActive = deliveryPassActive,
-                calledWithinRepeatWindow = app.container.blockedNumbersRepository.isRecentRepeatCaller(
-                    rawNumber = primaryCall.number,
-                    windowMillis = com.myphone.dialer.domain.telecom.WorkContactQuiet.REPEAT_WINDOW_MILLIS,
-                    defaultCountryIso = defaultIso,
-                ),
+                calledWithinRepeatWindow = ringingMemo(cid, "repeat5") {
+                    app.container.blockedNumbersRepository.isRecentRepeatCaller(
+                        rawNumber = primaryCall.number,
+                        windowMillis = com.myphone.dialer.domain.telecom.WorkContactQuiet.REPEAT_WINDOW_MILLIS,
+                        defaultCountryIso = defaultIso,
+                    )
+                } == true,
             )
         if (workContactSilenced && !emergencyBypass) workQuietCallIds.add(primaryCall.id)
         if (!emergencyBypass && (workSimSilenced || focusShieldSilenced || busyMeetingSilenced || workContactSilenced)) {
@@ -580,11 +610,13 @@ class PhoneInCallService : InCallService() {
         )
 
         val isRepeatWithin2Min = if (isVip) {
-            app?.container?.blockedNumbersRepository?.isRecentRepeatCaller(
-                rawNumber = primaryCall.number,
-                windowMillis = VipUrgentRingerController.VIP_REPEAT_WINDOW_MILLIS,
-                defaultCountryIso = defaultIso,
-            ) == true
+            ringingMemo(cid, "repeat2") {
+                app?.container?.blockedNumbersRepository?.isRecentRepeatCaller(
+                    rawNumber = primaryCall.number,
+                    windowMillis = VipUrgentRingerController.VIP_REPEAT_WINDOW_MILLIS,
+                    defaultCountryIso = defaultIso,
+                ) == true
+            } == true
         } else {
             false
         }
@@ -601,16 +633,26 @@ class PhoneInCallService : InCallService() {
             isRepeatWithin2Min = isRepeatWithin2Min || forceBreakthrough,
         )
         if (app != null) {
-            val callerTags = app.container.contactTagsRepository.getTagsForNumber(primaryCall.number, defaultIso)
-            val vibPattern = app.container.contactCallPrefsRepository.resolveEffectiveVibrationPattern(
+            val callerTags = ringingMemo(cid, "tags") {
+                app.container.contactTagsRepository.getTagsForNumber(primaryCall.number, defaultIso)
+            }.orEmpty()
+            val vibPattern = ringingMemo(cid, "vibration") {
+                app.container.contactCallPrefsRepository.resolveEffectiveVibrationPattern(
+                    rawNumber = primaryCall.number,
+                    contactTags = callerTags.toList(),
+                    defaultCountryIso = defaultIso,
+                )
+            } ?: app.container.contactCallPrefsRepository.resolveEffectiveVibrationPattern(
                 rawNumber = primaryCall.number,
                 contactTags = callerTags.toList(),
                 defaultCountryIso = defaultIso,
             )
-            val customRingtoneUri = app.container.contactCallPrefsRepository.resolveCustomRingtoneUri(
-                rawNumber = primaryCall.number,
-                defaultCountryIso = defaultIso,
-            )
+            val customRingtoneUri = ringingMemo(cid, "ringtone") {
+                app.container.contactCallPrefsRepository.resolveCustomRingtoneUri(
+                    rawNumber = primaryCall.number,
+                    defaultCountryIso = defaultIso,
+                )
+            }
             val ringerMode = runCatchingLogged {
                 getSystemService(AudioManager::class.java)?.ringerMode
             }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL

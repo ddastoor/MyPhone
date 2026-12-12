@@ -81,6 +81,14 @@ class QuickAliasesRepository(
             .mapNotNull { it.nextRemindAtMillis }
             .minOrNull()
 
+    /** The earliest reminder still in the future (an overdue one is already shown in the app). */
+    fun getEarliestUpcomingRemindAtMillis(nowMillis: Long): Long? =
+        readAllFromDb()
+            .filter { it.reminderCadence != QuickAliasReminderCadence.NONE }
+            .mapNotNull { it.nextRemindAtMillis }
+            .filter { it > nowMillis }
+            .minOrNull()
+
     fun lookupAliasForNumber(
         rawNumber: String?,
         defaultCountryIso: String = "US",

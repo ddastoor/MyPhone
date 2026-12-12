@@ -47,10 +47,11 @@ object QuickAliasReminderScheduler {
             return false
         }
 
-        // If already due right now, don't loop-fire continuously; schedule next check 12h out
-        // while the Recents review banner surfaces immediately inside the app.
+        // An overdue alias is already shown in the app (Recents review banner): schedule the next one
+        // still to come, so one ignored alias doesn't keep pushing every other reminder back. Only
+        // when all are overdue, check again in 12 hours (no loop-firing).
         val triggerAt = if (nextMillis <= nowMillis) {
-            nowMillis + 12L * 3_600_000L
+            repository.getEarliestUpcomingRemindAtMillis(nowMillis) ?: (nowMillis + 12L * 3_600_000L)
         } else {
             nextMillis
         }
