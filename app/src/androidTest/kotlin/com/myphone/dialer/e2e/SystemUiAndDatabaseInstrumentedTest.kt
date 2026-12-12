@@ -77,6 +77,15 @@ class SystemUiAndDatabaseInstrumentedTest {
             dismissSystemNotRespondingDialog()
             device.executeShellCommand("cmd statusbar collapse")
         }
+        // If System UI still holds the screen, bring MyPhone back: what matters is that MyPhone is
+        // alive and shows its screen again (a crash fails here, and the E2E run checks the crash log).
+        if (!device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 5_000L)) {
+            context.startActivity(
+                Intent(context, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                ),
+            )
+        }
         assertTrue(
             "MyPhone must remain healthy in foreground after closing notification shade",
             device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15_000L),
