@@ -83,3 +83,11 @@ I had a separate reviewer read the night's code. It found no crashes; these were
 - **Bug hunt** (four reviewers: calls, data, screens, system). Fixed: contact edits overwriting every email/note/address and renaming WhatsApp copies; Recents delete removing neighbouring calls; settings-file corruption crash loop; missed-call "Message" needing SMS permission; reminders notifying again after you saw them; MyPhone unblocking numbers you had blocked in Android; announcer and auto-answer during Do Not Disturb; auto-replies from the wrong SIM; a crash path in call screening.
 - **Left as is:** callback reminders use Android's alarm-clock alarm, so they show as your "next alarm" in the status bar. That's the only kind of alarm Android never delays, and reminders must fire on time.
 - **Speed:** release build optimized by R8 (5.7 MB), startup profile, search off the main thread, background loading. The emulator run now reports cold start, frame times and main-thread disk access with source names.
+
+## v1.47.0 (choose number, remember the default)
+- **Your request:** a contact with several numbers asks which one to call, remembers the choice as the default, and the default can be cleared. As in Google's Phone app.
+- **Where the default lives:** on the Android contact (its "default number" flag, which Google Contacts also uses), not inside MyPhone. So it syncs with Google Contacts, survives reinstalling MyPhone, and a default you set in Google Contacts works here too. Needs contacts write access, which MyPhone already asks for to edit contacts; if it's missing, MyPhone asks first and then places the call either way.
+- **"Remember this choice" is ticked by default.** Google leaves it unticked; you described choosing as setting the default, so it starts ticked. Untick it for a one-off call.
+- **Clearing:** "Clear default" under the numbers on the contact, or long-press the number. Long-press also offers "Set as default" and "Copy number".
+- **When it asks:** the Call button on a contact in Contacts, Favorites tiles and frequent contacts, search results (unless the digits you typed match one number) and the birthday banner. Anything that already names one number (Recents, dialpad, speed dial, a number row on the contact) calls that number.
+- **On-device-only (temporary) contacts** have one number, so they never ask.

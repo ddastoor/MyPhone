@@ -60,7 +60,21 @@ adb -s "$SERIAL" shell cmd role add-role-holder android.app.role.CALL_SCREENING 
 adb -s "$SERIAL" shell appops set com.myphone.dialer SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
 
 echo "==> Cleaning any stale E2E fixture contacts on $SERIAL..."
-adb -s "$SERIAL" shell "content delete --uri 'content://com.android.contacts/raw_contacts?caller_is_syncadapter=true' --where \"display_name IN ('Khushnaz E2E', 'Rohan Desai')\"" >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell "content delete --uri 'content://com.android.contacts/raw_contacts?caller_is_syncadapter=true' --where \"display_name IN ('Khushnaz E2E', 'Rohan Desai', 'Mira Twonum E2E')\"" >/dev/null 2>&1 || true
+
+# A contact with two numbers, written straight into Android's contacts database, for the
+# "Choose number" / default number flow (12_choose_number.yaml).
+echo "==> Adding a two-number E2E contact..."
+adb -s "$SERIAL" shell "content insert --uri content://com.android.contacts/raw_contacts --bind starred:i:0" >/dev/null 2>&1 || true
+MIRA_RAW="$(adb -s "$SERIAL" shell "content query --uri content://com.android.contacts/raw_contacts --projection _id --sort '_id DESC'" 2>/dev/null | tr -d '\r' | sed -nE '1s/.*_id=([0-9]+).*/\1/p')"
+if [ -n "$MIRA_RAW" ]; then
+  adb -s "$SERIAL" shell "content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$MIRA_RAW --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:'Mira Twonum E2E'" >/dev/null 2>&1 || true
+  adb -s "$SERIAL" shell "content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$MIRA_RAW --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:+919876500011 --bind data2:i:2" >/dev/null 2>&1 || true
+  adb -s "$SERIAL" shell "content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$MIRA_RAW --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:+912226009922 --bind data2:i:3" >/dev/null 2>&1 || true
+  echo "    raw contact $MIRA_RAW"
+else
+  echo "    could not add the contact (flow 12 will fail)"
+fi
 
 adb -s "$SERIAL" logcat -c
 

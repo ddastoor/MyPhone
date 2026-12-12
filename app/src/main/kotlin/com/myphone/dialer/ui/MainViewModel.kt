@@ -950,6 +950,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Makes [phone] the contact's default number (stored on the contact, like Google Contacts does),
+     * so calling the contact stops asking which number to use.
+     */
+    fun setDefaultNumber(contact: PhoneContact, phone: com.myphone.dialer.data.ContactPhone) {
+        viewModelScope.launch(BackgroundWork.io) {
+            runCatchingLogged { container.contactsRepository.setDefaultNumber(contact, phone.number) }
+        }
+    }
+
+    /** Removes the contact's default number: calling the contact asks which number again. */
+    fun clearDefaultNumber(contact: PhoneContact) {
+        viewModelScope.launch(BackgroundWork.io) {
+            runCatchingLogged { container.contactsRepository.clearDefaultNumber(contact) }
+        }
+    }
+
     fun toggleFavorite(contact: PhoneContact) {
         viewModelScope.launch(BackgroundWork.io) {
             runCatchingLogged {

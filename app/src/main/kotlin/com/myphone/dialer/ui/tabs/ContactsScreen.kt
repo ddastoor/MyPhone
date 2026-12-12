@@ -1,12 +1,14 @@
 package com.myphone.dialer.ui.tabs
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +74,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -112,6 +116,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.myphone.dialer.data.CallNote
+import com.myphone.dialer.data.ContactPhone
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.ContactTagsRepository
 import com.myphone.dialer.data.ContactsSyncStatus
@@ -139,6 +144,7 @@ import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.domain.telecom.PaymentLaunchHelper
 import com.myphone.dialer.domain.telecom.PreCallContextChannel
 import com.myphone.dialer.domain.telecom.PreCallContextHelper
+import com.myphone.dialer.domain.telecom.SmartCopyFormatter
 import com.myphone.dialer.domain.telecom.VideoCallIntegrationHelper
 import com.myphone.dialer.domain.telecom.VideoCallTarget
 import com.myphone.dialer.domain.telecom.WhatsAppIntegrationHelper
@@ -169,9 +175,9 @@ import com.myphone.dialer.ui.theme.SectionOverlineStyle
 import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import com.myphone.dialer.ui.theme.spamBadgeColors
 import com.myphone.dialer.ui.theme.withPhoneNumerals
-import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun ContactsScreen(
@@ -181,6 +187,8 @@ fun ContactsScreen(
     onOpenContactDetail: (PhoneContact) -> Unit,
     onCallNumber: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Calls the contact: its default number, or asks which number when it has several. */
+    onCallContact: (PhoneContact) -> Unit = { onCallNumber(it.primaryNumber) },
     contactTagsByPhoneKey: Map<String, Set<String>> = emptyMap(),
     availableTags: List<String> = ContactTagsRepository.PREDEFINED_TAGS,
     selectedTagFilter: String? = null,
@@ -447,7 +455,7 @@ fun ContactsScreen(
                                 Spacer(Modifier.width(4.dp))
                             }
                             androidx.compose.material3.FilledTonalIconButton(
-                                onClick = { onCallNumber(contact.primaryNumber) },
+                                onClick = { onCallContact(contact) },
                                 colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                                     contentColor = MaterialTheme.colorScheme.primary,
@@ -497,6 +505,9 @@ fun ContactDetailSheet(
     onEdit: () -> Unit,
     onBlockOrUnblock: () -> Unit,
     onDelete: () -> Unit,
+    /** Makes a number the contact's default (calling the contact stops asking which number). */
+    onSetDefaultNumber: ((ContactPhone) -> Unit)? = null,
+    onClearDefaultNumber: (() -> Unit)? = null,
     ivrShortcuts: List<IvrShortcut> = emptyList(),
     onSaveIvrShortcut: (phoneNumber: String, label: String, dtmfSequence: String, existingId: Long?) -> Unit = { _, _, _, _ -> },
     onDeleteIvrShortcut: (Long) -> Unit = {},
@@ -573,6 +584,10 @@ fun ContactDetailSheet(
     var showAddCustomTagDialog by remember { mutableStateOf(false) }
     var videoCallTargets by remember { mutableStateOf<List<VideoCallTarget>?>(null) }
     var pendingUpiPicker by remember { mutableStateOf<PaymentLaunchHelper.UpiPickerRequest?>(null) }
+    var numberMenuIndex by remember(contact.id) { mutableStateOf<Int?>(null) }
+    val hasSeveralNumbers = remember(contact.phones) {
+        com.myphone.dialer.ui.components.callablePhones(contact).size > 1
+    }
 
     val latestNoteText = remember(recentCalls, contactCallNotes) {
         recentCalls.firstOrNull { !it.note.isNullOrBlank() }?.note
@@ -718,33 +733,122 @@ fun ContactDetailSheet(
                         if (index > 0) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        val isDefaultNumber = hasSeveralNumbers && phone.isDefault
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    // Tap calls this number; long-press: set or clear the default, copy.
+                                    .combinedClickable(
+                                        onClickLabel = "Call",
+                                        onLongClickLabel = "Number options",
+                                        onClick = { onCallNumber(phone.number) },
+                                        onLongClick = { numberMenuIndex = index },
+                                    )
+                                    .padding(vertical = 6.dp)
+                                    .testTag("contact_number_row_$index"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = PhoneDisplayFormatter.formatNumberForDisplay(phone.number),
+                                        style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = phone.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        if (isDefaultNumber) {
+                                            Spacer(Modifier.width(8.dp))
+                                            StatusPillBadge(
+                                                text = "Default",
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.testTag("contact_number_default_badge_$index"),
+                                            )
+                                        }
+                                    }
+                                }
+                                IconButton(onClick = { onMessageNumber(phone.number) }) {
+                                    Icon(Icons.AutoMirrored.Rounded.Message, contentDescription = "Message")
+                                }
+                                IconButton(onClick = { onCallNumber(phone.number) }) {
+                                    Icon(
+                                        Icons.Rounded.Call,
+                                        contentDescription = "Call",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = numberMenuIndex == index,
+                                onDismissRequest = { numberMenuIndex = null },
+                            ) {
+                                if (hasSeveralNumbers && !phone.isDefault && onSetDefaultNumber != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Set as default") },
+                                        onClick = {
+                                            numberMenuIndex = null
+                                            onSetDefaultNumber(phone)
+                                        },
+                                        modifier = Modifier.testTag("contact_number_set_default_$index"),
+                                    )
+                                }
+                                if (isDefaultNumber && onClearDefaultNumber != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Clear default") },
+                                        onClick = {
+                                            numberMenuIndex = null
+                                            onClearDefaultNumber()
+                                        },
+                                        modifier = Modifier.testTag("contact_number_clear_default_$index"),
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Copy number") },
+                                    onClick = {
+                                        numberMenuIndex = null
+                                        if (SmartCopyFormatter.copyToClipboard(context, "Phone number", phone.number)) {
+                                            Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("contact_number_copy_$index"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Several numbers: say which one calls to this contact use, with a one-tap way to clear it.
+            if (hasSeveralNumbers && onSetDefaultNumber != null) {
+                val defaultPhone = contact.defaultPhone
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, top = 4.dp)
+                        .testTag("contact_default_number_hint"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (defaultPhone != null) {
+                            "Calls to this contact use the ${defaultPhone.label.lowercase()} number."
+                        } else {
+                            "Calls to this contact ask which number. Long-press a number to make it the default."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (defaultPhone != null && onClearDefaultNumber != null) {
+                        TextButton(
+                            onClick = onClearDefaultNumber,
+                            modifier = Modifier.testTag("contact_clear_default_number"),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = PhoneDisplayFormatter.formatNumberForDisplay(phone.number),
-                                    style = MaterialTheme.typography.titleMedium.withPhoneNumerals(),
-                                )
-                                Text(
-                                    text = phone.label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(onClick = { onMessageNumber(phone.number) }) {
-                                Icon(Icons.AutoMirrored.Rounded.Message, contentDescription = "Message")
-                            }
-                            IconButton(onClick = { onCallNumber(phone.number) }) {
-                                Icon(
-                                    Icons.Rounded.Call,
-                                    contentDescription = "Call",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                            Text("Clear default")
                         }
                     }
                 }

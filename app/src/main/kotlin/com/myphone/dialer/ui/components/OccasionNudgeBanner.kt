@@ -54,6 +54,8 @@ fun OccasionNudgeBanner(
     onDismissOccasion: ((String) -> Unit)? = null,
     onSendWish: ((PhoneContact, String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** Calls the contact: its default number, or asks which number when it has several. */
+    onCallContact: (PhoneContact) -> Unit = { onCallNumber(it.primaryNumber) },
 ) {
     if (occasions.isEmpty()) return
     val context = LocalContext.current
@@ -120,7 +122,7 @@ fun OccasionNudgeBanner(
                         )
                     }
                     FilledTonalIconButton(
-                        onClick = { onCallNumber(occasion.contact.primaryNumber) },
+                        onClick = { onCallContact(occasion.contact) },
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = if (dark) 0.25f else 0.9f),
                             contentColor = MaterialTheme.colorScheme.primary,

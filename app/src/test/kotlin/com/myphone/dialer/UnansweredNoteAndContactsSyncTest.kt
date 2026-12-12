@@ -736,7 +736,7 @@ class UnansweredNoteAndContactsSyncTest {
         var lastInsertedAccountName: String? = null
         var lastInsertedAccountType: String? = null
         private val systemPhoneRows = mutableListOf(
-            arrayOf<Any?>(1L, "Google Alice", "+919800000001", ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, 0, null, "lk1"),
+            arrayOf<Any?>(1L, "Google Alice", "+919800000001", ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, 0, null, "lk1", 0),
         )
 
         override fun onCreate(): Boolean = true
@@ -764,6 +764,7 @@ class UnansweredNoteAndContactsSyncTest {
                         ContactsContract.CommonDataKinds.Phone.STARRED,
                         ContactsContract.CommonDataKinds.Phone.PHOTO_URI,
                         ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
+                        ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
                     )
                     MatrixCursor(cols).apply {
                         systemPhoneRows.forEach { addRow(it) }
@@ -827,7 +828,7 @@ class UnansweredNoteAndContactsSyncTest {
             if (insertedName.isNotEmpty() && insertedPhone.isNotEmpty()) {
                 val nextId = (systemPhoneRows.size + 1).toLong()
                 systemPhoneRows.add(
-                    arrayOf(nextId, insertedName, insertedPhone, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, 0, null, "lk$nextId"),
+                    arrayOf(nextId, insertedName, insertedPhone, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, 0, null, "lk$nextId", 0),
                 )
             }
             return Array(operations.size) { ContentProviderResult(Uri.withAppendedPath(ContactsContract.RawContacts.CONTENT_URI, "1")) }

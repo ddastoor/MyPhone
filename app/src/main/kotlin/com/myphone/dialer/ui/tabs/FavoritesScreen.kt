@@ -87,6 +87,8 @@ fun FavoritesScreen(
     onToggleFavorite: (PhoneContact) -> Unit,
     onOpenContactDetail: (PhoneContact) -> Unit,
     modifier: Modifier = Modifier,
+    /** Calls the contact: its default number, or asks which number when it has several. */
+    onCallContact: (PhoneContact) -> Unit = { if (it.primaryNumber.isNotEmpty()) onCallNumber(it.primaryNumber) },
     upcomingMeetingDialIn: UpcomingMeetingDialIn? = null,
     onJoinMeetingDialIn: ((UpcomingMeetingDialIn) -> Unit)? = null,
     onDismissMeetingDialIn: (() -> Unit)? = null,
@@ -136,6 +138,7 @@ fun FavoritesScreen(
                         onCallNumber = onCallNumber,
                         onDismissOccasion = onDismissOccasion,
                         onSendWish = onSendOccasionWish,
+                        onCallContact = onCallContact,
                     )
                 }
             }
@@ -233,9 +236,7 @@ fun FavoritesScreen(
                                 occasionLabel = remember(contact, occasionToday) {
                                     ContactOccasionEvaluator.evaluateContact(contact, occasionToday)?.label
                                 },
-                                onCall = {
-                                    if (contact.primaryNumber.isNotEmpty()) onCallNumber(contact.primaryNumber)
-                                },
+                                onCall = { onCallContact(contact) },
                                 onOpenDetails = { onOpenContactDetail(contact) },
                                 modifier = Modifier.weight(1f),
                             )
@@ -322,7 +323,7 @@ fun FavoritesScreen(
                                         }
                                     }
                                     FilledTonalIconButton(
-                                        onClick = { onCallNumber(contact.primaryNumber) },
+                                        onClick = { onCallContact(contact) },
                                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                                             contentColor = MaterialTheme.colorScheme.primary,

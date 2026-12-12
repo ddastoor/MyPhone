@@ -60,6 +60,8 @@ data class ContactsSyncStatus(
 data class ContactPhone(
     val number: String,
     val label: String = "Mobile",
+    /** The contact's default number (Android's "super primary" phone): calling the contact uses it. */
+    val isDefault: Boolean = false,
 )
 
 data class PhoneContact(
@@ -83,6 +85,10 @@ data class PhoneContact(
 ) {
     val primaryNumber: String
         get() = phones.firstOrNull()?.number.orEmpty()
+
+    /** The number calls to this contact go to without asking, if one is set. */
+    val defaultPhone: ContactPhone?
+        get() = phones.firstOrNull { it.isDefault }
 
     fun toSearchable(): SearchableContact = SearchableContact(
         id = id,
@@ -830,6 +836,95 @@ class ContactsRepository(
         refresh()
     }
 
+    /**
+     * Makes [number] the contact's default number: Android's "super primary" phone, the same flag
+     * Google Contacts and other dialers use, so the choice syncs with the contact. Calls to the
+     * contact then go straight to it. Returns false without contacts write access or when the
+     * number isn't on the contact.
+     */
+    fun setDefaultNumber(contact: PhoneContact, number: String): Boolean {
+        if (contact.isLocalOnly || !hasWriteContactsPermission()) return false
+        val wanted = PhoneNumberNormalizer.sanitizeIncomingHandle(number)
+        val rows = phoneDataRows(contact.id)
+        val matching = rows.filter { PhoneNumberNormalizer.sanitizeIncomingHandle(it.number) == wanted }
+        if (matching.isEmpty()) return false
+        // The same number can sit on several linked raw contacts (Google, WhatsApp): mark the copy in
+        // the account MyPhone edits.
+        val editableRaw = editableRawContactId(contact.id)
+        val target = matching.firstOrNull { it.rawContactId == editableRaw } ?: matching.first()
+        val ok = runCatchingLogged {
+            rows.filter { it.dataId != target.dataId && it.isSuperPrimary }.forEach { clearPrimaryFlags(it.dataId) }
+            val values = ContentValues().apply {
+                put(ContactsContract.Data.IS_PRIMARY, 1)
+                put(ContactsContract.Data.IS_SUPER_PRIMARY, 1)
+            }
+            context.contentResolver.update(
+                ContactsContract.Data.CONTENT_URI,
+                values,
+                "${ContactsContract.Data._ID} = ?",
+                arrayOf(target.dataId.toString()),
+            ) > 0
+        }.getOrDefault(false)
+        if (ok) refresh()
+        return ok
+    }
+
+    /** Removes the contact's default number, so calling the contact asks which number again. */
+    fun clearDefaultNumber(contact: PhoneContact): Boolean {
+        if (contact.isLocalOnly || !hasWriteContactsPermission()) return false
+        val ok = runCatchingLogged {
+            phoneDataRows(contact.id).filter { it.isSuperPrimary || it.isPrimary }.forEach { clearPrimaryFlags(it.dataId) }
+            true
+        }.getOrDefault(false)
+        if (ok) refresh()
+        return ok
+    }
+
+    private fun clearPrimaryFlags(dataId: Long) {
+        val values = ContentValues().apply {
+            put(ContactsContract.Data.IS_PRIMARY, 0)
+            put(ContactsContract.Data.IS_SUPER_PRIMARY, 0)
+        }
+        context.contentResolver.update(
+            ContactsContract.Data.CONTENT_URI,
+            values,
+            "${ContactsContract.Data._ID} = ?",
+            arrayOf(dataId.toString()),
+        )
+    }
+
+    private data class PhoneDataRow(
+        val dataId: Long,
+        val rawContactId: Long,
+        val number: String,
+        val isPrimary: Boolean,
+        val isSuperPrimary: Boolean,
+    )
+
+    private fun phoneDataRows(contactId: Long): List<PhoneDataRow> = runCatchingLogged {
+        context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(
+                ContactsContract.Data._ID,
+                ContactsContract.Data.RAW_CONTACT_ID,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.Data.IS_PRIMARY,
+                ContactsContract.Data.IS_SUPER_PRIMARY,
+            ),
+            "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
+            arrayOf(contactId.toString(), ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE),
+            "${ContactsContract.Data._ID} ASC",
+        )?.use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val number = c.getString(2)?.trim().orEmpty()
+                    if (number.isEmpty()) continue
+                    add(PhoneDataRow(c.getLong(0), c.getLong(1), number, c.getInt(3) != 0, c.getInt(4) != 0))
+                }
+            }
+        }.orEmpty()
+    }.getOrDefault(emptyList())
+
     fun deleteContact(contact: PhoneContact) {
         if (contact.isLocalOnly) {
             val localId = -contact.id
@@ -1063,6 +1158,7 @@ class ContactsRepository(
                 ContactsContract.CommonDataKinds.Phone.STARRED,
                 ContactsContract.CommonDataKinds.Phone.PHOTO_URI,
                 ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
+                ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
             )
             context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -1084,6 +1180,7 @@ class ContactsRepository(
                     val starred = cursor.getInt(5) != 0
                     val photoUri = cursor.getString(6)
                     val lookupKey = cursor.getString(7)
+                    val isDefault = cursor.getInt(8) != 0
 
                     val builder = map.getOrPut(contactId) {
                         MutableContactBuilder(
@@ -1095,11 +1192,14 @@ class ContactsRepository(
                         )
                     }
                     val normNew = PhoneNumberNormalizer.sanitizeIncomingHandle(number)
-                    if (builder.phones.none {
-                            PhoneNumberNormalizer.sanitizeIncomingHandle(it.number) == normNew
-                        }
-                    ) {
-                        builder.phones.add(ContactPhone(number = number, label = label))
+                    val sameIndex = builder.phones.indexOfFirst {
+                        PhoneNumberNormalizer.sanitizeIncomingHandle(it.number) == normNew
+                    }
+                    if (sameIndex < 0) {
+                        builder.phones.add(ContactPhone(number = number, label = label, isDefault = isDefault))
+                    } else if (isDefault) {
+                        // The same number on a linked copy (WhatsApp, a second account) is the default.
+                        builder.phones[sameIndex] = builder.phones[sameIndex].copy(isDefault = true)
                     }
                 }
             }

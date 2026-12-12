@@ -29,13 +29,25 @@ class FakeContactsProvider : ContentProvider() {
             "CREATE TABLE data (_id INTEGER PRIMARY KEY AUTOINCREMENT, raw_contact_id INTEGER, contact_id INTEGER, " +
                 "mimetype TEXT, is_primary INTEGER DEFAULT 0, is_super_primary INTEGER DEFAULT 0, $dataCols)",
         )
+        // data/phones, emails, postals: one kind of row, with the contact's name and star like the real views.
+        for ((view, mime) in listOf("phones" to PHONE, "emails" to EMAIL, "postals" to POSTAL)) {
+            db.execSQL(
+                "CREATE VIEW $view AS SELECT d.*, " +
+                    "(SELECT n.data1 FROM data n WHERE n.contact_id = d.contact_id AND n.mimetype = '$NAME' ORDER BY n._id LIMIT 1) AS display_name, " +
+                    "c.starred AS starred, NULL AS photo_uri, CAST(d.contact_id AS TEXT) AS lookup " +
+                    "FROM data d LEFT JOIN contacts c ON c._id = d.contact_id WHERE d.mimetype = '$mime'",
+            )
+        }
         return true
     }
 
     private fun table(uri: Uri): String = when (uri.pathSegments.firstOrNull()) {
         "contacts" -> "contacts"
         "raw_contacts" -> "raw_contacts"
-        "data" -> "data"
+        "data" -> when (uri.pathSegments.getOrNull(1)) {
+            "phones", "emails", "postals" -> uri.pathSegments[1]
+            else -> "data"
+        }
         else -> error("Unsupported $uri")
     }
 

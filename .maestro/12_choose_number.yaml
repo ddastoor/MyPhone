@@ -1,0 +1,48 @@
+appId: com.myphone.dialer
+tags:
+  - v147
+  - regression
+---
+# A contact with two numbers (added by run-e2e-regression.sh): calling it asks which number; a default
+# set on the contact (stored in Android's contacts database) shows on the contact and can be cleared.
+- launchApp
+- tapOn:
+    id: "nav_tab_contacts"
+- scrollUntilVisible:
+    element: "Mira Twonum E2E"
+    direction: DOWN
+    timeout: 20000
+
+# The Call button on the row asks which number.
+- tapOn: "Call Mira Twonum E2E"
+- assertVisible: "Choose number"
+- assertVisible: "Remember this choice"
+- assertVisible: ".*98765 00011.*"
+- assertVisible: ".*2600 9922.*"
+- tapOn:
+    id: "choose_number_cancel"
+- assertNotVisible: "Choose number"
+
+# Long-press a number on the contact to make it the default, then clear it.
+- tapOn: "Mira Twonum E2E"
+- scrollUntilVisible:
+    element:
+      id: "contact_default_number_hint"
+    direction: DOWN
+    timeout: 6000
+- assertVisible: "Calls to this contact ask which number.*"
+- longPressOn:
+    id: "contact_number_row_1"
+- tapOn: "Set as default"
+- extendedWaitUntil:
+    visible: "Calls to this contact use the .* number."
+    timeout: 15000
+- assertVisible:
+    id: "contact_number_default_badge_1"
+- tapOn:
+    id: "contact_clear_default_number"
+- extendedWaitUntil:
+    visible: "Calls to this contact ask which number.*"
+    timeout: 15000
+- assertNotVisible:
+    id: "contact_number_default_badge_1"

@@ -242,7 +242,7 @@ abstract class UiLayoutAuditTests {
             id = 1L,
             displayName = longName,
             phones = listOf(
-                ContactPhone("+447946095812", "Work mobile (office)"),
+                ContactPhone("+447946095812", "Work mobile (office)", isDefault = true),
                 ContactPhone("+919820011223", "Home"),
                 ContactPhone("+12025550147", "Other"),
             ),
@@ -265,6 +265,8 @@ abstract class UiLayoutAuditTests {
                     onEdit = {},
                     onBlockOrUnblock = {},
                     onDelete = {},
+                    onSetDefaultNumber = {},
+                    onClearDefaultNumber = {},
                 )
             }
         }
@@ -613,6 +615,26 @@ abstract class UiLayoutAuditTests {
             }
         }
         auditNow("Automatic backup setup")
+    }
+
+    @Test
+    fun chooseNumberDialog() {
+        val contact = PhoneContact(
+            id = 1L,
+            displayName = longName,
+            phones = listOf(
+                ContactPhone("+447946095812", "Work mobile (office)"),
+                ContactPhone("+919820011223", "Home"),
+                ContactPhone("+12025550147", "Other"),
+                ContactPhone("+912226001234", "Assistant (front desk, extension 4471)"),
+            ),
+        )
+        composeRule.setContent {
+            MyPhoneTheme(dynamicColor = false) {
+                com.myphone.dialer.ui.components.ChooseNumberDialog(contact = contact, onCall = { _, _ -> }, onDismiss = {})
+            }
+        }
+        auditNow("Choose number")
     }
 
     @Test

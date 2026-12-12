@@ -36,6 +36,10 @@ tags:
 - assertVisible: "rohan@okicici"
 - tapOn:
     id: "shared_import_save_button"
+# The save runs in the background; wait for the import dialog to close before using the tabs.
+- extendedWaitUntil:
+    notVisible: "Import Scanned Contact"
+    timeout: 15000
 
 # Verify Rohan Desai saved in Contacts, open Contact Detail Sheet, and set a Callback Reminder (without Calendar)
 - tapOn:

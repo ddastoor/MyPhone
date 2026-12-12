@@ -1226,6 +1226,76 @@ fun MainPhoneScreen(
         }
     }
 
+    // Calling a contact with several numbers asks which one (unless one is the contact's default).
+    // Kept by id so the question survives rotation.
+    var chooseNumberForId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var chooseNumberForObject by remember { mutableStateOf<PhoneContact?>(null) }
+    // Setting or clearing a contact's default number writes to the contact: ask for contacts write
+    // access first when it's missing, then run the step with the answer.
+    var afterContactsWriteAccess by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val contactsWriteAccessLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val next = afterContactsWriteAccess
+        afterContactsWriteAccess = null
+        next?.invoke(granted)
+    }
+
+    fun withContactsWriteAccess(action: (granted: Boolean) -> Unit) {
+        val hasAccess = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (hasAccess) {
+            action(true)
+        } else {
+            afterContactsWriteAccess = action
+            contactsWriteAccessLauncher.launch(Manifest.permission.WRITE_CONTACTS)
+        }
+    }
+
+    /** Saves [phone] as the contact's default number; [callAfter]: it was picked to place a call (placed either way). */
+    fun saveDefaultNumber(contact: PhoneContact, phone: com.myphone.dialer.data.ContactPhone, callAfter: Boolean) {
+        withContactsWriteAccess { granted ->
+            if (granted) {
+                viewModel.setDefaultNumber(contact, phone)
+            } else {
+                Toast.makeText(context, "Couldn't save the default number: MyPhone needs contacts access", Toast.LENGTH_LONG).show()
+            }
+            if (callAfter) placeCall(phone.number)
+        }
+    }
+
+    fun clearDefaultNumber(contact: PhoneContact) {
+        withContactsWriteAccess { granted ->
+            if (granted) {
+                viewModel.clearDefaultNumber(contact)
+            } else {
+                Toast.makeText(context, "Couldn't clear the default number: MyPhone needs contacts access", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun callContact(contact: PhoneContact) {
+        when (val target = com.myphone.dialer.ui.components.contactCallTarget(contact)) {
+            is com.myphone.dialer.ui.components.ContactCallTarget.Direct -> placeCallGuarded(target.number)
+            is com.myphone.dialer.ui.components.ContactCallTarget.Choose -> {
+                chooseNumberForObject = contact
+                chooseNumberForId = contact.id
+            }
+            com.myphone.dialer.ui.components.ContactCallTarget.NoNumber -> Unit
+        }
+    }
+
+    /** A number picked in "Choose number": the pick itself confirms the call (no accidental-dial guard). */
+    fun callChosenNumber(contact: PhoneContact, phone: com.myphone.dialer.data.ContactPhone, rememberChoice: Boolean) {
+        chooseNumberForId = null
+        if (!rememberChoice || contact.isLocalOnly) {
+            placeCall(phone.number)
+        } else {
+            // Without contacts write access, ask first; the call follows the answer either way.
+            saveDefaultNumber(contact, phone, callAfter = true)
+        }
+    }
+
     /** Flash call: rings them briefly and hangs up by itself (a "give me a missed call"). */
     fun flashCall(number: String) {
         if (number.isBlank() || PhoneNumberNormalizer.isEmergencyNumber(number)) return
@@ -1523,6 +1593,17 @@ fun MainPhoneScreen(
         }
         missedClearLifecycle.lifecycle.addObserver(observer)
         onDispose { missedClearLifecycle.lifecycle.removeObserver(observer) }
+    }
+
+    // Latest copy from the contacts list; the tapped contact if it isn't there (or after rotation, by id).
+    chooseNumberForId?.let { id ->
+        contacts.firstOrNull { it.id == id } ?: chooseNumberForObject?.takeIf { it.id == id }
+    }?.let { contact ->
+        com.myphone.dialer.ui.components.ChooseNumberDialog(
+            contact = contact,
+            onCall = { phone, rememberChoice -> callChosenNumber(contact, phone, rememberChoice) },
+            onDismiss = { chooseNumberForId = null },
+        )
     }
 
     pendingNoSignalCall?.let { pending ->
@@ -3020,6 +3101,7 @@ fun MainPhoneScreen(
                                     isPaymentLedgerLocked = isPaymentSearchLocked,
                                     // Search rows are tapped to read them; route through the accidental-dial guard.
                                     onCallNumber = ::placeCallGuarded,
+                                    onCallContact = ::callContact,
                                     onOpenContact = { selectContactForDetail(it) },
                                     onTogglePlayVoiceNote = { memo ->
                                         openProtectedHub(
@@ -3138,6 +3220,7 @@ fun MainPhoneScreen(
                                             contacts = contacts,
                                             frequentContacts = frequentContacts,
                                             onCallNumber = ::placeCallGuarded,
+                                            onCallContact = ::callContact,
                                             onToggleFavorite = viewModel::toggleFavorite,
                                             onOpenContactDetail = { selectContactForDetail(it) },
                                             defaultCountryIso = defaultCountryIso,
@@ -3312,6 +3395,7 @@ fun MainPhoneScreen(
                                             },
                                             onOpenContactDetail = { selectContactForDetail(it) },
                                             onCallNumber = ::placeCallGuarded,
+                                            onCallContact = ::callContact,
                                             contactTagsByPhoneKey = contactTags,
                                             availableTags = availableTags,
                                             selectedTagFilter = selectedTagFilter,
@@ -3622,6 +3706,13 @@ fun MainPhoneScreen(
                 viewModel.deleteContact(freshContact)
                 selectContactForDetail(null)
             },
+            // The default number is stored on the Android contact; on-device-only contacts have one number.
+            onSetDefaultNumber = if (freshContact.isLocalOnly) {
+                null
+            } else {
+                { phone -> saveDefaultNumber(freshContact, phone, callAfter = false) }
+            },
+            onClearDefaultNumber = if (freshContact.isLocalOnly) null else { { clearDefaultNumber(freshContact) } },
             ivrShortcuts = contactShortcuts,
             onSaveIvrShortcut = viewModel::saveIvrShortcut,
             onDeleteIvrShortcut = viewModel::deleteIvrShortcut,
@@ -5270,6 +5361,8 @@ internal fun SearchResultsOverlay(
     isPaymentLedgerLocked: Boolean = false,
     onCallNumber: (String) -> Unit,
     onOpenContact: (PhoneContact) -> Unit,
+    /** Calls the contact: its default number, or asks which number when it has several. */
+    onCallContact: (PhoneContact) -> Unit = { onCallNumber(it.primaryNumber) },
     onTogglePlayVoiceNote: ((VoiceCallNote) -> Unit)? = null,
     onUnlockVoiceMemos: (() -> Unit)? = null,
     onOpenPaymentLedger: (() -> Unit)? = null,
@@ -5425,7 +5518,18 @@ internal fun SearchResultsOverlay(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = { onCallNumber(contact.primaryNumber) }) {
+                        IconButton(
+                            onClick = {
+                                // Typed digits that match one of the contact's numbers call that number.
+                                val typedDigits = query.filter(Char::isDigit)
+                                val typedPhone = if (typedDigits.length >= 3) {
+                                    contact.phones.firstOrNull { it.number.filter(Char::isDigit).contains(typedDigits) }
+                                } else {
+                                    null
+                                }
+                                if (typedPhone != null) onCallNumber(typedPhone.number) else onCallContact(contact)
+                            },
+                        ) {
                             Icon(
                                 Icons.Rounded.Call,
                                 contentDescription = "Call",
