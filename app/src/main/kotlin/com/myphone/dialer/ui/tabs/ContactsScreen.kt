@@ -595,7 +595,9 @@ fun ContactDetailSheet(
             ?: ""
     }
 
-    val tzGuard = remember(contact.primaryNumber, defaultCountryIso, userZoneId, nowMillisProvider()) {
+    // Keyed on the minute, not the millisecond: worked out once per minute, not on every redraw.
+    val nowMinute = nowMillisProvider() / 60_000L
+    val tzGuard = remember(contact.primaryNumber, defaultCountryIso, userZoneId, nowMinute) {
         CountryTimeZoneResolver.evaluateForNumber(
             rawNumber = contact.primaryNumber,
             defaultCountryIso = defaultCountryIso,
