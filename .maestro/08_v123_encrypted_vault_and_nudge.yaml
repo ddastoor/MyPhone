@@ -48,10 +48,7 @@ tags:
 - tapOn:
     id: "drive_hub_passphrase_input"
 - inputText: "short"
-# Close the keyboard with the fields' own keys (Next, then Done), not Back: Back closes the
-# dialog when the keyboard is already hidden.
-- pressKey: Enter
-- pressKey: Enter
+# The keyboard may stay up: the steps below scroll the dialog, which works either way.
 - scrollUntilVisible:
     element:
       id: "drive_hub_validation_error"
@@ -68,8 +65,15 @@ tags:
     id: "drive_hub_save_saf_button"
 - assertVisible:
     id: "drive_hub_restore_button"
-- tapOn:
-    id: "drive_hub_close_button"
+# Close: Back hides the keyboard if it's up, a second Back (only if needed) closes the dialog.
+# (The Close button can sit under the keyboard on a small screen.)
+- pressKey: back
+- runFlow:
+    when:
+      visible:
+        id: "google_drive_backup_hub_dialog"
+    commands:
+      - pressKey: back
 - assertNotVisible:
     id: "google_drive_backup_hub_dialog"
 - tapOn: "Back"
