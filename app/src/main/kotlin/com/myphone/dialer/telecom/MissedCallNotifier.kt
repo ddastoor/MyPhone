@@ -1,16 +1,19 @@
 package com.myphone.dialer.telecom
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.telecom.TelecomManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 import com.myphone.dialer.MainActivity
 import com.myphone.dialer.MyPhoneApplication
 import com.myphone.dialer.R
@@ -29,6 +32,7 @@ import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 object MissedCallNotifier {
 
     const val NOTIFICATION_ID = 400_001
+    const val REPLY_FAILED_NOTIFICATION_ID = 400_011
     const val ACTION_REPLY = "com.myphone.dialer.action.MISSED_CALL_REPLY"
     const val ACTION_REMIND = "com.myphone.dialer.action.MISSED_CALL_REMIND"
     const val EXTRA_NUMBER = "com.myphone.dialer.extra.MISSED_CALL_NUMBER"
@@ -124,12 +128,22 @@ object MissedCallNotifier {
                 Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
+            // Inline reply only when MyPhone may send the SMS itself; otherwise "Message" opens the
+            // SMS app (a notification action may open an app; a background receiver may not).
+            val canSendSms = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
+                PackageManager.PERMISSION_GRANTED
             val reply = PendingIntent.getBroadcast(
                 context,
                 NOTIFICATION_ID + 2,
                 actionIntent(context, ACTION_REPLY, number, summary.latestName),
                 // Mutable: Android fills in the typed reply.
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            val openSms = PendingIntent.getActivity(
+                context,
+                NOTIFICATION_ID + 4,
+                Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val remind = PendingIntent.getBroadcast(
                 context,
@@ -141,15 +155,47 @@ object MissedCallNotifier {
             builder
                 .addAction(0, "Call back", callBack)
                 .addAction(
-                    NotificationCompat.Action.Builder(0, "Message", reply)
-                        .addRemoteInput(replyInput)
-                        .setAllowGeneratedReplies(true)
-                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
-                        .build(),
+                    if (canSendSms) {
+                        NotificationCompat.Action.Builder(0, "Message", reply)
+                            .addRemoteInput(replyInput)
+                            .setAllowGeneratedReplies(true)
+                            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                            .build()
+                    } else {
+                        NotificationCompat.Action.Builder(0, "Message", openSms).build()
+                    },
                 )
                 .addAction(0, "Remind in 1h", remind)
         }
         post(context, builder.build())
+    }
+
+    /** "Couldn't send your reply": tapping it opens the SMS app with the typed text. */
+    fun showReplyFailed(context: Context, number: String, name: String?, text: String, iso: String) {
+        val sms = PreCallContextHelper.buildSmsIntent(number, text, iso)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return
+        CallNotificationManager.ensureChannels(context)
+        val open = PendingIntent.getActivity(
+            context,
+            REPLY_FAILED_NOTIFICATION_ID,
+            sms,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val who = name?.takeIf { it.isNotBlank() } ?: PhoneDisplayFormatter.formatNumberForDisplay(number)
+        val notification = NotificationCompat.Builder(context, CallNotificationManager.CHANNEL_MISSED)
+            .setSmallIcon(R.drawable.ic_phone_notification)
+            .setContentTitle("Couldn't send your reply to $who")
+            .setContentText("Tap to send it from your messages app: \"$text\"")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Tap to send it from your messages app:\n$text"))
+            .setContentIntent(open)
+            .addAction(0, "Send", open)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(REPLY_FAILED_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Notifications turned off.
+        }
     }
 
     private fun actionIntent(context: Context, action: String, number: String, name: String?) =
@@ -225,10 +271,9 @@ class MissedCallActionReceiver : BroadcastReceiver() {
                 if (text.isNotEmpty()) {
                     val sent = PreCallContextHelper.sendDirectSms(context, number, text, iso)
                     if (!sent) {
-                        // No SMS permission: open the SMS app with the reply filled in.
-                        PreCallContextHelper.buildSmsIntent(number, text, iso)?.let { sms ->
-                            runCatchingLogged { context.startActivity(sms.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        }
+                        // Couldn't send (permission revoked, no service): keep the typed text one tap
+                        // away in the SMS app. A receiver isn't allowed to open the app by itself.
+                        MissedCallNotifier.showReplyFailed(context, number, name, text, iso)
                     }
                 }
                 MissedCallNotifier.clear(context)

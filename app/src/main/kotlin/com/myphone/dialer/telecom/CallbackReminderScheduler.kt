@@ -70,7 +70,11 @@ object CallbackReminderScheduler {
         if (!forceNotify && hasAlerted(context, reminder.id, reminder.remindAtMillis)) {
             return false
         }
-        markAlerted(context, reminder.id, reminder.remindAtMillis)
+        // Only count it as delivered when the notification can actually appear. With notifications
+        // off (or this channel muted) it stays due, and MyPhone shows it when the app is opened.
+        if (canShowReminderNotification(context)) {
+            markAlerted(context, reminder.id, reminder.remindAtMillis)
+        }
         CallNotificationManager.showCallbackReminderNotification(context, reminder)
         runCatchingLogged {
             val vibrator = context.getSystemService(Vibrator::class.java)
@@ -83,6 +87,15 @@ object CallbackReminderScheduler {
         _dueReminderEvents.tryEmit(reminder)
         return true
     }
+
+    internal fun canShowReminderNotification(context: Context): Boolean = runCatchingLogged {
+        val manager = androidx.core.app.NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return@runCatchingLogged false
+        CallNotificationManager.ensureChannels(context)
+        val channel = context.getSystemService(android.app.NotificationManager::class.java)
+            ?.getNotificationChannel(CallNotificationManager.CHANNEL_REMINDERS)
+        channel == null || channel.importance != android.app.NotificationManager.IMPORTANCE_NONE
+    }.getOrDefault(true)
 
     fun schedule(context: Context, reminder: CallbackReminder): Boolean {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false

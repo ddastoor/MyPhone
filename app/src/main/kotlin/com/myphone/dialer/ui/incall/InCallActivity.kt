@@ -412,7 +412,7 @@ class InCallActivity : ComponentActivity() {
                             callTimestampMillis = prompt.callStartedAtMillis,
                         )
                     }
-                    app.container.callLogRepository.refresh()
+                    app.container.callLogRepository.requestRefresh()
                 }
                 val smsText = VoiceMessageSender.smsText(typed, route, prompt.callStartedAtMillis)
                 val smsFeedback = if (unansweredSendSms && smsText.isNotBlank()) {
@@ -514,7 +514,7 @@ class InCallActivity : ComponentActivity() {
                         noteText = trimmedBody,
                         callTimestampMillis = prompt.callStartedAtMillis,
                     )
-                    app.container.callLogRepository.refresh()
+                    app.container.callLogRepository.requestRefresh()
                 }
 
                 var whatsAppOpened = false
@@ -774,7 +774,7 @@ class InCallActivity : ComponentActivity() {
                         )
                         // Re-reading the call log is slow: keep it off the main thread while typing.
                         activityScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            app.container.callLogRepository.refresh()
+                            app.container.callLogRepository.requestRefresh()
                         }
                     },
                     callContext = if (redactPrivateContext) null else resolvedCallContext,

@@ -39,7 +39,10 @@ class PhoneCallScreeningService : CallScreeningService() {
         } else {
             null
         }
-        val (decision, response) = screenCallValues(
+        // Any failure while deciding lets the call ring: a missed block is better than a call Telecom
+        // never hears back about (or a crash that also tears down a call in progress).
+        val screened = runCatchingLogged {
+            screenCallValues(
             rawHandle = rawHandle,
             recordBlockedCall = false,
             isIncoming = isIncoming,
@@ -51,13 +54,21 @@ class PhoneCallScreeningService : CallScreeningService() {
             },
             incomingAccountId = accountId,
             incomingSimLabel = incomingSimLabel,
-        )
+            )
+        }.getOrNull()
+        if (screened == null) {
+            runCatchingLogged { respondToCall(callDetails, allowResponse()) }
+            return
+        }
+        val (decision, response) = screened
         // Answer Telecom first (it only waits a few seconds before letting the call ring), then do the
-        // audit-log bookkeeping, which refreshes the whole call log.
+        // audit-log bookkeeping, which refreshes the whole call log: off the main thread.
         respondToCall(callDetails, response)
         if (decision is BlockDecision.Blocked) {
             (application as? MyPhoneApplication)?.container?.let { container ->
-                recordBlockedCallOnce(container, rawHandle, decision)
+                Thread {
+                    runCatchingLogged { recordBlockedCallOnce(container, rawHandle, decision) }
+                }.apply { name = "screening-log" }.start()
             }
         }
     }

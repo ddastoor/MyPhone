@@ -28,6 +28,9 @@ object DialerCallController {
         rawNumber: String,
         onShowDeviceInfoDialog: ((String) -> Unit)? = null,
         isPrivateDial: Boolean = false,
+        // From a notification action or alarm (no activity in front): Android blocks starting the
+        // dialer screen there, so the fallback must report "not placed" instead of pretending.
+        fromBackground: Boolean = false,
     ): Boolean {
         val original = rawNumber.trim()
         if (original.isEmpty()) return false
@@ -130,6 +133,7 @@ object DialerCallController {
             if (emergencyLaunched) return true
         }
 
+        if (fromBackground) return false
         val dialIntent = Intent(Intent.ACTION_DIAL, uri).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }

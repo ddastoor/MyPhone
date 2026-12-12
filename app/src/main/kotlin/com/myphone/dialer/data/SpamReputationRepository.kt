@@ -24,6 +24,9 @@ class SpamReputationRepository(
     private val _reputations = MutableStateFlow<Map<String, SpamReputationRecord>>(emptyMap())
     val reputationFlow: StateFlow<Map<String, SpamReputationRecord>> = _reputations.asStateFlow()
 
+    @Volatile
+    private var loaded = false
+
     init {
         refresh()
     }
@@ -32,6 +35,7 @@ class SpamReputationRepository(
     fun refresh() {
         val records = readRecordsFromDb()
         _reputations.value = records.associateBy { it.phoneKey }
+        loaded = true
     }
 
     fun getAllRecordsSnapshot(): List<SpamReputationRecord> = readRecordsFromDb()
@@ -43,9 +47,9 @@ class SpamReputationRepository(
         if (rawNumber.isNullOrBlank()) return null
         val key = PhoneNumberNormalizer.normalizeLookupKey(rawNumber, defaultCountryIso)
         if (key.isEmpty()) return null
-        val map = _reputations.value.ifEmpty {
-            readRecordsFromDb().associateBy { it.phoneKey }
-        }
+        // Once loaded the in-memory copy is authoritative (every write refreshes it): an empty map
+        // means "no reports", not "read the table again" for every call-log row.
+        val map = if (loaded) _reputations.value else readRecordsFromDb().associateBy { it.phoneKey }
         map[key]?.let { return it }
         return map.values.firstOrNull { record ->
             PhoneNumberNormalizer.numbersMatch(record.displayNumber, rawNumber, defaultCountryIso) ||

@@ -52,7 +52,7 @@ class CallbackReminderReceiver : BroadcastReceiver() {
                 ACTION_CALL_NOW -> {
                     val reminder = repo.getReminderById(reminderId)
                     val placed = if (reminder != null && reminder.phoneNumber.isNotBlank()) {
-                        DialerCallController.placeCall(app, reminder.phoneNumber)
+                        DialerCallController.placeCall(app, reminder.phoneNumber, fromBackground = true)
                     } else {
                         false
                     }

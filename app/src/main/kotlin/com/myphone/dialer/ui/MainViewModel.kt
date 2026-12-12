@@ -87,6 +87,7 @@ import com.myphone.dialer.domain.telecom.ParsedBusinessCard
 import com.myphone.dialer.domain.telecom.SimRoutingRule
 import com.myphone.dialer.system.AppShortcutsPublisher
 import com.myphone.dialer.system.SpamShieldTileService
+import com.myphone.dialer.system.BackgroundWork
 import com.myphone.dialer.system.runCatchingLogged
 import com.myphone.dialer.telecom.CallManager
 import com.myphone.dialer.telecom.CallNotificationManager
@@ -929,18 +930,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteContact(contact: PhoneContact) {
-        container.contactsRepository.deleteContact(contact)
-        container.callLogRepository.refresh()
-        refreshSystemSurfaces()
+        viewModelScope.launch(BackgroundWork.io) {
+            container.contactsRepository.deleteContact(contact)
+            container.callLogRepository.refresh()
+            withContext(Dispatchers.Main.immediate) { refreshSystemSurfaces() }
+        }
     }
 
     // Call log actions
     fun deleteCallEntry(entry: CallLogEntry) {
-        container.callLogRepository.deleteEntry(entry)
+        deleteCallEntries(listOf(entry))
+    }
+
+    /** One delete and one Recents reload for a whole group, off the main thread. */
+    fun deleteCallEntries(entries: List<CallLogEntry>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch(BackgroundWork.io) { container.callLogRepository.deleteEntries(entries) }
     }
 
     fun clearCallHistory() {
-        container.callLogRepository.clearAll()
+        viewModelScope.launch(BackgroundWork.io) { container.callLogRepository.clearAll() }
     }
 
     // Voicemail actions
@@ -989,17 +998,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val ringingCall = CallManager.uiState.value.primaryCall?.takeIf {
             it.state == Call.STATE_RINGING || it.state == Call.STATE_SIMULATED_RINGING
         }
-        if (ringingCall != null) {
+        val appContext = getApplication<MyPhoneApplication>()
+        // Never reject an emergency callback (or a call in the window after an emergency call).
+        val emergencyRelated = ringingCall != null && (
+            CallManager.isEmergencyRelatedCall(ringingCall.id) ||
+                com.myphone.dialer.telecom.EmergencyCallGuard.shouldBypassBlocking(appContext, null, ringingCall.number)
+            )
+        if (ringingCall != null && !emergencyRelated) {
             val isSaved = container.contactsRepository.lookupDisplayName(ringingCall.number) != null
             if (evaluateTestNumber(ringingCall.number, isSavedContact = isSaved) is BlockDecision.Blocked) {
                 // Call state is owned by the main thread (Telecom callbacks); rule imports run on IO.
-                val appContext = getApplication<MyPhoneApplication>()
-                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-                    CallManager.rejectPrimaryCall(context = appContext)
-                } else {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                // Only reject the call that was checked, if it is still the one ringing.
+                val rejectIfStillRinging = {
+                    val current = CallManager.uiState.value.primaryCall
+                    if (current?.id == ringingCall.id &&
+                        (current.state == Call.STATE_RINGING || current.state == Call.STATE_SIMULATED_RINGING)
+                    ) {
                         CallManager.rejectPrimaryCall(context = appContext)
                     }
+                }
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    rejectIfStillRinging()
+                } else {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { rejectIfStillRinging() }
                 }
             }
         }
@@ -2085,7 +2106,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setContactsSyncEnabled(enabled: Boolean) {
         container.contactsRepository.setSyncConfig(enabled = enabled)
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
         viewModelScope.launch { container.settingsRepository.setContactsSyncEnabled(enabled) }
     }
 

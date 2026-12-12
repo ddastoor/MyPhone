@@ -124,7 +124,7 @@ class PhoneInCallService : InCallService() {
                 !app.container.blockedNumbersRepository.wasRecentlyBlocked(incomingHandle, windowMillis = 3_000L)
             ) {
                 app.container.blockedNumbersRepository.recordBlockedCall(incomingHandle, inCallLayerBlock)
-                app.container.callLogRepository.refresh()
+                app.container.callLogRepository.requestRefresh()
             }
             return
         }
@@ -159,8 +159,15 @@ class PhoneInCallService : InCallService() {
                 CallHapticTransitionEvaluator.triggerPulse(this, pulse)
             }
         }
-        val wasUnansweredRinging = (prevState == Call.STATE_RINGING || prevState == Call.STATE_SIMULATED_RINGING) ||
-            (removedSession != null && removedSession.wasIncoming && !removedSession.wasAnswered)
+        // Auto-replies are for calls you didn't get to: not for one you declined yourself (perhaps
+        // already with a quick-reply text).
+        val wasUnansweredRinging = removedSession?.wasRejectedLocally != true && (
+            (prevState == Call.STATE_RINGING || prevState == Call.STATE_SIMULATED_RINGING) ||
+                (removedSession != null && removedSession.wasIncoming && !removedSession.wasAnswered)
+            )
+        val replySubscriptionId = runCatchingLogged {
+            CallManager.resolveSubscriptionId(call.details?.accountHandle, this)
+        }.getOrNull()
         if (wasUnansweredRinging && app != null && settings != null &&
             settings.isStrictFocusShieldActive() && !settings.isDeliveryPassActive() &&
             settings.focusShieldAutoReplyEnabled &&
@@ -195,6 +202,7 @@ class PhoneInCallService : InCallService() {
                 isSpam = isSpam,
                 isVipContact = isVip,
                 defaultCountryIso = defaultIso,
+                subscriptionId = replySubscriptionId,
             )
         }
         // Out-of-office auto-reply: the calendar says you're away; a saved contact gets "I'm away until …".
@@ -232,6 +240,7 @@ class PhoneInCallService : InCallService() {
                     isSpam = removedSession?.spamAssessment?.isSpam == true || CallManager.isCallSpam(callId),
                     isVipContact = false,
                     defaultCountryIso = defaultIso,
+                    subscriptionId = replySubscriptionId,
                 )
             }
         }
@@ -263,6 +272,7 @@ class PhoneInCallService : InCallService() {
                 isSpam = isSpam,
                 isVipContact = false,
                 defaultCountryIso = defaultIso,
+                subscriptionId = replySubscriptionId,
             )
         }
         // Work quiet hours: a Work contact who rang silently and wasn't answered gets "Off work right now".
@@ -287,6 +297,7 @@ class PhoneInCallService : InCallService() {
                 isSpam = removedSession?.spamAssessment?.isSpam == true || CallManager.isCallSpam(callId),
                 isVipContact = false,
                 defaultCountryIso = defaultIso,
+                subscriptionId = replySubscriptionId,
             )
         }
         if (CallManager.uiState.value.primaryCall?.id == callId) {
@@ -322,7 +333,7 @@ class PhoneInCallService : InCallService() {
                         noteText = mergedNote,
                         callTimestampMillis = System.currentTimeMillis(),
                     )
-                    app.container.callLogRepository.refresh()
+                    app.container.callLogRepository.requestRefresh()
                 }
             }
         }
@@ -548,9 +559,17 @@ class PhoneInCallService : InCallService() {
         val noteMayBeSpoken = !settings.guestDialerModeEnabled && runCatchingLogged {
             getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != true
         }.getOrDefault(false)
+        // With Do Not Disturb filtering calls, Android decides whether this caller may ring; MyPhone must
+        // not speak the caller's name, auto-answer, or ring by itself over that decision. VIPs and an
+        // "Expecting a call" pass are the exceptions the user set up on purpose.
+        val dndFiltering = runCatchingLogged {
+            getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter
+        }.getOrNull().let { it != null && it != android.app.NotificationManager.INTERRUPTION_FILTER_ALL &&
+            it != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN }
+        val dndAllowsExtras = !dndFiltering || isVip || tempAllowMatch?.breakThroughSilent == true
         // Announce once the caller context (pinned note) is ready; CallManager re-runs these helpers
         // when it arrives, typically a few milliseconds after the call starts ringing.
-        if (CallManager.isCallerContextReady(primaryCall.id)) callerIdAnnouncer?.announceIfEligible(
+        if (dndAllowsExtras && CallManager.isCallerContextReady(primaryCall.id)) callerIdAnnouncer?.announceIfEligible(
             callId = primaryCall.id,
             displayName = primaryCall.displayName,
             number = primaryCall.number,
@@ -595,12 +614,6 @@ class PhoneInCallService : InCallService() {
             val ringerMode = runCatchingLogged {
                 getSystemService(AudioManager::class.java)?.ringerMode
             }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
-            // With Do Not Disturb filtering calls, Android decides whether this caller may ring; MyPhone's
-            // own looping ringtone/vibration/flash must not override that decision.
-            val dndFiltering = runCatchingLogged {
-                getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter
-            }.getOrNull().let { it != null && it != android.app.NotificationManager.INTERRUPTION_FILTER_ALL &&
-                it != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN }
             if (!dndFiltering &&
                 !customRingtoneUri.isNullOrBlank() &&
                 ringerMode == AudioManager.RINGER_MODE_NORMAL &&
@@ -621,6 +634,10 @@ class PhoneInCallService : InCallService() {
             }
         }
         val isFavoriteOrVip = (matchedContact?.isFavorite == true) || isVip
+        if (!dndAllowsExtras) {
+            headsetAutoAnswerController?.cancel("dnd")
+            return
+        }
         headsetAutoAnswerController?.evaluateAndSchedule(
             callId = primaryCall.id,
             mode = settings.headsetAutoAnswerMode,

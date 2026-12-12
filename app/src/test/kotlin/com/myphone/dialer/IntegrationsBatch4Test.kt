@@ -64,7 +64,7 @@ class IntegrationsBatch4Test {
 
     @Test
     fun `one missed call offers call back, an inline reply and a reminder`() {
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.SEND_SMS)
         MissedCallNotifier.show(app, MissedCallNotifier.summarize(1, null, listOf(missed(1, "+919820011223", "Aarav", 2)), now)!!)
         val nm = app.getSystemService(NotificationManager::class.java)
         val posted = shadowOf(nm).getNotification(MissedCallNotifier.NOTIFICATION_ID)
@@ -76,6 +76,42 @@ class IntegrationsBatch4Test {
 
         MissedCallNotifier.clear(app)
         assertNull(shadowOf(nm).getNotification(MissedCallNotifier.NOTIFICATION_ID))
+    }
+
+    @Test
+    fun `without SMS permission, Message opens the messages app instead of an inline reply`() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app).denyPermissions(Manifest.permission.SEND_SMS)
+        MissedCallNotifier.show(app, MissedCallNotifier.summarize(1, null, listOf(missed(1, "+919820011223", "Aarav", 2)), now)!!)
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val message = shadowOf(nm).getNotification(MissedCallNotifier.NOTIFICATION_ID).actions[1]
+        assertEquals("Message", message.title.toString())
+        assertNull(message.remoteInputs?.firstOrNull())
+        val opened = shadowOf(message.actionIntent).savedIntent
+        assertEquals(Intent.ACTION_SENDTO, opened.action)
+        assertTrue(opened.data.toString().endsWith("9820011223"))
+    }
+
+    @Test
+    fun `a reply that can't be sent stays one tap away instead of being lost`() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app).denyPermissions(Manifest.permission.SEND_SMS)
+        val intent = Intent(app, MissedCallActionReceiver::class.java).apply {
+            action = MissedCallNotifier.ACTION_REPLY
+            putExtra(MissedCallNotifier.EXTRA_NUMBER, "+919820011223")
+            putExtra(MissedCallNotifier.EXTRA_NAME, "Aarav")
+        }
+        RemoteInput.addResultsToIntent(
+            arrayOf(RemoteInput.Builder(MissedCallNotifier.KEY_REPLY_TEXT).build()),
+            intent,
+            Bundle().apply { putCharSequence(MissedCallNotifier.KEY_REPLY_TEXT, "Call you at 5") },
+        )
+        MissedCallActionReceiver().onReceive(app, intent)
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val failed = shadowOf(nm).getNotification(MissedCallNotifier.REPLY_FAILED_NOTIFICATION_ID)
+        assertNotNull(failed)
+        assertEquals("Couldn't send your reply to Aarav", failed.extras.getCharSequence(NotificationCompat.EXTRA_TITLE).toString())
+        assertTrue(shadowOf(failed.contentIntent).savedIntent.getStringExtra("sms_body").orEmpty().contains("Call you at 5"))
     }
 
     @Test

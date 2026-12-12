@@ -188,6 +188,8 @@ fun RecentsScreen(
     onCreateContact: (String) -> Unit,
     onBlockWithPattern: (String) -> Unit,
     onDeleteCallEntry: (CallLogEntry) -> Unit,
+    /** Deletes a whole group at once (one reload); falls back to one-by-one when not given. */
+    onDeleteCallEntries: ((List<CallLogEntry>) -> Unit)? = null,
     modifier: Modifier = Modifier,
     allCallLogs: List<CallLogEntry> = emptyList(),
     contacts: List<PhoneContact> = emptyList(),
@@ -1205,7 +1207,10 @@ fun RecentsScreen(
                             ActionPopupItem(
                                 label = "Delete",
                                 icon = Icons.Rounded.DeleteOutline,
-                                onClick = { activeActionGroup.entries.forEach(onDeleteCallEntry) },
+                                onClick = {
+                                    onDeleteCallEntries?.invoke(activeActionGroup.entries)
+                                        ?: activeActionGroup.entries.forEach(onDeleteCallEntry)
+                                },
                                 isDestructive = true,
                             ),
                         )

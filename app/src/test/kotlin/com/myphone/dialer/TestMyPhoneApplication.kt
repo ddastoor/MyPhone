@@ -19,6 +19,11 @@ import java.lang.reflect.Method
  */
 class TestMyPhoneApplication : MyPhoneApplication(), TestLifecycleApplication {
 
+    init {
+        // Tests assert on Recents right after an action: background reload requests run inline.
+        com.myphone.dialer.system.BackgroundWork.runInline = true
+    }
+
     override fun beforeTest(method: Method) = Unit
 
     override fun prepareTest(test: Any) = Unit

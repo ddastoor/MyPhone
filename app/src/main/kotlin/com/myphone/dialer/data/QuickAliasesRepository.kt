@@ -57,6 +57,9 @@ class QuickAliasesRepository(
     private val _aliases = MutableStateFlow<List<QuickAlias>>(emptyList())
     val aliasesFlow: StateFlow<List<QuickAlias>> = _aliases.asStateFlow()
 
+    @Volatile
+    private var loaded = false
+
     init {
         refresh()
     }
@@ -64,6 +67,7 @@ class QuickAliasesRepository(
     @Synchronized
     fun refresh() {
         _aliases.value = readAllFromDb()
+        loaded = true
     }
 
     fun getAllAliasesSnapshot(): List<QuickAlias> = readAllFromDb()
@@ -85,7 +89,7 @@ class QuickAliasesRepository(
         if (clean.isEmpty()) return null
         val key = PhoneNumberNormalizer.normalizeLookupKey(clean, defaultCountryIso)
             .ifEmpty { clean }
-        val aliases = _aliases.value.ifEmpty { readAllFromDb() }
+        val aliases = if (loaded) _aliases.value else readAllFromDb()
         return aliases.firstOrNull { it.phoneKey == key }
             ?: aliases.firstOrNull {
                 PhoneNumberNormalizer.numbersMatch(it.displayNumber, clean, defaultCountryIso)

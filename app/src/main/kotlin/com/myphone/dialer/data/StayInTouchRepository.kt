@@ -52,6 +52,9 @@ class StayInTouchRepository(
     private val _cadences = MutableStateFlow<Map<String, StayInTouchRecord>>(emptyMap())
     val cadencesFlow: StateFlow<Map<String, StayInTouchRecord>> = _cadences.asStateFlow()
 
+    @Volatile
+    private var loaded = false
+
     init {
         refresh()
     }
@@ -59,6 +62,7 @@ class StayInTouchRepository(
     @Synchronized
     fun refresh() {
         _cadences.value = readAllFromDb().associateBy { it.contactKey }
+        loaded = true
     }
 
     fun getCadenceForContact(
@@ -187,7 +191,7 @@ class StayInTouchRepository(
         contact: PhoneContact,
         defaultCountryIso: String,
     ): StayInTouchRecord? {
-        val map = _cadences.value.ifEmpty { readAllFromDb().associateBy { it.contactKey } }
+        val map = if (loaded) _cadences.value else readAllFromDb().associateBy { it.contactKey }
         val primaryKey = contactKeyFor(contact, defaultCountryIso)
         map[primaryKey]?.let { return it }
         for (phone in contact.phones) {

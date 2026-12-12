@@ -57,9 +57,29 @@ class CallLogRepository(
 
     private var observerRefreshJob: Job? = null
 
-    private companion object {
-        const val OBSERVER_REFRESH_DEBOUNCE_MILLIS = 250L
-        val UNANSWERED_TYPES = setOf(CallDirectionType.MISSED, CallDirectionType.REJECTED, CallDirectionType.BLOCKED)
+    companion object {
+        private const val OBSERVER_REFRESH_DEBOUNCE_MILLIS = 250L
+        private val UNANSWERED_TYPES = setOf(CallDirectionType.MISSED, CallDirectionType.REJECTED, CallDirectionType.BLOCKED)
+
+    }
+
+    private val refreshRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Reloads Recents in the background. For callers on the main thread (Telecom callbacks, button
+     * taps): they must never wait for a reload, which can take a while with a long call log, or for
+     * one already running. Requests made while one is queued are merged.
+     */
+    fun requestRefresh() {
+        if (com.myphone.dialer.system.BackgroundWork.runInline) {
+            runCatchingLogged { refresh() }
+            return
+        }
+        if (!refreshRequested.compareAndSet(false, true)) return
+        scope.launch {
+            refreshRequested.set(false)
+            runCatchingLogged { refresh() }
+        }
     }
 
     /**
@@ -118,8 +138,10 @@ class CallLogRepository(
     fun refresh() {
         ensureObserverRegistered()
         val defaultCountryIso = settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val systemEntries = if (hasReadCallLogPermission()) querySystemCallLogs() else emptyList()
-        val localEntries = readLocalCallLogs()
+        // One indexed, memoized name lookup for the whole reload (not a provider query per row).
+        val nameOf = contactsRepository.displayNameResolver()
+        val systemEntries = if (hasReadCallLogPermission()) querySystemCallLogs(nameOf) else emptyList()
+        val localEntries = readLocalCallLogs(nameOf)
         val blockedEntries = blockedNumbersRepository.getBlockedLogsSnapshot().map { blocked ->
             val reasonLabel = when (blocked.reason) {
                 BlockReason.WILDCARD_PATTERN ->
@@ -128,7 +150,7 @@ class CallLogRepository(
                 BlockReason.UNKNOWN_OR_PRIVATE -> "Blocked unknown/private"
                 BlockReason.SUSPECTED_SPAM -> "Blocked suspected spam"
             }
-            val resolvedName = contactsRepository.lookupDisplayName(blocked.rawNumber)
+            val resolvedName = nameOf(blocked.rawNumber)
             CallLogEntry(
                 id = -1_000_000L - blocked.id,
                 number = blocked.rawNumber,
@@ -242,8 +264,10 @@ class CallLogRepository(
 
     fun readRawIncomingCandidates(): List<CallLogEntry> {
         val defaultCountryIso = settingsRepository?.resolveDefaultCountryIso() ?: "US"
-        val systemEntries = if (hasReadCallLogPermission()) querySystemCallLogs() else emptyList()
-        val localEntries = readLocalCallLogs()
+        // One indexed, memoized name lookup for the whole reload (not a provider query per row).
+        val nameOf = contactsRepository.displayNameResolver()
+        val systemEntries = if (hasReadCallLogPermission()) querySystemCallLogs(nameOf) else emptyList()
+        val localEntries = readLocalCallLogs(nameOf)
         val deduped = deduplicateSystemAndLocal(
             systemEntries = systemEntries,
             localEntries = localEntries,
@@ -373,7 +397,7 @@ class CallLogRepository(
     }
 
     fun schedulePostDisconnectRefresh() {
-        runCatchingLogged { refresh() }
+        requestRefresh()
         if (!hasReadCallLogPermission()) return
         postDisconnectRefreshJob?.cancel()
         postDisconnectRefreshJob = scope.launch {
@@ -746,7 +770,7 @@ class CallLogRepository(
         refresh()
     }
 
-    private fun querySystemCallLogs(): List<CallLogEntry> {
+    private fun querySystemCallLogs(nameOf: (String?) -> String?): List<CallLogEntry> {
         return runCatchingLogged {
             val list = mutableListOf<CallLogEntry>()
             val telecomManager = context.getSystemService(TelecomManager::class.java)
@@ -777,7 +801,7 @@ class CallLogRepository(
                     val id = cursor.getLong(0)
                     val number = cursor.getString(1)?.trim().orEmpty().ifEmpty { "Unknown" }
                     val cachedName = cursor.getString(2)?.takeIf { it.isNotBlank() }
-                        ?: contactsRepository.lookupDisplayName(number)
+                        ?: nameOf(number)
                     val rawType = cursor.getInt(3)
                     val directionType = mapSystemType(rawType)
                     val date = cursor.getLong(4)
@@ -834,7 +858,7 @@ class CallLogRepository(
         return resolved
     }
 
-    private fun readLocalCallLogs(): List<CallLogEntry> {
+    private fun readLocalCallLogs(nameOf: (String?) -> String?): List<CallLogEntry> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<CallLogEntry>()
         db.rawQuery(
@@ -853,7 +877,7 @@ class CallLogRepository(
                 val type = CallDirectionType.entries.firstOrNull { it.name == typeName }
                     ?: CallDirectionType.OUTGOING
                 val cachedName = cursor.getString(2)?.takeIf { it.isNotBlank() }
-                    ?: contactsRepository.lookupDisplayName(number)
+                    ?: nameOf(number)
                 list.add(
                     CallLogEntry(
                         id = -id,

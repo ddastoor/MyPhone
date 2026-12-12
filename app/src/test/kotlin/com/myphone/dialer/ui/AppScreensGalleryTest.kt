@@ -36,6 +36,25 @@ class AppScreensGalleryTest {
         compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f),
     )
 
+    private var savedZone: java.util.TimeZone? = null
+
+    /**
+     * The seeded calls are a few hours before "now": pin the local time to 18:xx so they always fall
+     * in "Today" (at 3 AM most of them would be "Yesterday" and the screenshots would differ).
+     */
+    @org.junit.Before
+    fun pinLocalTimeToEvening() {
+        savedZone = java.util.TimeZone.getDefault()
+        val utcHour = java.time.Instant.now().atZone(java.time.ZoneOffset.UTC).hour
+        val offsetHours = ((18 - utcHour + 12).mod(24)) - 12
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(java.time.ZoneOffset.ofHours(offsetHours)))
+    }
+
+    @org.junit.After
+    fun restoreTimeZone() {
+        savedZone?.let { java.util.TimeZone.setDefault(it) }
+    }
+
     private fun screenshotPath(fileName: String): String {
         val baseDir = if (File("app/src/test").exists()) File("app/src/test/screenshots") else File("src/test/screenshots")
         baseDir.mkdirs()

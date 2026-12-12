@@ -320,6 +320,7 @@ class ContactsRepository(
         _contacts.value = (systemContacts + localContacts).sortedBy {
             it.displayName.lowercase(Locale.ROOT)
         }
+        systemContactsLoaded = syncEnabled && hasRead
         val discoveredAccounts = if (syncEnabled && hasRead) discoverSystemContactAccounts() else emptyList()
         val (activeName, activeType) = resolveTargetSyncAccount(discoveredAccounts)
         val isDeviceOverride = preferredAccountName == DEVICE_ONLY_ACCOUNT_SENTINEL
@@ -511,6 +512,44 @@ class ContactsRepository(
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         }.getOrNull()
+    }
+
+    /** True once the address book has been read into [contactsFlow] (so a miss there is a real miss). */
+    @Volatile
+    private var systemContactsLoaded = false
+
+    /**
+     * Name lookup for many numbers at once (a call-log reload): local and saved contacts are indexed
+     * once and each number is resolved once. Asking Android's contacts provider number by number
+     * (what [lookupDisplayName] does) only happens before the address book has been loaded.
+     */
+    fun displayNameResolver(nowMillis: Long = nowProvider()): (String?) -> String? {
+        val index = HashMap<String, String>()
+        fun addContact(contact: PhoneContact) {
+            contact.phones.forEach { phone ->
+                PhoneNumberNormalizer.expandMatchCandidates(raw = phone.number, patternStartsWithPlus = false)
+                    .forEach { key -> index.putIfAbsent(key, contact.displayName) }
+            }
+        }
+        // Same precedence as lookupDisplayName: active local contacts first, then saved contacts.
+        readLocalContacts(nowMillis = nowMillis, includeExpired = false).forEach(::addContact)
+        _contacts.value
+            .filter { it.expiresAtMillis == null || nowMillis < it.expiresAtMillis }
+            .forEach(::addContact)
+        val askProvider = !systemContactsLoaded
+        val memo = HashMap<String, String?>()
+        return { raw ->
+            val sanitized = PhoneNumberNormalizer.sanitizeIncomingHandle(raw)
+            if (sanitized.isEmpty()) {
+                null
+            } else {
+                memo.getOrPut(sanitized) {
+                    PhoneNumberNormalizer.expandMatchCandidates(raw = sanitized, patternStartsWithPlus = false)
+                        .firstNotNullOfOrNull { index[it] }
+                        ?: if (askProvider) lookupDisplayName(sanitized, nowMillis) else null
+                }
+            }
+        }
     }
 
     fun lookupContactByNumber(rawNumber: String?, nowMillis: Long = nowProvider()): PhoneContact? {

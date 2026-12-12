@@ -55,6 +55,8 @@ object FocusShieldReplyHelper {
         defaultCountryIso: String = "US",
         directSendHook: ((number: String, message: String) -> Boolean)? = null,
         nowMillis: Long = System.currentTimeMillis(),
+        // The SIM that received the call: the reply comes from the number they called.
+        subscriptionId: Int? = null,
     ): FocusShieldReplyResult? {
         val number = rawNumber?.trim().orEmpty()
         if (number.isEmpty()) return null
@@ -90,8 +92,11 @@ object FocusShieldReplyHelper {
             ) == PackageManager.PERMISSION_GRANTED
             if (hasSendSms) {
                 runCatchingLogged {
-                    val smsManager = context.getSystemService(SmsManager::class.java)
+                    val baseManager = context.getSystemService(SmsManager::class.java)
                         ?: @Suppress("DEPRECATION") SmsManager.getDefault()
+                    val smsManager = subscriptionId?.takeIf { it >= 0 }
+                        ?.let { id -> runCatching { baseManager.createForSubscriptionId(id) }.getOrNull() }
+                        ?: baseManager
                     // A failed send (no signal, no SMS SIM picked) posts a "tap to send" notification.
                     smsManager.sendTextMessage(
                         number,

@@ -1046,6 +1046,8 @@ class BlockedNumbersRepository(
 
     companion object {
         const val EXPECTED_FROM_CALENDAR_REASON = "Expected: in today's calendar"
+        private const val SYSTEM_BLOCKS_PREFS = "system_blocked_numbers"
+        private const val KEY_SYSTEM_BLOCKS_OWNED = "added_by_myphone"
         const val DEFAULT_EXPORT_FILENAME = "myphone-block-rules.json"
         const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
         private val RETROACTIVE_INCOMING_TYPES = setOf(
@@ -1092,19 +1094,51 @@ class BlockedNumbersRepository(
         return true
     }
 
+    /**
+     * Android's blocked-numbers list is shared with Messages and the system Settings. MyPhone adds an
+     * exact rule's number there (so it's blocked even before MyPhone runs) and only ever removes the
+     * numbers it added itself: a number you blocked in Messages or Settings stays blocked.
+     */
     private fun syncExactNumberToSystem(normalizedNumber: String, block: Boolean) {
         runCatchingLogged {
             if (!DefaultDialerHelper.isDefaultDialer(context)) return
             if (!BlockedNumberContract.canCurrentUserBlockNumbers(context)) return
+            val owned = systemBlocksOwnedByMyPhone()
             if (block) {
+                if (normalizedNumber in owned) {
+                    if (BlockedNumberContract.isBlocked(context, normalizedNumber)) return
+                } else if (BlockedNumberContract.isBlocked(context, normalizedNumber)) {
+                    return // Already on the list, put there by the user or another app: not ours to manage.
+                }
                 val values = ContentValues().apply {
                     put(BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, normalizedNumber)
                 }
                 context.contentResolver.insert(BlockedNumberContract.BlockedNumbers.CONTENT_URI, values)
-            } else {
+                saveSystemBlocksOwned(owned + normalizedNumber)
+            } else if (normalizedNumber in owned) {
                 BlockedNumberContract.unblock(context, normalizedNumber)
+                saveSystemBlocksOwned(owned - normalizedNumber)
             }
         }
+    }
+
+    private val ownedPrefs by lazy { context.getSharedPreferences(SYSTEM_BLOCKS_PREFS, Context.MODE_PRIVATE) }
+
+    /**
+     * Numbers MyPhone put on Android's list. Before this was tracked MyPhone added every enabled
+     * exact rule there, so the first time it is read it starts from the exact rules MyPhone has.
+     */
+    @Synchronized
+    private fun systemBlocksOwnedByMyPhone(): Set<String> {
+        ownedPrefs.getStringSet(KEY_SYSTEM_BLOCKS_OWNED, null)?.let { return it.toSet() }
+        val seeded = readRulesFromDb().filter { it.kind == RuleKind.EXACT }.map { it.normalizedPattern }.toSet()
+        saveSystemBlocksOwned(seeded)
+        return seeded
+    }
+
+    @Synchronized
+    private fun saveSystemBlocksOwned(numbers: Set<String>) {
+        ownedPrefs.edit().putStringSet(KEY_SYSTEM_BLOCKS_OWNED, numbers.toSet()).apply()
     }
 
     private fun findRuleById(id: Long): BlockRule? =

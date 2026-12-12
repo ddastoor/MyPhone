@@ -166,6 +166,9 @@ open class MyPhoneApplication : Application() {
             // A force-stop (or an OEM battery cleaner) cancels every scheduled job, even persisted
             // ones: put the weekly backup back whenever MyPhone starts (any call starts it too).
             runCatchingLogged { com.myphone.dialer.system.AutoBackup.ensureScheduled(this@MyPhoneApplication) }
+            // A temporary allow pass that expired while MyPhone wasn't running: its number goes back
+            // on Android's block list.
+            runCatchingLogged { container.blockedNumbersRepository.reconcileSystemBlockedNumbers() }
         }
     }
 

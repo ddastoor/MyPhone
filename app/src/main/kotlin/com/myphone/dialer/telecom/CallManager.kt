@@ -1332,7 +1332,7 @@ object CallManager {
         }
     }
 
-    private fun resolveSubscriptionId(handle: PhoneAccountHandle?, context: Context): Int? {
+    internal fun resolveSubscriptionId(handle: PhoneAccountHandle?, context: Context): Int? {
         if (handle == null) return null
         // Android 11+ maps a call's phone account to its SIM directly; the account id is an ICCID on
         // many phones, which apps can no longer read from SubscriptionInfo.

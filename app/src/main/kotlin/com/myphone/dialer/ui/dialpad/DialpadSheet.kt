@@ -502,9 +502,9 @@ fun DialpadSheet(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
                     border = myPhoneSubtleBorder(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)),
+                    // No height cap: at large font sizes the banner grows instead of cutting its text.
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 36.dp)
                         .testTag("dialpad_timezone_guard_banner"),
                 ) {
                     Row(
@@ -543,8 +543,9 @@ fun DialpadSheet(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            // Grows with large font sizes instead of cutting the label off.
                             modifier = Modifier
-                                .heightIn(max = 30.dp)
+                                .heightIn(min = 30.dp)
                                 .testTag("timezone_set_morning_alarm_button"),
                         ) {
                             Text(
