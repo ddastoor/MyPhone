@@ -358,8 +358,6 @@ fun MainPhoneScreen(
     val recordingVoiceTargetCallTimestamp by viewModel.recordingVoiceTargetCallTimestampMillis.collectAsStateWithLifecycle()
     val recordingVoiceSeconds by viewModel.recordingVoiceSeconds.collectAsStateWithLifecycle()
     val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsStateWithLifecycle()
-    val contactHygieneReport by viewModel.contactHygieneReport.collectAsStateWithLifecycle()
-    val callInsightsReport by viewModel.callInsightsReport.collectAsStateWithLifecycle()
     val isDefaultDialer by viewModel.isDefaultDialer.collectAsStateWithLifecycle()
     val isCallScreeningHeld by viewModel.isCallScreeningHeld.collectAsStateWithLifecycle()
     val prefillRulePattern by viewModel.prefillRulePattern.collectAsStateWithLifecycle()
@@ -1726,6 +1724,8 @@ fun MainPhoneScreen(
             }
 
             SubDestination.SETTINGS -> {
+                // Collected only while Settings is open: the cleanup report re-parses every contact.
+                val contactHygieneReport by viewModel.contactHygieneReport.collectAsStateWithLifecycle()
                 SettingsScreen(
                     settings = settings,
                     isDefaultDialer = isDefaultDialer,
@@ -2029,6 +2029,8 @@ fun MainPhoneScreen(
 
             SubDestination.CALL_INSIGHTS -> {
                 SecureWindowEffect(enabled = settings.biometricLockCallInsights)
+                // Collected only while Call insights is open: it recomputes on every call-log change.
+                val callInsightsReport by viewModel.callInsightsReport.collectAsStateWithLifecycle()
                 CallInsightsScreen(
                     report = callInsightsReport,
                     onCallNumber = ::placeCallGuarded,

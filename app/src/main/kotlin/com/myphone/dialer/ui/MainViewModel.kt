@@ -243,7 +243,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
         // libphonenumber parsing for every contact: off the main thread.
-        .flowOn(Dispatchers.Default)
+        .flowOn(BackgroundWork.cpu)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactHygieneReport())
 
     val inCallState: StateFlow<InCallUiState> = CallManager.uiState
@@ -576,7 +576,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             defaultCountryIso = container.settingsRepository.resolveDefaultCountryIso(),
         )
     }
-        .flowOn(Dispatchers.Default)
+        .flowOn(BackgroundWork.cpu)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallInsightsReport())
 
     private val refreshAllLock = Any()

@@ -61,6 +61,7 @@ import androidx.core.content.FileProvider
 import com.myphone.dialer.data.PhotoNotesStore
 import com.myphone.dialer.system.runCatchingLogged
 import com.myphone.dialer.ui.theme.SectionOverlineStyle
+import com.myphone.dialer.system.BackgroundWork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,7 +83,7 @@ fun CallPhotoNotesSection(
     var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<File?>(null) }
     val photos by produceState(emptyList<File>(), number, callTimestampMillis, version) {
-        value = withContext(Dispatchers.IO) { PhotoNotesStore.photosFor(context, number, callTimestampMillis) }
+        value = withContext(BackgroundWork.io) { PhotoNotesStore.photosFor(context, number, callTimestampMillis) }
     }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val file = pendingCapturePath?.let(::File)
@@ -177,7 +178,8 @@ fun CallPhotoNotesSection(
 @Composable
 private fun PhotoThumb(file: File, onClick: () -> Unit) {
     val bitmap by produceState<Bitmap?>(null, file) {
-        value = withContext(Dispatchers.IO) { PhotoNotesStore.thumbnail(file) }
+        // BackgroundWork.io: IO on phones, inline in tests (screenshots then always show the photos).
+        value = withContext(BackgroundWork.io) { PhotoNotesStore.thumbnail(file) }
     }
     Box(
         modifier = Modifier
