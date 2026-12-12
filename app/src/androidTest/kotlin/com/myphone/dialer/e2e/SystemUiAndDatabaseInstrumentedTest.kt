@@ -86,7 +86,12 @@ class SystemUiAndDatabaseInstrumentedTest {
             val wait = device.findObject(By.res("android:id/aerr_wait"))
                 ?: device.findObject(By.text("Wait")).takeIf { device.hasObject(By.textContains("isn't responding")) }
                 ?: return
-            wait.click()
+            // The dialog can close by itself between finding the button and tapping it.
+            try {
+                wait.click()
+            } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                return
+            }
             device.waitForIdle(1_000L)
         }
     }

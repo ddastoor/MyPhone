@@ -98,6 +98,12 @@ tags:
 - assertVisible: "Confirm Friday slot"
 - tapOn: "Done"
 
+# The sheet can settle at a different scroll position after the dialog closes.
+- scrollUntilVisible:
+    element:
+      id: "contact_call_prefs_button"
+    direction: DOWN
+    timeout: 6000
 - tapOn:
     id: "contact_call_prefs_button"
 - assertVisible:
