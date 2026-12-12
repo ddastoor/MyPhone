@@ -24,9 +24,29 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        for (appWidgetId in appWidgetIds) {
-            val views = buildRemoteViews(context)
-            runCatchingLogged { appWidgetManager.updateAppWidget(appWidgetId, views) }
+        // Off the main thread: a widget update can start MyPhone cold, and favorites come from the
+        // contacts list, which has to be loaded first (else the widget would show none).
+        val appContext = context.applicationContext
+        val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
+        val work = {
+            (appContext as? MyPhoneApplication)?.container?.let { c ->
+                runCatchingLogged { c.contactsRepository.ensureLoaded() }
+            }
+            val views = buildRemoteViews(appContext)
+            for (appWidgetId in appWidgetIds) {
+                runCatchingLogged { appWidgetManager.updateAppWidget(appWidgetId, views) }
+            }
+        }
+        if (pendingResult == null) {
+            work()
+        } else {
+            Thread {
+                try {
+                    work()
+                } finally {
+                    pendingResult.finish()
+                }
+            }.apply { name = "speed-dial-widget" }.start()
         }
     }
 

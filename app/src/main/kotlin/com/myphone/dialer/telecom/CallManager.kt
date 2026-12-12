@@ -845,7 +845,7 @@ object CallManager {
             val baseSummary = runCatchingLogged {
                 CallContextSummarizer.summarize(
                     rawNumber = primaryUi.number,
-                    callLogs = app.container.callLogRepository.callLogsFlow.value,
+                    callLogs = app.container.callLogRepository.also { it.ensureLoaded() }.callLogsFlow.value,
                     notes = app.container.callNotesRepository.getNotesSnapshot(),
                     defaultCountryIso = app.container.settingsRepository.resolveDefaultCountryIso(),
                     excludeSessionKey = primaryUi.id,

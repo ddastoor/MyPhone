@@ -26,6 +26,7 @@ data class T9MatchResult(
 object T9DialerSearchEngine {
 
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val WORD_SEPARATORS = Regex("[\\s._-]+")
 
     fun charToT9Digit(ch: Char): Char? {
         return when (ch.lowercaseChar()) {
@@ -109,7 +110,7 @@ object T9DialerSearchEngine {
     private fun t9NameScore(name: String, digitsOnlyQuery: String): Int {
         val decomposed = Normalizer.normalize(name, Normalizer.Form.NFD)
         val asciiName = DIACRITICS_REGEX.replace(decomposed, "").lowercase(Locale.ROOT)
-        val words = asciiName.split(Regex("[\\s._-]+")).filter { it.isNotEmpty() }
+        val words = asciiName.split(WORD_SEPARATORS).filter { it.isNotEmpty() }
 
         val fullT9 = toT9Digits(asciiName)
         val initialsT9 = words.mapNotNull { it.firstOrNull()?.let(::charToT9Digit) }.joinToString("")

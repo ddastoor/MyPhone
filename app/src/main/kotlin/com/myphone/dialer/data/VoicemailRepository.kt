@@ -31,14 +31,22 @@ class VoicemailRepository(
     private val contactsRepository: ContactsRepository,
 ) {
     private val _voicemails = MutableStateFlow<List<VoicemailItem>>(emptyList())
+    private var nameOf: (String?) -> String? = { contactsRepository.lookupDisplayName(it) }
     val voicemailsFlow: StateFlow<List<VoicemailItem>> = _voicemails.asStateFlow()
 
     init {
-        refresh()
+        // In the background: app start-up must not wait for the voicemail list.
+        if (com.myphone.dialer.system.BackgroundWork.runInline) {
+            refresh()
+        } else {
+            Thread { com.myphone.dialer.system.runCatchingLogged { refresh() } }.apply { name = "voicemail-load" }.start()
+        }
     }
 
     @Synchronized
     fun refresh() {
+        // One indexed name lookup for all rows instead of a contacts query per voicemail.
+        nameOf = contactsRepository.displayNameResolver()
         val sys = querySystemVoicemails()
         val local = readLocalVoicemails()
         _voicemails.value = (sys + local).sortedByDescending { it.timestampMillis }
@@ -122,7 +130,7 @@ class VoicemailRepository(
                         VoicemailItem(
                             id = id,
                             number = number,
-                            senderName = contactsRepository.lookupDisplayName(number),
+                            senderName = nameOf(number),
                             timestampMillis = cursor.getLong(2),
                             durationSeconds = cursor.getLong(3),
                             transcription = cursor.getString(4) ?: "",
@@ -155,7 +163,7 @@ class VoicemailRepository(
                         id = -cursor.getLong(0),
                         number = number,
                         senderName = cursor.getString(2)?.takeIf { it.isNotBlank() }
-                            ?: contactsRepository.lookupDisplayName(number),
+                            ?: nameOf(number),
                         timestampMillis = cursor.getLong(3),
                         durationSeconds = cursor.getLong(4),
                         transcription = cursor.getString(5) ?: "",

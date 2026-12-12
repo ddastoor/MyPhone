@@ -271,11 +271,27 @@ fun RecentsScreen(
     var selectedKeys by rememberSaveable { mutableStateOf(listOf<String>()) }
     var showBatchTextDialog by rememberSaveable { mutableStateOf(false) }
     val selectionActive = onSendBatchText != null && selectedKeys.isNotEmpty()
-    LaunchedEffect(activeFilter) { selectedKeys = emptyList() }
+    // A different filter clears the selection; the first composition (also after rotation) doesn't,
+    // so a restored selection and an open "Text" dialog survive.
+    var selectionFilter by rememberSaveable { mutableStateOf(activeFilter.name) }
+    LaunchedEffect(activeFilter) {
+        if (selectionFilter != activeFilter.name) {
+            selectionFilter = activeFilter.name
+            selectedKeys = emptyList()
+        }
+    }
+    // Back ends selection mode instead of leaving the app.
+    androidx.activity.compose.BackHandler(enabled = selectionActive && !showBatchTextDialog) {
+        selectedKeys = emptyList()
+    }
     if (showBatchTextDialog && onSendBatchText != null) {
         val numbers = groupedCalls.filter { it.key in selectedKeys }
             .map { it.primaryEntry.number }
             .distinctBy { PhoneNumberNormalizer.normalizeLookupKey(it, defaultCountryIso).ifEmpty { it } }
+        if (numbers.isEmpty()) {
+            // Nothing selected any more (e.g. those calls were deleted): nothing to send.
+            showBatchTextDialog = false
+        }
         BatchTextDialog(
             recipientCount = numbers.size,
             quickResponses = quickResponses,
@@ -298,7 +314,11 @@ fun RecentsScreen(
     var actedNoteKeys by remember { mutableStateOf(setOf<String>()) }
     var detailsGroup by remember { mutableStateOf<GroupedCallLogItem?>(null) }
     var smartBlockerNumber by remember { mutableStateOf<String?>(null) }
-    var editingNoteEntry by remember { mutableStateOf<CallLogEntry?>(null) }
+    // Saved by id so a note being typed (and a photo just taken) survive rotation / theme changes.
+    var editingNoteEntryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editingNoteEntry: CallLogEntry? = remember(editingNoteEntryId, groupedCalls) {
+        editingNoteEntryId?.let { id -> groupedCalls.asSequence().flatMap { it.entries.asSequence() }.firstOrNull { it.id == id } }
+    }
     var reportingSpamEntry by remember { mutableStateOf<CallLogEntry?>(null) }
     var showDeliveryPassDialog by remember { mutableStateOf(false) }
     var directChatNumber by remember { mutableStateOf<String?>(null) }
@@ -1052,7 +1072,7 @@ fun RecentsScreen(
                                 ActionPopupItem(
                                     label = "Note & photos",
                                     icon = Icons.Rounded.Edit,
-                                    onClick = { editingNoteEntry = entry },
+                                    onClick = { editingNoteEntryId = entry.id },
                                     testTag = "recent_action_note_${entry.id}",
                                 ),
                             )
@@ -1240,7 +1260,7 @@ fun RecentsScreen(
                                 ActionPopupQuickAction(
                                     label = "Add Note",
                                     icon = Icons.Rounded.Edit,
-                                    onClick = { editingNoteEntry = entry },
+                                    onClick = { editingNoteEntryId = entry.id },
                                     testTag = "recents_quick_note_${entry.id}",
                                 ),
                             )
@@ -1544,15 +1564,15 @@ fun RecentsScreen(
                 initialNote = entry.note.orEmpty(),
                 photoNumber = entry.number,
                 photoCallTimestampMillis = entry.timestampMillis,
-                onDismiss = { editingNoteEntry = null },
+                onDismiss = { editingNoteEntryId = null },
                 onSave = { noteText ->
                     onSaveCallNote(entry, noteText)
-                    editingNoteEntry = null
+                    editingNoteEntryId = null
                 },
                 onDelete = if (!entry.note.isNullOrBlank() && onDeleteCallNote != null) {
                     {
                         onDeleteCallNote(entry)
-                        editingNoteEntry = null
+                        editingNoteEntryId = null
                     }
                 } else {
                     null

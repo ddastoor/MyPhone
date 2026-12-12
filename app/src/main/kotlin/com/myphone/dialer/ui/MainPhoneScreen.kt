@@ -429,7 +429,16 @@ fun MainPhoneScreen(
     val effectiveVoicemailNumber = remember(settings.voicemailNumber) {
         com.myphone.dialer.telecom.VoicemailNumberResolver.resolve(context, settings.voicemailNumber).orEmpty()
     }
-    var selectedContactForDetail by remember { mutableStateOf<PhoneContact?>(null) }
+    // The open contact sheet survives rotation / theme changes: its id is saved, the contact is
+    // looked up again (the object itself is kept while the screen lives, for contacts not in the list).
+    var selectedContactForDetailObject by remember { mutableStateOf<PhoneContact?>(null) }
+    var selectedContactForDetailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selectedContactForDetail: PhoneContact? = selectedContactForDetailObject
+        ?: selectedContactForDetailId?.let { id -> contacts.firstOrNull { it.id == id } }
+    fun selectContactForDetail(contact: PhoneContact?) {
+        selectedContactForDetailObject = contact
+        selectedContactForDetailId = contact?.id
+    }
     var showCreateContactDialog by rememberSaveable { mutableStateOf(false) }
     var createContactInitialNumber by rememberSaveable { mutableStateOf("") }
     var editingContactState by remember { mutableStateOf<PhoneContact?>(null) }
@@ -691,17 +700,7 @@ fun MainPhoneScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val hostView = LocalView.current
 
-    fun readCurrentClipboardText(): String {
-        return runCatchingLogged {
-            val cm = context.getSystemService(ClipboardManager::class.java)
-            cm?.primaryClip?.takeIf { it.itemCount > 0 }
-                ?.getItemAt(0)
-                ?.coerceToText(context)
-                ?.toString()
-                ?.trim()
-                .orEmpty()
-        }.getOrDefault("")
-    }
+    fun readCurrentClipboardText(): String = com.myphone.dialer.system.ClipboardReader.text(context)
 
     fun deliverScannedCard(card: ParsedBusinessCard) {
         showLensHubDialog = false
@@ -726,6 +725,9 @@ fun MainPhoneScreen(
     }
 
     fun checkLensClipboardOnReturn() {
+        // Only while a Lens scan is pending or its dialog is open: reading the clipboard on every
+        // resume makes Android say "MyPhone pasted from your clipboard" again and again.
+        if (!awaitingLensClipboardReturn && !showLensHubDialog) return
         val latest = readCurrentClipboardText()
         currentClipboardText = latest
         if (awaitingLensClipboardReturn && latest.isNotBlank() && latest != lensBaselineClipText) {
@@ -741,7 +743,7 @@ fun MainPhoneScreen(
     LaunchedEffect(settings.guestDialerModeEnabled) {
         if (settings.guestDialerModeEnabled) {
             unlockedBiometricHubs = emptySet()
-            selectedContactForDetail = null
+            selectContactForDetail(null)
             showCreateContactDialog = false
             setEditingContact(null)
             deviceInfoDialogMessage = null
@@ -864,11 +866,20 @@ fun MainPhoneScreen(
 
     LaunchedEffect(Unit) {
         CallbackReminderScheduler.dueReminderEvents.collect { reminder ->
-            // Only an occurrence that is still pending in this app (not handled, snoozed or deleted).
-            if (viewModel.isStillDue(reminder)) {
-                dueReminderAlert = reminder
-            }
+            // Only an occurrence that is still pending (not handled, snoozed or deleted) and not
+            // already shown here: the event is replayed whenever this screen is recreated.
+            if (CallbackReminderScheduler.wasSeenInApp(reminder)) return@collect
+            val stillDue = withContext(com.myphone.dialer.system.BackgroundWork.io) { viewModel.isStillDue(reminder) }
+            if (stillDue) dueReminderAlert = reminder
         }
+    }
+    // Dismissed (any way: a button, Back, tapping outside): don't show this occurrence again when the
+    // replayed event arrives after a rotation or relaunch.
+    var lastShownReminder by remember { mutableStateOf<CallbackReminder?>(null) }
+    LaunchedEffect(dueReminderAlert) {
+        val shown = dueReminderAlert
+        if (shown == null) lastShownReminder?.let { CallbackReminderScheduler.markSeenInApp(it) }
+        lastShownReminder = shown
     }
 
     fun scheduleReminderWithPermissionCheck(
@@ -3010,7 +3021,7 @@ fun MainPhoneScreen(
                                     isPaymentLedgerLocked = isPaymentSearchLocked,
                                     // Search rows are tapped to read them; route through the accidental-dial guard.
                                     onCallNumber = ::placeCallGuarded,
-                                    onOpenContact = { selectedContactForDetail = it },
+                                    onOpenContact = { selectContactForDetail(it) },
                                     onTogglePlayVoiceNote = { memo ->
                                         openProtectedHub(
                                             hub = BiometricHub.VOICE_MEMOS,
@@ -3125,7 +3136,7 @@ fun MainPhoneScreen(
                                             frequentContacts = frequentContacts,
                                             onCallNumber = ::placeCallGuarded,
                                             onToggleFavorite = viewModel::toggleFavorite,
-                                            onOpenContactDetail = { selectedContactForDetail = it },
+                                            onOpenContactDetail = { selectContactForDetail(it) },
                                             stayInTouchStatuses = stayInTouchStatuses,
                                             onSelectStayInTouchCadence = viewModel::setStayInTouchCadence,
                                             defaultCountryIso = defaultCountryIso,
@@ -3298,7 +3309,7 @@ fun MainPhoneScreen(
                                                 setEditingContact(null)
                                                 showCreateContactDialog = true
                                             },
-                                            onOpenContactDetail = { selectedContactForDetail = it },
+                                            onOpenContactDetail = { selectContactForDetail(it) },
                                             onCallNumber = ::placeCallGuarded,
                                             contactTagsByPhoneKey = contactTags,
                                             availableTags = availableTags,
@@ -3580,17 +3591,17 @@ fun MainPhoneScreen(
             contact = freshContact,
             recentCalls = contactCalls,
             isBlocked = isBlocked,
-            onDismiss = { selectedContactForDetail = null },
+            onDismiss = { selectContactForDetail(null) },
             onToggleFavorite = { viewModel.toggleFavorite(freshContact) },
             onCallNumber = { num ->
-                selectedContactForDetail = null
+                selectContactForDetail(null)
                 placeCall(num)
             },
             onMessageNumber = { num -> DialerCallController.openSms(context, num) },
             onEdit = {
                 setEditingContact(freshContact)
                 createContactInitialNumber = freshContact.primaryNumber
-                selectedContactForDetail = null
+                selectContactForDetail(null)
                 showCreateContactDialog = true
             },
             onBlockOrUnblock = {
@@ -3603,7 +3614,7 @@ fun MainPhoneScreen(
             },
             onDelete = {
                 viewModel.deleteContact(freshContact)
-                selectedContactForDetail = null
+                selectContactForDetail(null)
             },
             ivrShortcuts = contactShortcuts,
             onSaveIvrShortcut = viewModel::saveIvrShortcut,
@@ -3741,7 +3752,7 @@ fun MainPhoneScreen(
                 }
             },
             onCallWithContext = { c, channel, message ->
-                selectedContactForDetail = null
+                selectContactForDetail(null)
                 handleCallWithContext(
                     number = c.primaryNumber,
                     displayName = c.displayName,
@@ -3862,7 +3873,7 @@ fun MainPhoneScreen(
             },
             defaultReminderDestination = settings.defaultReminderDestination,
             onPolitePing = { c ->
-                selectedContactForDetail = null
+                selectContactForDetail(null)
                 sendPolitePing(c.primaryNumber)
             },
             onSmartCopy = { c ->

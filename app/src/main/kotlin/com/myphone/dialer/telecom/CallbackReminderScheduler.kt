@@ -34,6 +34,19 @@ object CallbackReminderScheduler {
     )
     val dueReminderEvents: SharedFlow<CallbackReminder> = _dueReminderEvents.asSharedFlow()
 
+    /** Reminder occurrences already shown in the app (and dismissed): the replayed event skips them. */
+    private val seenInApp = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    private fun occurrenceKey(reminder: CallbackReminder) = "${reminder.id}@${reminder.remindAtMillis}"
+
+    fun markSeenInApp(reminder: CallbackReminder) {
+        seenInApp.add(occurrenceKey(reminder))
+    }
+
+    fun wasSeenInApp(reminder: CallbackReminder): Boolean = occurrenceKey(reminder) in seenInApp
+
+    internal fun clearSeenInApp() = seenInApp.clear()
+
     fun hasAlerted(
         context: Context,
         reminderId: Long,

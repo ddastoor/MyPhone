@@ -17,4 +17,8 @@ object BackgroundWork {
 
     val io: CoroutineDispatcher
         get() = if (runInline) Dispatchers.Unconfined else Dispatchers.IO
+
+    /** CPU work (search, matching) off the main thread. */
+    val cpu: CoroutineDispatcher
+        get() = if (runInline) Dispatchers.Unconfined else Dispatchers.Default
 }

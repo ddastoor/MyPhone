@@ -36,6 +36,8 @@ class TestMyPhoneApplication : MyPhoneApplication(), TestLifecycleApplication {
         runCatching { com.myphone.dialer.domain.dialing.DoubleCallGuard.clear() }
         runCatching { com.myphone.dialer.telecom.FlashCallController.clear() }
         com.myphone.dialer.system.AutoBackup.Secrets.keyOverride = null
+        com.myphone.dialer.system.ClipboardReader.clear()
+        runCatching { com.myphone.dialer.telecom.CallbackReminderScheduler.clearSeenInApp() }
         runCatching { com.myphone.dialer.telecom.MusicResumer.clear() }
         com.myphone.dialer.telecom.SignalCheck.override = null
         runCatching { PrivateDialSessionTracker.clearAll() }

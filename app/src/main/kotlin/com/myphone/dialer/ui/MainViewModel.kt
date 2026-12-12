@@ -475,7 +475,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             T9DialerSearchEngine.search(digits, contacts.map { it.toSearchable() } + aliasSearchables).take(6)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(BackgroundWork.cpu) // per key press over every contact: never on the main thread
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val textSearchContacts: StateFlow<List<PhoneContact>> = combine(
         _searchQuery,
@@ -489,7 +490,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .toSet()
             contacts.filter { it.id in matchedIds }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(BackgroundWork.cpu)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val textSearchCallNotes: StateFlow<List<CallNoteSearchResult>> = combine(
         _searchQuery,
@@ -516,7 +518,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 displayName = matchedContact?.displayName,
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(BackgroundWork.cpu)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val universalSearchResults: StateFlow<UniversalSearchResults> = combine(
         _searchQuery,
@@ -537,7 +540,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 defaultCountryIso = container.settingsRepository.resolveDefaultCountryIso(),
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UniversalSearchResults())
+    }.flowOn(BackgroundWork.cpu)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UniversalSearchResults())
 
     val frequentContacts: StateFlow<List<PhoneContact>> = combine(
         contactsFlow,

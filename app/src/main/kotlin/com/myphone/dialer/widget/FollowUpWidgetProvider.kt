@@ -31,6 +31,14 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
         val appContext = context.applicationContext
         val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
         val work = {
+            // A widget update can start MyPhone cold: load contacts and Recents first, or the
+            // overdue count would read empty lists.
+            (appContext as? MyPhoneApplication)?.container?.let { c ->
+                runCatchingLogged {
+                    c.contactsRepository.ensureLoaded()
+                    c.callLogRepository.ensureLoaded()
+                }
+            }
             val views = buildRemoteViews(appContext)
             for (appWidgetId in appWidgetIds) {
                 runCatchingLogged { appWidgetManager.updateAppWidget(appWidgetId, views) }

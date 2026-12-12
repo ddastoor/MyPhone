@@ -25,7 +25,8 @@ object AppShortcutsPublisher {
      */
     fun buildShortcuts(context: Context, guestModeOverride: Boolean? = null): List<ShortcutInfoCompat> {
         val app = context.applicationContext as? MyPhoneApplication
-        val currentSettings = app?.container?.settingsRepository?.currentSettings
+        // The real settings (not the defaults shown before they load): Guest mode must hide contacts.
+        val currentSettings = app?.container?.settingsRepository?.readSnapshotBlocking()
         val shieldActive = currentSettings?.isStrictFocusShieldActive() ?: false
         val guestMode = guestModeOverride ?: currentSettings?.guestDialerModeEnabled ?: false
 

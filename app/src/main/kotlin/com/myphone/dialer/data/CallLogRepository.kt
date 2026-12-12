@@ -111,7 +111,17 @@ class CallLogRepository(
 
     init {
         ensureObserverRegistered()
-        refresh()
+        // Loads in the background: app start-up (also for an incoming call) must not wait for it.
+        if (com.myphone.dialer.system.BackgroundWork.runInline) refresh() else scope.launch { runCatchingLogged { ensureLoaded() } }
+    }
+
+    @Volatile
+    private var loadedOnce = false
+
+    /** Loads Recents now if it hasn't been loaded yet (call from a background thread). */
+    fun ensureLoaded() {
+        if (loadedOnce) return
+        synchronized(this) { if (!loadedOnce) refresh() }
     }
 
     private fun ensureObserverRegistered() {
@@ -260,6 +270,7 @@ class CallLogRepository(
             }
         }
         _callLogs.value = enrichWithSpam(withAliases, defaultCountryIso)
+        loadedOnce = true
     }
 
     fun readRawIncomingCandidates(): List<CallLogEntry> {

@@ -212,8 +212,11 @@ fun DialpadSheet(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val clipText = remember(clipboardRefreshTick, input) {
-        runCatchingLogged { clipboard.getText()?.text.orEmpty() }.getOrDefault("")
+    // Paste suggestions only show while nothing is typed: read then, and only new clipboard content
+    // (not on every key press, which made Android repeat "pasted from your clipboard").
+    val clipContext = androidx.compose.ui.platform.LocalContext.current
+    val clipText = remember(clipboardRefreshTick, input.isEmpty()) {
+        if (input.isNotEmpty()) "" else com.myphone.dialer.system.ClipboardReader.text(clipContext)
     }
     val parsedClip = remember(clipText) { SmartDialClipParser.parse(clipText) }
     val parsedClips = remember(clipText) { SmartDialClipParser.parseAll(clipText) }

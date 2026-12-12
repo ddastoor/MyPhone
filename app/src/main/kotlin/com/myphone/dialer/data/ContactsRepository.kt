@@ -160,7 +160,19 @@ class ContactsRepository(
             }
         }
         syncObserverRegistration()
-        refresh()
+        // The address book loads in the background: building the app (also when Android starts it
+        // for an incoming call) must not wait for it. Single-number lookups ask the provider until
+        // it is loaded; screens update when it arrives.
+        if (com.myphone.dialer.system.BackgroundWork.runInline) refresh() else syncScope.launch { runCatchingLogged { ensureLoaded() } }
+    }
+
+    @Volatile
+    private var loadedOnce = false
+
+    /** Loads the contacts list now if it hasn't been loaded yet (call from a background thread). */
+    fun ensureLoaded() {
+        if (loadedOnce) return
+        synchronized(this) { if (!loadedOnce) refresh() }
     }
 
     fun isSyncEnabled(): Boolean = syncEnabled
@@ -321,6 +333,7 @@ class ContactsRepository(
             it.displayName.lowercase(Locale.ROOT)
         }
         systemContactsLoaded = syncEnabled && hasRead
+        loadedOnce = true
         val discoveredAccounts = if (syncEnabled && hasRead) discoverSystemContactAccounts() else emptyList()
         val (activeName, activeType) = resolveTargetSyncAccount(discoveredAccounts)
         val isDeviceOverride = preferredAccountName == DEVICE_ONLY_ACCOUNT_SENTINEL
