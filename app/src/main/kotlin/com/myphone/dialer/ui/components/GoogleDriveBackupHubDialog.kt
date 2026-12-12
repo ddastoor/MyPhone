@@ -87,7 +87,6 @@ fun GoogleDriveBackupHubDialog(
     onDismiss: () -> Unit,
     secureWindow: Boolean = false,
 ) {
-    val focusManager = LocalFocusManager.current
 
     var selectedCategories by remember {
         mutableStateOf(
@@ -297,6 +296,8 @@ fun GoogleDriveBackupHubDialog(
                             )
                         }
                         if (encryptEnabled) {
+                            // Read inside the dialog: the dialog has its own window and focus.
+                            val focusManager = LocalFocusManager.current
                             OutlinedTextField(
                                 value = passphrase,
                                 onValueChange = { passphrase = it },
