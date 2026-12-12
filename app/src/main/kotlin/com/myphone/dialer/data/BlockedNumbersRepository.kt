@@ -104,9 +104,12 @@ class BlockedNumbersRepository(
         _blockedLogs.value = readBlockedLogsFromDb()
     }
 
-    fun getRulesSnapshot(): List<BlockRule> = readRulesFromDb()
+    // Every write in this class ends in refresh() (batch imports refresh once at the end), so the
+    // published lists are current: answering from them keeps call screening and screens that draw
+    // block state off the database.
+    fun getRulesSnapshot(): List<BlockRule> = _rules.value
 
-    fun getBlockedLogsSnapshot(): List<BlockedCallLog> = readBlockedLogsFromDb()
+    fun getBlockedLogsSnapshot(): List<BlockedCallLog> = _blockedLogs.value
 
     fun addRule(
         rawPattern: String,

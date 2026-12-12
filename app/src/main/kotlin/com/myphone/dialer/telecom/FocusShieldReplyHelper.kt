@@ -3,6 +3,7 @@ package com.myphone.dialer.telecom
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
@@ -94,8 +95,18 @@ object FocusShieldReplyHelper {
                 runCatchingLogged {
                     val baseManager = context.getSystemService(SmsManager::class.java)
                         ?: @Suppress("DEPRECATION") SmsManager.getDefault()
+                    // Reply from the SIM the call came in on (Android 12+ API, older static call below).
                     val smsManager = subscriptionId?.takeIf { it >= 0 }
-                        ?.let { id -> runCatching { baseManager.createForSubscriptionId(id) }.getOrNull() }
+                        ?.let { id ->
+                            runCatching {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    baseManager.createForSubscriptionId(id)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    SmsManager.getSmsManagerForSubscriptionId(id)
+                                }
+                            }.getOrNull()
+                        }
                         ?: baseManager
                     // A failed send (no signal, no SMS SIM picked) posts a "tap to send" notification.
                     smsManager.sendTextMessage(

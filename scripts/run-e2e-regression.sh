@@ -144,7 +144,10 @@ for flow in "${FLOWS[@]}"; do
 done
 adb -s "$SERIAL" shell dumpsys gfxinfo com.myphone.dialer > "$REPORT_DIR/gfxinfo.txt" 2>/dev/null || true
 kill "$STRICTMODE_PID" >/dev/null 2>&1 || true
-python3 scripts/e2e_perf_report.py "$REPORT_DIR/strictmode.txt" "$REPORT_DIR/gfxinfo.txt" || true
+# The R8 mapping of the APK under test (E2E_R8_MAPPING, or the local e2e build's) turns shrunk names
+# back into source names.
+R8_MAPPING="${E2E_R8_MAPPING:-app/build/outputs/mapping/e2e/mapping.txt}"
+python3 scripts/e2e_perf_report.py "$REPORT_DIR/strictmode.txt" "$REPORT_DIR/gfxinfo.txt" "$R8_MAPPING" || true
 
 if (( FLOW_FAILURES > 0 )); then
   # Keep going: the live call checks below test call handling on the device even when a UI flow

@@ -34,7 +34,6 @@ import com.myphone.dialer.data.QuickSnippet
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.StarredCallRecord
 import com.myphone.dialer.data.StarredCallsRepository
-import com.myphone.dialer.data.StayInTouchRecord
 import com.myphone.dialer.data.TalkingPointItem
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.UpcomingMeetingDialIn
@@ -174,8 +173,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .sortedBy { it.remindAtMillis }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val stayInTouchFlow: StateFlow<Map<String, StayInTouchRecord>> =
-        container.stayInTouchRepository.cadencesFlow
     val contactUpisFlow: StateFlow<Map<String, ContactUpiRecord>> =
         container.contactUpiRepository.upisFlow
     val contactTagsFlow: StateFlow<Map<String, Set<String>>> =
@@ -647,7 +644,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         com.myphone.dialer.telecom.SafeExitCallScheduler.resyncIfScheduled(app)
-        container.stayInTouchRepository.refresh()
         container.starredCallsRepository.refresh()
         container.paymentLedgerRepository.refresh()
         container.unsavedNudgeRepository.refresh()
@@ -834,8 +830,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _dialpadInput.value = ""
     }
 
-    // Contacts actions
+    // Contacts actions. Saves write to Android's contacts provider: run them off the main thread
+    // (the screens don't wait for the result; the lists update when the write lands).
     fun saveContact(
+        displayName: String,
+        phoneNumber: String,
+        numberType: String = "Mobile",
+        isFavorite: Boolean = false,
+        email: String = "",
+        notes: String? = null,
+        existing: PhoneContact? = null,
+        expiresAtMillis: Long? = null,
+        postalAddress: String = existing?.postalAddress.orEmpty(),
+        birthday: String? = existing?.birthday,
+        anniversary: String? = existing?.anniversary,
+    ) {
+        viewModelScope.launch(BackgroundWork.io) {
+            runCatchingLogged {
+                saveContactNow(
+                    displayName, phoneNumber, numberType, isFavorite, email, notes, existing,
+                    expiresAtMillis, postalAddress, birthday, anniversary,
+                )
+            }
+        }
+    }
+
+    private fun saveContactNow(
         displayName: String,
         phoneNumber: String,
         numberType: String = "Mobile",
@@ -865,7 +885,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.quickAliasesRepository.deleteAliasForNumber(phoneNumber, resolveDefaultCountryIso())
             com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
         }
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
         return ok
     }
 
@@ -882,8 +902,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         upiId: String = "",
         birthday: String? = existing?.birthday,
         anniversary: String? = existing?.anniversary,
-    ): Boolean {
-        val ok = saveContact(
+    ) {
+        viewModelScope.launch(BackgroundWork.io) {
+            runCatchingLogged {
+                saveContactWithUpiNow(
+                    displayName, phoneNumber, numberType, isFavorite, email, notes, existing,
+                    expiresAtMillis, postalAddress, upiId, birthday, anniversary,
+                )
+            }
+        }
+    }
+
+    private fun saveContactWithUpiNow(
+        displayName: String,
+        phoneNumber: String,
+        numberType: String,
+        isFavorite: Boolean,
+        email: String,
+        notes: String?,
+        existing: PhoneContact?,
+        expiresAtMillis: Long?,
+        postalAddress: String,
+        upiId: String,
+        birthday: String?,
+        anniversary: String?,
+    ) {
+        val ok = saveContactNow(
             displayName = displayName,
             phoneNumber = phoneNumber,
             numberType = numberType,
@@ -904,18 +948,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 container.contactUpiRepository.setUpiId(phoneNumber, upiId, iso)
             }
         }
-        return ok
     }
 
     fun toggleFavorite(contact: PhoneContact) {
-        container.contactsRepository.toggleFavorite(contact)
-        refreshSystemSurfaces()
+        viewModelScope.launch(BackgroundWork.io) {
+            runCatchingLogged {
+                container.contactsRepository.toggleFavorite(contact)
+                refreshSystemSurfaces()
+            }
+        }
     }
 
     fun deleteContact(contact: PhoneContact) {
         viewModelScope.launch(BackgroundWork.io) {
             container.contactsRepository.deleteContact(contact)
-            container.callLogRepository.refresh()
+            container.callLogRepository.requestRefresh()
             withContext(Dispatchers.Main.immediate) { refreshSystemSurfaces() }
         }
     }
@@ -968,7 +1015,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 allowContactsBypassPatterns = allowBypass,
             )
         }
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
 
         val followUp = CallManager.lastCompletedCall.value
         if (followUp != null) {
@@ -1026,10 +1073,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (result.existingRule.enabled) {
                     applyBlockingChangesImmediately(addedOrEnabledRules = listOf(result.existingRule))
                 } else {
-                    container.callLogRepository.refresh()
+                    container.callLogRepository.requestRefresh()
                 }
             is AddRuleResult.ValidationError ->
-                container.callLogRepository.refresh()
+                container.callLogRepository.requestRefresh()
         }
         return result
     }
@@ -1082,7 +1129,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearBlockedHistory() {
         container.blockedNumbersRepository.clearBlockedLogs()
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
     }
 
     fun evaluateTestNumber(rawNumber: String, isSavedContact: Boolean = false): BlockDecision {
@@ -1121,7 +1168,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ?: (res as? AddRuleResult.Duplicate)?.existingRule?.takeIf { it.enabled }
             applyBlockingChangesImmediately(addedOrEnabledRules = listOfNotNull(addedRule))
         } else {
-            container.callLogRepository.refresh()
+            container.callLogRepository.requestRefresh()
             val followUp = CallManager.lastCompletedCall.value
             if (followUp != null && PhoneNumberNormalizer.numbersMatch(followUp.number, rawNumber, resolveDefaultCountryIso())) {
                 CallManager.clearLastCompletedCall()
@@ -1131,7 +1178,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markNotSpam(rawNumber: String) {
         container.spamReputationRepository.markNotSpam(rawNumber)
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
     }
 
     fun assessSpamForNumber(
@@ -1171,7 +1218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAllowContactsBypassPatterns(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setAllowContactsBypassPatterns(enabled)
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
     }
 
     fun setFilterSuspectedSpam(enabled: Boolean) = viewModelScope.launch {
@@ -1241,7 +1288,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setStrictTelemarketerScreening(enabled: Boolean) = viewModelScope.launch {
         container.settingsRepository.setStrictTelemarketerScreening(enabled)
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
     }
 
     fun setHideBlockedAndSpamInAllRecents(enabled: Boolean) = viewModelScope.launch {
@@ -1660,14 +1707,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Call notes
     fun saveCallLogNote(entry: CallLogEntry, noteText: String) {
         container.callNotesRepository.saveCallLogNote(entry, noteText)
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
     }
 
     fun deleteCallLogNote(entry: CallLogEntry) {
         val matched = container.callNotesRepository.resolveNotesByCallEntry(listOf(entry))[entry.id]
         if (matched != null) {
             container.callNotesRepository.deleteNote(matched.id)
-            container.callLogRepository.refresh()
+            container.callLogRepository.requestRefresh()
         }
     }
 
@@ -2094,13 +2141,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncContactsNow() {
-        container.contactsRepository.refresh()
-        container.callLogRepository.refresh()
+        viewModelScope.launch(BackgroundWork.io) {
+            runCatchingLogged { container.contactsRepository.refresh() }
+            container.callLogRepository.requestRefresh()
+        }
     }
 
     fun migrateLocalContactsToSynced(): com.myphone.dialer.data.LocalContactsMigrationResult {
         val result = container.contactsRepository.migratePermanentLocalContactsToSystem()
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
         return result
     }
 
@@ -2117,7 +2166,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             defaultCountryIso = resolveDefaultCountryIso(),
         )
         com.myphone.dialer.telecom.QuickAliasReminderScheduler.syncSchedule(app, container.quickAliasesRepository)
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
         return saved
     }
 
@@ -2143,11 +2192,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (container.quickAliasesRepository.getDueAliases().isEmpty()) {
             com.myphone.dialer.telecom.QuickAliasReminderScheduler.cancelNotification(app)
         }
-        container.callLogRepository.refresh()
+        container.callLogRepository.requestRefresh()
     }
 
     fun promoteQuickAliasToContact(alias: com.myphone.dialer.data.QuickAlias): Boolean {
-        val ok = saveContact(
+        // The review dialog reports the outcome, so this one save waits for it.
+        val ok = saveContactNow(
             displayName = alias.aliasName,
             phoneNumber = alias.displayNumber,
             expiresAtMillis = null,

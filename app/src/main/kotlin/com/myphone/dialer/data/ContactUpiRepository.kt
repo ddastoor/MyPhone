@@ -27,13 +27,19 @@ class ContactUpiRepository(
     private val _upis = MutableStateFlow<Map<String, ContactUpiRecord>>(emptyMap())
     val upisFlow: StateFlow<Map<String, ContactUpiRecord>> = _upis.asStateFlow()
 
+    // Every write ends in refresh(), so lookups (asked while screens draw) use this copy, not the database.
+    @Volatile
+    private var cachedRecords: List<ContactUpiRecord> = emptyList()
+
     init {
         refresh()
     }
 
     @Synchronized
     fun refresh() {
-        _upis.value = readAllFromDb().associateBy { it.phoneKey }
+        val records = readAllFromDb()
+        cachedRecords = records
+        _upis.value = records.associateBy { it.phoneKey }
     }
 
     fun getUpiIdForNumber(
@@ -41,7 +47,7 @@ class ContactUpiRepository(
         defaultCountryIso: String = "US",
     ): String? {
         if (rawNumber.isNullOrBlank()) return null
-        val records = readAllFromDb()
+        val records = cachedRecords
         val key = PhoneNumberNormalizer.normalizeLookupKey(rawNumber, defaultCountryIso)
         if (key.isNotEmpty()) {
             records.firstOrNull { it.phoneKey == key }?.upiId?.let { return it }
@@ -105,7 +111,7 @@ class ContactUpiRepository(
         val cleanNumber = rawNumber.trim()
         if (cleanNumber.isEmpty()) return
         val key = PhoneNumberNormalizer.normalizeLookupKey(cleanNumber, defaultCountryIso)
-        val all = readAllFromDb()
+        val all = cachedRecords
         val matchingKeys = buildSet {
             if (key.isNotEmpty()) add(key)
             all.filter {

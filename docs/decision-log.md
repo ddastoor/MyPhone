@@ -76,3 +76,10 @@ I had a separate reviewer read the night's code. It found no crashes; these were
 - **"Use as contact photo" only takes pictures from other apps**, so another app can't use it to read MyPhone's private files.
 - **Music resume survives a second call** arriving within 1.5 s; two backups can no longer run at once; deleting a call (or clearing history) deletes its photos.
 - Not changed: Recents still labels an expected caller's past calls as suspected spam (the label is worked out separately there). Minor; can align later.
+
+## v1.46.0 (making the app bug-free, smooth and fast)
+- **Stay in Touch removed** at your request. Its saved data stays in backups (so restoring an older backup still works) but nothing reads it any more.
+- **Favorites redesigned:** large avatar tiles without frames; tap calls, long-press opens the contact; more columns on wide screens; a cake badge on the photo for birthdays and anniversaries; a hint when there are no favorites yet.
+- **Bug hunt** (four reviewers: calls, data, screens, system). Fixed: contact edits overwriting every email/note/address and renaming WhatsApp copies; Recents delete removing neighbouring calls; settings-file corruption crash loop; missed-call "Message" needing SMS permission; reminders notifying again after you saw them; MyPhone unblocking numbers you had blocked in Android; announcer and auto-answer during Do Not Disturb; auto-replies from the wrong SIM; a crash path in call screening.
+- **Left as is:** callback reminders use Android's alarm-clock alarm, so they show as your "next alarm" in the status bar. That's the only kind of alarm Android never delays, and reminders must fire on time.
+- **Speed:** release build optimized by R8 (5.7 MB), startup profile, search off the main thread, background loading. The emulator run now reports cold start, frame times and main-thread disk access with source names.

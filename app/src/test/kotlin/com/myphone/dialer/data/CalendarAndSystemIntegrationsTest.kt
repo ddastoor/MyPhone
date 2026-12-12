@@ -694,7 +694,7 @@ class CalendarAndSystemIntegrationsTest {
             assertEquals(View.VISIBLE, slot1.visibility)
             assertTrue(slot1.text.toString().contains("Office"))
 
-            // FollowUpWidgetProvider RemoteViews inflation (with pending reminder + overdue stay-in-touch)
+            // FollowUpWidgetProvider RemoteViews inflation (with one pending reminder)
             app.container.callbackRemindersRepository.scheduleReminder(
                 phoneNumber = "+14155550104",
                 displayName = "Vendor",
@@ -707,7 +707,7 @@ class CalendarAndSystemIntegrationsTest {
             val followRoot = followViews.apply(app, FrameLayout(app))
             val summaryText = followRoot.findViewById<TextView>(R.id.widget_followup_summary).text.toString()
             val detailText = followRoot.findViewById<TextView>(R.id.widget_followup_detail).text.toString()
-            assertTrue(summaryText.startsWith("1 reminders"))
+            assertEquals("1 reminder", summaryText)
             assertEquals("Next: Vendor", detailText)
         } finally {
             runBlocking { app.container.settingsRepository.setStrictFocusShield(false) }

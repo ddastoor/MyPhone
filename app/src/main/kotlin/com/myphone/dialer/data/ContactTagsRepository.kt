@@ -26,6 +26,11 @@ class ContactTagsRepository(
     private val _tagsByPhoneKey = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
     val tagsByPhoneKeyFlow: StateFlow<Map<String, Set<String>>> = _tagsByPhoneKey.asStateFlow()
 
+    // Every write ends in refresh(), so this copy answers lookups without a database read per call
+    // (screens ask for a contact's tags while drawing).
+    @Volatile
+    private var cachedRecords: List<ContactTagRecord> = emptyList()
+
     init {
         refresh()
     }
@@ -33,6 +38,7 @@ class ContactTagsRepository(
     @Synchronized
     fun refresh() {
         val records = readAllFromDb()
+        cachedRecords = records
         val grouped = LinkedHashMap<String, MutableSet<String>>()
         for (record in records) {
             grouped.getOrPut(record.phoneKey) { linkedSetOf() }.add(record.tag)
@@ -45,7 +51,7 @@ class ContactTagsRepository(
         defaultCountryIso: String = "US",
     ): Set<String> {
         if (rawNumber.isNullOrBlank()) return emptySet()
-        val records = readAllFromDb()
+        val records = cachedRecords
         val key = PhoneNumberNormalizer.normalizeLookupKey(rawNumber, defaultCountryIso)
         return records.filter { record ->
             (key.isNotEmpty() && record.phoneKey == key) ||
@@ -58,7 +64,7 @@ class ContactTagsRepository(
         defaultCountryIso: String = "US",
     ): Set<String> {
         if (contact.phones.isEmpty()) return emptySet()
-        val records = readAllFromDb()
+        val records = cachedRecords
         val result = linkedSetOf<String>()
         for (phone in contact.phones) {
             val key = PhoneNumberNormalizer.normalizeLookupKey(phone.number, defaultCountryIso)
@@ -125,7 +131,7 @@ class ContactTagsRepository(
         val key = PhoneNumberNormalizer.normalizeLookupKey(cleanNumber, defaultCountryIso)
         val matchingKeys = buildSet {
             if (key.isNotEmpty()) add(key)
-            readAllFromDb().filter {
+            cachedRecords.filter {
                 PhoneNumberNormalizer.numbersMatch(it.rawNumber, cleanNumber, defaultCountryIso)
             }.forEach { add(it.phoneKey) }
         }
@@ -166,7 +172,7 @@ class ContactTagsRepository(
     }
 
     fun allAvailableTags(): List<String> {
-        val custom = readAllFromDb()
+        val custom = cachedRecords
             .map { it.tag }
             .filter { tag -> PREDEFINED_TAGS.none { it.equals(tag, ignoreCase = true) } }
             .distinctBy { it.lowercase(Locale.ROOT) }
