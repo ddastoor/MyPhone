@@ -36,7 +36,9 @@ PY
 fi
 
 echo "==> Maestro flows and live Telecom checks"
-./gradlew --no-daemon assembleDebug || STATUS=1
-ANDROID_E2E_INSIDE_RUNNER=1 ./scripts/run-e2e-regression.sh app/build/outputs/apk/debug/app-debug.apk || STATUS=1
+# The R8-optimized release code (what users install), signed with the debug key; it also logs
+# StrictMode so the run can report main-thread disk access.
+./gradlew --no-daemon assembleE2e || STATUS=1
+ANDROID_E2E_INSIDE_RUNNER=1 ./scripts/run-e2e-regression.sh app/build/outputs/apk/e2e/app-e2e.apk || STATUS=1
 
 exit $STATUS

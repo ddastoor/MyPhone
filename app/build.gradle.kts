@@ -67,14 +67,27 @@ android {
   }
 
   buildTypes {
+    debug {
+      buildConfigField("boolean", "STRICT_MODE_LOGGING", "true")
+    }
     release {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      buildConfigField("boolean", "STRICT_MODE_LOGGING", "false")
       val ksFile = rootProject.file("keystore/myphone-private.jks")
       if (ksFile.exists()) {
         signingConfig = signingConfigs.getByName("releasePrivate")
       }
+    }
+    // The release build (R8-optimized, same code users run) signed with the debug key, for the
+    // emulator E2E suite. It also logs StrictMode violations so the suite can report main-thread
+    // disk access.
+    create("e2e") {
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("debug")
+      matchingFallbacks += listOf("release")
+      buildConfigField("boolean", "STRICT_MODE_LOGGING", "true")
     }
   }
 

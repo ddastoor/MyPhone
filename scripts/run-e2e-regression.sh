@@ -64,6 +64,21 @@ adb -s "$SERIAL" shell "content delete --uri 'content://com.android.contacts/raw
 
 adb -s "$SERIAL" logcat -c
 
+# Performance: cold start (best of 3, after a short settle), then capture StrictMode lines and frame
+# statistics for the whole UI run. Informational only; printed by scripts/e2e_perf_report.py.
+echo "==> Cold start (am start -W, TotalTime in ms):"
+COLD_STARTS=()
+for i in 1 2 3; do
+  adb -s "$SERIAL" shell am force-stop com.myphone.dialer >/dev/null 2>&1 || true
+  sleep 2
+  t="$(adb -s "$SERIAL" shell am start -W -n com.myphone.dialer/.MainActivity 2>/dev/null | tr -d '\r' | awk -F': ' '/TotalTime/ {print $2}')"
+  COLD_STARTS+=("${t:-?}")
+done
+echo "    ${COLD_STARTS[*]}"
+adb -s "$SERIAL" shell dumpsys gfxinfo com.myphone.dialer reset >/dev/null 2>&1 || true
+adb -s "$SERIAL" logcat -v brief -s StrictMode:D > "$REPORT_DIR/strictmode.txt" 2>/dev/null &
+STRICTMODE_PID=$!
+
 TODAY_MMDD="$(adb -s "$SERIAL" shell date +%m-%d 2>/dev/null | tr -d '\r\n')"
 if [ -z "$TODAY_MMDD" ]; then
   TODAY_MMDD="$(date +%m-%d)"
@@ -127,6 +142,10 @@ for flow in "${FLOWS[@]}"; do
     dump_diagnostics
   fi
 done
+adb -s "$SERIAL" shell dumpsys gfxinfo com.myphone.dialer > "$REPORT_DIR/gfxinfo.txt" 2>/dev/null || true
+kill "$STRICTMODE_PID" >/dev/null 2>&1 || true
+python3 scripts/e2e_perf_report.py "$REPORT_DIR/strictmode.txt" "$REPORT_DIR/gfxinfo.txt" || true
+
 if (( FLOW_FAILURES > 0 )); then
   # Keep going: the live call checks below test call handling on the device even when a UI flow
   # failed (they only need flows 02 and 03's contact and block rule). The run still fails at the end.

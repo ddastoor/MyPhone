@@ -170,12 +170,17 @@ open class MyPhoneApplication : Application() {
     }
 
     private fun enableDebugStrictMode() {
-        if (!BuildConfig.DEBUG || Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) {
+        if (!BuildConfig.STRICT_MODE_LOGGING || Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) {
             return
         }
+        // Debug and E2E builds only: log (never crash on) main-thread disk and network access, the
+        // usual causes of stutter and ANRs. The emulator suite counts these "StrictMode" lines.
         StrictMode.setThreadPolicy(
             StrictMode.ThreadPolicy.Builder()
                 .detectNetwork()
+                .detectDiskReads()
+                .detectDiskWrites()
+                .detectCustomSlowCalls()
                 .penaltyLog()
                 .build(),
         )

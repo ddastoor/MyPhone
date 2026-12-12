@@ -1,0 +1,23 @@
+# Baseline Profile for MyPhone's own code.
+# Android compiles these methods ahead of time when the app is installed (androidx.profileinstaller
+# writes the profile for sideloaded APKs), so launch, the dialpad, Recents/Contacts scrolling and the
+# in-call screen run compiled code from the first use instead of being interpreted and JIT-compiled.
+# Library profiles (Compose, Material 3, Activity, Lifecycle) are merged in by the build automatically.
+
+# Startup and the main screen
+HSPLcom/myphone/dialer/MyPhoneApplication;->**(**)**
+HSPLcom/myphone/dialer/AppContainer;->**(**)**
+HSPLcom/myphone/dialer/MainActivity;->**(**)**
+HSPLcom/myphone/dialer/ui/**;->**(**)**
+Lcom/myphone/dialer/ui/**;
+
+# Data and domain logic used while the main screen loads and lists scroll
+HSPLcom/myphone/dialer/data/**;->**(**)**
+Lcom/myphone/dialer/data/**;
+HSPLcom/myphone/dialer/domain/**;->**(**)**
+Lcom/myphone/dialer/domain/**;
+
+# Incoming and outgoing calls: ringing must not wait for the JIT
+HSPLcom/myphone/dialer/telecom/**;->**(**)**
+Lcom/myphone/dialer/telecom/**;
+HSPLcom/myphone/dialer/system/**;->**(**)**
