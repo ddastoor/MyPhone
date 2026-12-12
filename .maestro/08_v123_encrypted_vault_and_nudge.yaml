@@ -48,7 +48,10 @@ tags:
 - tapOn:
     id: "drive_hub_passphrase_input"
 - inputText: "short"
-- hideKeyboard
+# Close the keyboard with the fields' own keys (Next, then Done), not Back: Back closes the
+# dialog when the keyboard is already hidden.
+- pressKey: Enter
+- pressKey: Enter
 - scrollUntilVisible:
     element:
       id: "drive_hub_validation_error"

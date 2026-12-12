@@ -69,6 +69,12 @@ import com.myphone.dialer.ui.theme.myPhoneSubtleBorder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -81,6 +87,8 @@ fun GoogleDriveBackupHubDialog(
     onDismiss: () -> Unit,
     secureWindow: Boolean = false,
 ) {
+    val focusManager = LocalFocusManager.current
+
     var selectedCategories by remember {
         mutableStateOf(
             VaultBackupCategory.entries.filter { inventory.isAvailable(it) }.toSet(),
@@ -306,6 +314,9 @@ fun GoogleDriveBackupHubDialog(
                                         )
                                     }
                                 },
+                                // Next moves to "Confirm"; Done there closes the keyboard.
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("drive_hub_passphrase_input"),
@@ -316,6 +327,8 @@ fun GoogleDriveBackupHubDialog(
                                 label = { Text("Confirm passphrase") },
                                 singleLine = true,
                                 visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("drive_hub_confirm_input"),
