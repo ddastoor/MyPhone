@@ -1009,7 +1009,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Blocking & wildcard rule actions
-    private val blockingHistoryLock = Any()
+    /** Past-call re-marking after block-list changes: one job at a time, in the order the changes were made. */
+    private val blockingHistoryQueue = BackgroundWork.serialIo()
 
     private fun applyBlockingChangesImmediately(
         addedOrEnabledRules: List<BlockRule> = emptyList(),
@@ -1018,26 +1019,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val iso = resolveDefaultCountryIso()
         val allowBypass = container.settingsRepository.currentSettings.allowContactsBypassPatterns
         // Re-marking past calls reads the whole call log: off the main thread, one change at a time
-        // (two quick changes must not both add the same past call to the blocked list).
-        viewModelScope.launch(BackgroundWork.io) {
-            synchronized(blockingHistoryLock) {
-                runCatchingLogged {
-                    val rawIncoming = container.callLogRepository.readRawIncomingCandidates()
-                    if (removedOrDisabledRuleIds.isNotEmpty()) {
-                        container.blockedNumbersRepository.pruneRetroactiveBlockedLogs(
-                            ruleIds = removedOrDisabledRuleIds,
-                            rawIncomingCalls = rawIncoming,
-                            defaultCountryIso = iso,
-                        )
-                    }
-                    addedOrEnabledRules.filter { it.enabled }.forEach { rule ->
-                        container.blockedNumbersRepository.applyRuleToHistoricalIncomingCalls(
-                            rule = rule,
-                            candidateCalls = rawIncoming,
-                            defaultCountryIso = iso,
-                            allowContactsBypassPatterns = allowBypass,
-                        )
-                    }
+        // and in order (block then unblock must end unblocked).
+        viewModelScope.launch(blockingHistoryQueue) {
+            runCatchingLogged {
+                val rawIncoming = container.callLogRepository.readRawIncomingCandidates()
+                if (removedOrDisabledRuleIds.isNotEmpty()) {
+                    container.blockedNumbersRepository.pruneRetroactiveBlockedLogs(
+                        ruleIds = removedOrDisabledRuleIds,
+                        rawIncomingCalls = rawIncoming,
+                        defaultCountryIso = iso,
+                    )
+                }
+                // Only rules that are still there and on by now (a later change may have removed them).
+                val liveEnabledRuleIds = container.blockedNumbersRepository.getRulesSnapshot()
+                    .filter { it.enabled }
+                    .mapTo(HashSet()) { it.id }
+                addedOrEnabledRules.filter { it.enabled && it.id in liveEnabledRuleIds }.forEach { rule ->
+                    container.blockedNumbersRepository.applyRuleToHistoricalIncomingCalls(
+                        rule = rule,
+                        candidateCalls = rawIncoming,
+                        defaultCountryIso = iso,
+                        allowContactsBypassPatterns = allowBypass,
+                    )
                 }
             }
             container.callLogRepository.requestRefresh()

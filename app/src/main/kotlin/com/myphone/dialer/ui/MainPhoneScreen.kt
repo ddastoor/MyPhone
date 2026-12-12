@@ -2066,6 +2066,7 @@ fun MainPhoneScreen(
                         activeFilter = recentsFilter,
                         onSelectFilter = viewModel::setRecentsFilter,
                         onCallNumber = ::placeCallGuarded,
+                        onCallContact = ::callContact,
                         onMessageNumber = { DialerCallController.openSms(context, it) },
                         onEditBeforeCall = { viewModel.openDialpad(it) },
                         onCreateContact = { num ->
@@ -3252,6 +3253,7 @@ fun MainPhoneScreen(
                                             activeFilter = recentsFilter,
                                             onSelectFilter = viewModel::setRecentsFilter,
                                             onCallNumber = ::placeCallGuarded,
+                                            onCallContact = ::callContact,
                                             onMessageNumber = { DialerCallController.openSms(context, it) },
                                             onEditBeforeCall = { viewModel.openDialpad(it) },
                                             onCreateContact = { num ->

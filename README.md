@@ -97,7 +97,7 @@ On first launch (or whenever it is not the default phone app), the app automatic
 # Run Detekt static analysis and strict Android/Compose Lint checks
 ./gradlew :app:detekt :app:lintDebug
 
-# Run all 1050 unit, Fuzz, Turbine, Robolectric Compose UI, responsive layout, and Roborazzi visual golden tests
+# Run all 1054 unit, Fuzz, Turbine, Robolectric Compose UI, responsive layout, and Roborazzi visual golden tests
 ./gradlew testDebugUnitTest
 
 # Generate JaCoCo HTML & XML code coverage reports (see docs/testing.md)

@@ -59,6 +59,29 @@ class CallLogGrouperTest {
     }
 
     @Test
+    fun `the oldest call leaving a full history does not renumber Mom's other older rows`() {
+        val older = today.minusDays(10)
+        // Mom's outgoing calls on three older days, other calls in between so each is its own row.
+        val window = listOf(
+            CallLogEntry(30L, "+919811100000", "Mom", CallDirectionType.OUTGOING, millis(older, 18, 0)),
+            CallLogEntry(29L, "+14155550199", "Alex", CallDirectionType.INCOMING, millis(older.minusDays(1), 12, 0)),
+            CallLogEntry(28L, "+919811100000", "Mom", CallDirectionType.OUTGOING, millis(older.minusDays(1), 9, 0)),
+            CallLogEntry(27L, "+14155550199", "Alex", CallDirectionType.INCOMING, millis(older.minusDays(2), 12, 0)),
+            CallLogEntry(26L, "+919811100000", "Mom", CallDirectionType.OUTGOING, millis(older.minusDays(2), 9, 0)),
+        )
+        val before = CallLogGrouper.group(window, today = today, zoneId = zone).associate { it.primaryEntry.id to it.key }
+        // A new call arrives and the capped history drops its oldest call (Mom, 12 days ago).
+        val after = CallLogGrouper.group(
+            listOf(CallLogEntry(31L, "+14155550199", "Alex", CallDirectionType.INCOMING, millis(today, 9, 0))) + window.dropLast(1),
+            today = today,
+            zoneId = zone,
+        ).associate { it.primaryEntry.id to it.key }
+
+        assertEquals(before[30L], after[30L])
+        assertEquals(before[28L], after[28L])
+    }
+
+    @Test
     fun `filterEntries separates all, missed, contacts, and blocked`() {
         val entries = listOf(
             CallLogEntry(1L, "111", null, CallDirectionType.MISSED, 100L),

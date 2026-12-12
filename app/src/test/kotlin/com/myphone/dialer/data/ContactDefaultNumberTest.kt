@@ -131,6 +131,32 @@ class ContactDefaultNumberTest {
     }
 
     @Test
+    fun editingTheContactAfterChoosingADefault_keepsTheDefaultNumber() {
+        val repo = ContactsRepository(context, dbHelper)
+        repo.setDefaultNumber(load(repo), "+912226001234")
+        val zara = load(repo)
+        // The edit form shows the contact's first number (the mobile); only the name changes.
+        assertTrue(repo.saveContact(displayName = "Zara Khan (school)", phoneNumber = zara.primaryNumber, existingContact = zara))
+
+        val numbers = provider.values(contactId, PHONE, "data1").map { it.orEmpty().filter { c -> c.isDigit() || c == '+' } }
+        assertTrue("the default (work) number survives the edit", "+912226001234" in numbers)
+        assertEquals("nothing duplicated or lost", 3, numbers.size)
+        assertEquals(1, superPrimary(workRow))
+    }
+
+    @Test
+    fun changingTheShownNumber_editsThatNumber_notTheDefault() {
+        val repo = ContactsRepository(context, dbHelper)
+        repo.setDefaultNumber(load(repo), "+912226001234")
+        val zara = load(repo)
+        assertTrue(repo.saveContact(displayName = "Zara Khan", phoneNumber = "+919811100000", existingContact = zara))
+
+        val numbers = provider.values(contactId, PHONE, "data1").map { it.orEmpty().filter { c -> c.isDigit() || c == '+' } }
+        assertTrue("work number untouched", "+912226001234" in numbers)
+        assertTrue("the shown mobile number changed", "+919811100000" in numbers)
+    }
+
+    @Test
     fun withoutContactsWriteAccess_nothingIsChanged() {
         shadowOf(context as android.app.Application).denyPermissions(Manifest.permission.WRITE_CONTACTS)
         val repo = ContactsRepository(context, dbHelper)

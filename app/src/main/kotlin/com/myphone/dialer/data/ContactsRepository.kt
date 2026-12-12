@@ -655,6 +655,7 @@ class ContactsRepository(
                 notes = resolvedNotes,
                 birthday = birthday,
                 anniversary = anniversary,
+                originalPhone = existingContact.primaryNumber,
             )
             if (updated) {
                 refresh()
@@ -1043,6 +1044,7 @@ class ContactsRepository(
                 notes = mergedNotes,
                 birthday = mergedBirthday,
                 anniversary = mergedAnniversary,
+                originalPhone = targetNumber,
             )
             if (!updated) return false
             if (extraPhonesToPreserve.isNotEmpty()) {
@@ -1466,6 +1468,8 @@ class ContactsRepository(
         notes: String? = null,
         birthday: String? = null,
         anniversary: String? = null,
+        /** The number the edit form showed: the row holding it is the one the form edits. */
+        originalPhone: String? = null,
     ): Boolean {
         val (phoneTypeInt, phoneCustomLabel) = mapPhoneTypeAndLabel(numberType)
         return runCatchingLogged {
@@ -1479,13 +1483,14 @@ class ContactsRepository(
                 null,
             )
             updateSystemContactName(contactId, name)
-            val primaryPhoneRow = context.contentResolver.query(
+            val phoneRows = context.contentResolver.query(
                 ContactsContract.Data.CONTENT_URI,
                 arrayOf(
                     ContactsContract.Data._ID,
                     ContactsContract.CommonDataKinds.Phone.NUMBER,
                     ContactsContract.CommonDataKinds.Phone.TYPE,
                     ContactsContract.CommonDataKinds.Phone.LABEL,
+                    ContactsContract.Data.RAW_CONTACT_ID,
                 ),
                 "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
                 arrayOf(
@@ -1494,15 +1499,35 @@ class ContactsRepository(
                 ),
                 "${ContactsContract.Data.IS_PRIMARY} DESC, ${ContactsContract.Data._ID} ASC",
             )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    PhoneRow(cursor.getLong(0), cursor.getString(1), cursor.getInt(2), cursor.getString(3))
-                } else {
-                    null
+                buildList {
+                    while (cursor.moveToNext()) {
+                        add(
+                            PhoneRow(cursor.getLong(0), cursor.getString(1), cursor.getInt(2), cursor.getString(3)) to
+                                cursor.getLong(4),
+                        )
+                    }
                 }
+            }.orEmpty()
+            // Edit the row that holds the number the form showed (on the contact's own account, not a
+            // WhatsApp copy). Never "the primary row": once another number is the contact's default,
+            // that would overwrite the default number with this one.
+            val shownNumber = originalPhone?.let(PhoneNumberNormalizer::sanitizeIncomingHandle).orEmpty()
+            val shownRows = if (shownNumber.isEmpty()) {
+                emptyList()
+            } else {
+                phoneRows.filter { (row, _) -> PhoneNumberNormalizer.sanitizeIncomingHandle(row.number) == shownNumber }
+            }
+            val primaryPhoneRow = if (shownRows.isNotEmpty()) {
+                val editableRaw = editableRawContactId(contactId)
+                (shownRows.firstOrNull { (_, rawId) -> rawId == editableRaw } ?: shownRows.first()).first
+            } else {
+                phoneRows.firstOrNull()?.first
             }
             val primaryPhoneDataId = primaryPhoneRow?.id
             val phoneUnchanged = primaryPhoneRow != null &&
-                primaryPhoneRow.number?.trim() == phone.trim() &&
+                // Same number however it's written ("+91 98200 11223" vs "+919820011223").
+                PhoneNumberNormalizer.sanitizeIncomingHandle(primaryPhoneRow.number) ==
+                PhoneNumberNormalizer.sanitizeIncomingHandle(phone) &&
                 primaryPhoneRow.type == phoneTypeInt &&
                 (phoneCustomLabel == null || primaryPhoneRow.label == phoneCustomLabel)
             val phoneValues = ContentValues().apply {

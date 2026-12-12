@@ -21,4 +21,10 @@ object BackgroundWork {
     /** CPU work (search, matching) off the main thread. */
     val cpu: CoroutineDispatcher
         get() = if (runInline) Dispatchers.Unconfined else Dispatchers.Default
+
+    /**
+     * A queue on the IO threads: jobs launched on it run one at a time, in the order they were
+     * launched (inline in tests). Keep one instance per queue.
+     */
+    fun serialIo(): CoroutineDispatcher = if (runInline) Dispatchers.Unconfined else Dispatchers.IO.limitedParallelism(1)
 }

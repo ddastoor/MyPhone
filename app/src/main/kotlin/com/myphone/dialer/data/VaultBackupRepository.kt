@@ -327,6 +327,11 @@ data class MyPhoneVaultPayload(
     val quickAliases: List<VaultQuickAliasDto> = emptyList(),
     val tempAllowlist: List<VaultTempAllowlistDto> = emptyList(),
     val includedCategories: List<String> = emptyList(),
+    /**
+     * Parts that couldn't be read when the backup was made (named like the fields above, or
+     * "settings"). Restoring leaves these alone on the phone, even with "Replace selected".
+     */
+    val unreadableSections: List<String> = emptyList(),
 )
 
 data class VaultExportSummary(
@@ -489,15 +494,15 @@ class VaultBackupRepository(
         val includeProd = VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS in selectedCategories
         val includeSettings = VaultBackupCategory.APP_SETTINGS in selectedCategories
 
-        // A category that can't be read is left out of the backup rather than written as empty (or as
-        // default settings): restoring with "Replace selected" would otherwise wipe that data.
-        val failedCategories = mutableSetOf<VaultBackupCategory>()
+        // A part that can't be read is recorded as unreadable, not saved as empty (or as default
+        // settings): restoring with "Replace selected" would otherwise wipe that data on the phone.
+        val unreadableSections = mutableListOf<String>()
         val settingsRead = runCatchingLogged { settingsRepository.readSnapshotBlocking() }
-        if (settingsRead.isFailure) failedCategories += VaultBackupCategory.APP_SETTINGS
+        if (includeSettings && settingsRead.isFailure) unreadableSections += SECTION_SETTINGS
         val currentSettings = settingsRead.getOrDefault(AppSettings())
-        fun <T> exportSection(category: VaultBackupCategory, read: () -> List<T>): List<T> =
+        fun <T> exportSection(section: String, read: () -> List<T>): List<T> =
             runCatchingLogged(read).getOrElse {
-                failedCategories += category
+                unreadableSections += section
                 emptyList()
             }
         val payload = MyPhoneVaultPayload(
@@ -505,7 +510,7 @@ class VaultBackupRepository(
             exportedAtMillis = nowMillis,
             settings = if (includeSettings) currentSettings.toVaultDto() else VaultAppSettingsDto(),
             blockRules = if (includeBlocking) {
-                exportSection(VaultBackupCategory.BLOCKING_AND_SPAM) {
+                exportSection("blockRules") {
                     blockedNumbersRepository.getRulesSnapshot().map { rule ->
                         VaultBlockRuleDto(
                             rawPattern = rule.rawPattern,
@@ -520,7 +525,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             ivrShortcuts = if (includeProd) {
-                exportSection(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS) {
+                exportSection("ivrShortcuts") {
                     ivrShortcutsRepository.getShortcutsSnapshot().map { shortcut ->
                         VaultIvrShortcutDto(
                             phoneNumber = shortcut.phoneNumber,
@@ -534,7 +539,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             callNotes = if (includeMemory) {
-                exportSection(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS) {
+                exportSection("callNotes") {
                     callNotesRepository.getNotesSnapshot().map { note ->
                         VaultCallNoteDto(
                             callLogId = note.callLogId,
@@ -550,7 +555,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             speedDials = if (includeContacts) {
-                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
+                exportSection("speedDials") {
                     speedDialRepository.getSpeedDialsSnapshot().values.map { sd ->
                         VaultSpeedDialDto(
                             digit = sd.digit,
@@ -564,7 +569,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             preferredSims = if (includeContacts) {
-                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
+                exportSection("preferredSims") {
                     preferredSimRepository.getAllRecordsSnapshot().map { pref ->
                         VaultPreferredSimDto(
                             phoneKey = pref.phoneKey,
@@ -580,7 +585,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             spamReputations = if (includeBlocking) {
-                exportSection(VaultBackupCategory.BLOCKING_AND_SPAM) {
+                exportSection("spamReputations") {
                     spamReputationRepository.getAllRecordsSnapshot().map { rep ->
                         VaultSpamReputationDto(
                             phoneKey = rep.phoneKey,
@@ -597,7 +602,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             stayInTouchCadences = if (includeContacts) {
-                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
+                exportSection("stayInTouchCadences") {
                     stayInTouchRepository.getAllRecordsSnapshot().map { sit ->
                         VaultStayInTouchDto(
                             contactKey = sit.contactKey,
@@ -612,7 +617,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             callbackReminders = if (includeMemory) {
-                exportSection(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS) {
+                exportSection("callbackReminders") {
                     callbackRemindersRepository.getAllRemindersSnapshot().map { rem ->
                         VaultCallbackReminderDto(
                             phoneKey = rem.phoneKey,
@@ -631,7 +636,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             localContacts = if (includeContacts) {
-                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
+                exportSection("localContacts") {
                     contactsRepository.getLocalContactsSnapshot(
                         includeExpired = false,
                         nowMillis = nowMillis,
@@ -654,7 +659,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             contactUpiIds = if (includeProd) {
-                exportSection(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS) {
+                exportSection("contactUpiIds") {
                     contactUpiRepository?.snapshot().orEmpty().map { rec ->
                         VaultContactUpiDto(
                             phoneKey = rec.phoneKey,
@@ -668,7 +673,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             contactTags = if (includeContacts) {
-                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
+                exportSection("contactTags") {
                     contactTagsRepository?.snapshot().orEmpty().map { rec ->
                         VaultContactTagDto(
                             phoneKey = rec.phoneKey,
@@ -682,7 +687,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             starredCalls = if (includeMemory) {
-                exportSection(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS) {
+                exportSection("starredCalls") {
                     starredCallsRepository?.readAll().orEmpty().map { rec ->
                         VaultStarredCallDto(
                             callLogId = rec.callLogId,
@@ -696,7 +701,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             paymentLedger = if (includeProd) {
-                exportSection(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS) {
+                exportSection("paymentLedger") {
                     paymentLedgerRepository?.readAll().orEmpty().map { rec ->
                         VaultPaymentLedgerDto(
                             phoneKey = rec.phoneKey,
@@ -714,7 +719,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             quickSnippets = if (includeProd) {
-                exportSection(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS) {
+                exportSection("quickSnippets") {
                     quickSnippetsRepository?.getAllSnapshot().orEmpty().map { snippet ->
                         val redact = currentSettings.redactSensitiveSnippetsOnVaultExport && snippet.sensitive
                         VaultQuickSnippetDto(
@@ -731,7 +736,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             talkingPoints = if (includeMemory) {
-                exportSection(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS) {
+                exportSection("talkingPoints") {
                     talkingPointsRepository?.getAllSnapshot().orEmpty().map { item ->
                         VaultTalkingPointDto(
                             phoneKey = item.phoneKey,
@@ -746,7 +751,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             contactCallPrefs = if (includeContacts) {
-                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
+                exportSection("contactCallPrefs") {
                     contactCallPrefsRepository?.getAllSnapshot().orEmpty().map { pref ->
                         VaultContactCallPrefDto(
                             targetKey = pref.targetKey,
@@ -761,7 +766,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             quickAliases = if (includeContacts) {
-                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
+                exportSection("quickAliases") {
                     quickAliasesRepository?.getAllAliasesSnapshot().orEmpty().map { alias ->
                         VaultQuickAliasDto(
                             phoneKey = alias.phoneKey,
@@ -778,7 +783,7 @@ class VaultBackupRepository(
                 emptyList()
             },
             tempAllowlist = if (includeBlocking) {
-                exportSection(VaultBackupCategory.BLOCKING_AND_SPAM) {
+                exportSection("tempAllowlist") {
                     tempAllowlistRepository?.getAllActiveSnapshot(nowMillis).orEmpty().map { entry ->
                         VaultTempAllowlistDto(
                             rawPattern = entry.rawPattern,
@@ -792,7 +797,8 @@ class VaultBackupRepository(
             } else {
                 emptyList()
             },
-            includedCategories = (selectedCategories - failedCategories).map { it.name },
+            includedCategories = selectedCategories.map { it.name },
+            unreadableSections = unreadableSections,
         )
         return json.encodeToString(payload)
     }
@@ -977,12 +983,16 @@ class VaultBackupRepository(
         deviceCapabilities: VaultDeviceCapabilities = VaultDeviceCapabilities(),
     ): Result<VaultImportSummary> = runCatchingLogged {
         val payload = preview.payload
+        // Parts the backup couldn't read: never cleared or replaced on the phone.
+        val unreadable = payload.unreadableSections.toSet()
         val nowMillis = System.currentTimeMillis()
         val skipped = mutableListOf<String>()
         val capabilityNotes = mutableListOf<String>()
 
         var settingsRestored = false
-        if (VaultBackupCategory.APP_SETTINGS in selectedCategories) {
+        if (VaultBackupCategory.APP_SETTINGS in selectedCategories && SECTION_SETTINGS in unreadable) {
+            skipped.add(VaultBackupCategory.APP_SETTINGS.title)
+        } else if (VaultBackupCategory.APP_SETTINGS in selectedCategories) {
             runCatchingLogged {
                 val (adaptedSettings, notes) = VaultBackupCapabilityAdapter.adaptSettingsForDevice(
                     settings = payload.settings,
@@ -1003,11 +1013,12 @@ class VaultBackupRepository(
         var tempAllowlistRestored = 0
         if (VaultBackupCategory.BLOCKING_AND_SPAM in selectedCategories) {
             if (replaceExisting) {
-                runCatchingLogged { blockedNumbersRepository.deleteAllRules() }
-                clearTablesSafely(
-                    AppDatabaseHelper.TABLE_BLOCK_RULES,
-                    AppDatabaseHelper.TABLE_SPAM_REPUTATION,
-                    AppDatabaseHelper.TABLE_TEMP_ALLOWLIST,
+                if ("blockRules" !in unreadable) runCatchingLogged { blockedNumbersRepository.deleteAllRules() }
+                clearSectionsSafely(
+                    unreadable,
+                    "blockRules" to AppDatabaseHelper.TABLE_BLOCK_RULES,
+                    "spamReputations" to AppDatabaseHelper.TABLE_SPAM_REPUTATION,
+                    "tempAllowlist" to AppDatabaseHelper.TABLE_TEMP_ALLOWLIST,
                 )
             }
             runCatchingLogged {
@@ -1069,14 +1080,15 @@ class VaultBackupRepository(
         var quickAliasesRestored = 0
         if (VaultBackupCategory.CONTACTS_AND_ORGANIZATION in selectedCategories) {
             if (replaceExisting) {
-                clearTablesSafely(
-                    AppDatabaseHelper.TABLE_SPEED_DIALS,
-                    AppDatabaseHelper.TABLE_PREFERRED_SIMS,
-                    AppDatabaseHelper.TABLE_STAY_IN_TOUCH_CADENCES,
-                    AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
-                    AppDatabaseHelper.TABLE_CONTACT_TAGS,
-                    AppDatabaseHelper.TABLE_CONTACT_CALL_PREFS,
-                    AppDatabaseHelper.TABLE_QUICK_ALIASES,
+                clearSectionsSafely(
+                    unreadable,
+                    "speedDials" to AppDatabaseHelper.TABLE_SPEED_DIALS,
+                    "preferredSims" to AppDatabaseHelper.TABLE_PREFERRED_SIMS,
+                    "stayInTouchCadences" to AppDatabaseHelper.TABLE_STAY_IN_TOUCH_CADENCES,
+                    "localContacts" to AppDatabaseHelper.TABLE_LOCAL_CONTACTS,
+                    "contactTags" to AppDatabaseHelper.TABLE_CONTACT_TAGS,
+                    "contactCallPrefs" to AppDatabaseHelper.TABLE_CONTACT_CALL_PREFS,
+                    "quickAliases" to AppDatabaseHelper.TABLE_QUICK_ALIASES,
                 )
             }
             runCatchingLogged {
@@ -1203,10 +1215,11 @@ class VaultBackupRepository(
         var talkingPointsRestored = 0
         if (VaultBackupCategory.CALL_MEMORY_AND_REMINDERS in selectedCategories) {
             if (replaceExisting) {
-                clearTablesSafely(
-                    AppDatabaseHelper.TABLE_CALL_NOTES,
-                    AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
-                    AppDatabaseHelper.TABLE_TALKING_POINTS,
+                clearSectionsSafely(
+                    unreadable,
+                    "callNotes" to AppDatabaseHelper.TABLE_CALL_NOTES,
+                    "callbackReminders" to AppDatabaseHelper.TABLE_CALLBACK_REMINDERS,
+                    "talkingPoints" to AppDatabaseHelper.TABLE_TALKING_POINTS,
                 )
             }
             runCatchingLogged {
@@ -1264,7 +1277,7 @@ class VaultBackupRepository(
                             )
                         }
                     },
-                    replaceExisting = replaceExisting,
+                    replaceExisting = replaceExisting && "starredCalls" !in unreadable,
                 ) ?: 0
             }.onFailure { skipped.add("Starred calls") }
             runCatchingLogged {
@@ -1279,7 +1292,7 @@ class VaultBackupRepository(
                             updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
                         )
                     },
-                    replaceExisting = replaceExisting,
+                    replaceExisting = replaceExisting && "talkingPoints" !in unreadable,
                 ) ?: 0
             }.onFailure { skipped.add("Talking points") }
             runCatchingLogged { callNotesRepository.refresh() }
@@ -1294,10 +1307,11 @@ class VaultBackupRepository(
         var quickSnippetsRestored = 0
         if (VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS in selectedCategories) {
             if (replaceExisting) {
-                clearTablesSafely(
-                    AppDatabaseHelper.TABLE_IVR_SHORTCUTS,
-                    AppDatabaseHelper.TABLE_CONTACT_UPI_IDS,
-                    AppDatabaseHelper.TABLE_QUICK_SNIPPETS,
+                clearSectionsSafely(
+                    unreadable,
+                    "ivrShortcuts" to AppDatabaseHelper.TABLE_IVR_SHORTCUTS,
+                    "contactUpiIds" to AppDatabaseHelper.TABLE_CONTACT_UPI_IDS,
+                    "quickSnippets" to AppDatabaseHelper.TABLE_QUICK_SNIPPETS,
                 )
             }
             runCatchingLogged {
@@ -1343,7 +1357,7 @@ class VaultBackupRepository(
                                 paidAtMillis = dto.paidAtMillis.takeIf { it > 0L } ?: nowMillis,
                             )
                         },
-                        replaceExisting = replaceExisting,
+                        replaceExisting = replaceExisting && "paymentLedger" !in unreadable,
                         defaultCountryIso = defaultIso,
                     )
                 }
@@ -1371,7 +1385,7 @@ class VaultBackupRepository(
                                 updatedAtMillis = dto.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
                             )
                         },
-                        replaceExisting = replaceExisting,
+                        replaceExisting = replaceExisting && "quickSnippets" !in unreadable,
                     )
                 }
             }.onFailure { skipped.add("Quick snippets") }
@@ -1404,6 +1418,11 @@ class VaultBackupRepository(
             skippedCategories = skipped.distinct(),
             capabilityNotes = capabilityNotes.distinct(),
         )
+    }
+
+    /** Clears each table for "Replace selected", except those whose part the backup couldn't read. */
+    private fun clearSectionsSafely(unreadable: Set<String>, vararg sectionTables: Pair<String, String>) {
+        clearTablesSafely(*sectionTables.filter { (section, _) -> section !in unreadable }.map { it.second }.toTypedArray())
     }
 
     private fun clearTablesSafely(vararg tableNames: String) {
@@ -1617,6 +1636,8 @@ class VaultBackupRepository(
         const val DEFAULT_EXPORT_FILENAME = "myphone-vault-backup.json"
         const val DEFAULT_ENCRYPTED_EXPORT_FILENAME = "myphone-vault-backup.myphone"
         const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
+        /** [MyPhoneVaultPayload.unreadableSections] entry for the app settings. */
+        const val SECTION_SETTINGS = "settings"
     }
 }
 

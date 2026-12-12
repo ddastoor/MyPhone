@@ -191,6 +191,8 @@ fun RecentsScreen(
     /** Deletes a whole group at once (one reload); falls back to one-by-one when not given. */
     onDeleteCallEntries: ((List<CallLogEntry>) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** Calls a contact (birthday banner): its default number, or asks which number when it has several. */
+    onCallContact: (com.myphone.dialer.data.PhoneContact) -> Unit = { onCallNumber(it.primaryNumber) },
     allCallLogs: List<CallLogEntry> = emptyList(),
     contacts: List<PhoneContact> = emptyList(),
     defaultCountryIso: String = "US",
@@ -519,6 +521,7 @@ fun RecentsScreen(
                     onDismissOccasion = onDismissOccasion,
                     onSendWish = onSendOccasionWish,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    onCallContact = onCallContact,
                 )
             }
 

@@ -169,13 +169,16 @@ object CallLogGrouper {
             groupNumbers.add(currentKey.orEmpty())
         }
 
-        // Rows from the same number, direction and day are numbered from the OLDEST, so a new call
-        // (always the newest) never renumbers the rows already on screen: an open row menu keeps
-        // acting on the call it was opened for.
+        // Rows from the same number, direction and date are numbered from the OLDEST, so a new call
+        // (always the newest) never renumbers the rows already on screen and an open row menu keeps
+        // acting on the call it was opened for. Keyed by date, not by Today/Yesterday/Older: keys
+        // survive midnight, and when the oldest call leaves the (capped) history only rows from that
+        // same oldest date can renumber.
         val ordinals = HashMap<String, Int>()
         for (i in result.indices.reversed()) {
             val item = result[i]
-            val base = "${groupNumbers[i]}|${item.primaryEntry.type}|${item.dayBucket}"
+            val date = Instant.ofEpochMilli(item.entries.last().timestampMillis).atZone(zoneId).toLocalDate()
+            val base = "${groupNumbers[i]}|${item.primaryEntry.type}|$date"
             val ordinal = ordinals[base] ?: 0
             ordinals[base] = ordinal + 1
             result[i] = item.copy(stableKey = "$base|$ordinal")
