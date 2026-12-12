@@ -125,6 +125,14 @@ def strictmode(path, retracer):
             print(f"      {n:5d}  {kind:26s} {where}")
             for caller, c in callers[(kind, where)].most_common(3):
                 print(f"               {c:5d}  called from {caller}")
+        # Leaks (cursors, streams never closed) are few but each one is a real bug: list them all.
+        leaks = [(where, n) for (kind, where), n in places.items() if kind == "LeakedClosableViolation"]
+        if leaks:
+            print("    Resources never closed (opened at):")
+            for where, n in sorted(leaks, key=lambda x: -x[1]):
+                print(f"      {n:5d}  {where}")
+                for caller, c in callers[("LeakedClosableViolation", where)].most_common(2):
+                    print(f"               {c:5d}  called from {caller}")
 
 
 def gfx(path):
