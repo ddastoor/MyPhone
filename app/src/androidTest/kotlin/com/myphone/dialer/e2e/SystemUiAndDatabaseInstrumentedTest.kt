@@ -88,10 +88,13 @@ class SystemUiAndDatabaseInstrumentedTest {
                 ),
             )
         }
+        val backInFront = device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15_000L)
+        // Name what holds the screen (an "isn't responding" dialog says which app) if it isn't MyPhone.
+        val dialogTitle = runCatching { device.findObject(By.res("android:id/alertTitle"))?.text }.getOrNull()
         assertTrue(
             "MyPhone must remain healthy in foreground after closing notification shade " +
-                "(screen held by ${device.currentPackageName})",
-            device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15_000L),
+                "(screen held by ${device.currentPackageName}${dialogTitle?.let { ": \"$it\"" }.orEmpty()})",
+            backInFront,
         )
     }
 

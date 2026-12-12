@@ -48,7 +48,9 @@ tags:
 - tapOn:
     id: "drive_hub_passphrase_input"
 - inputText: "short"
-# The keyboard may stay up: the steps below scroll the dialog, which works either way.
+# Close the keyboard with the fields' own keys: Enter = Next (to "Confirm"), then Done.
+- pressKey: Enter
+- pressKey: Enter
 - scrollUntilVisible:
     element:
       id: "drive_hub_validation_error"
