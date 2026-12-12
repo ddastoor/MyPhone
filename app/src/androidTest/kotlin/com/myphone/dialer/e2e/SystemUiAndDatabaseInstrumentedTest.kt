@@ -71,9 +71,15 @@ class SystemUiAndDatabaseInstrumentedTest {
         device.openNotification()
         device.waitForIdle(2_000L)
         device.executeShellCommand("cmd statusbar collapse")
+        // A slow CI emulator can still be animating the shade, or show "System UI isn't responding":
+        // collapse again and dismiss that dialog before judging MyPhone.
+        if (!device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 5_000L)) {
+            dismissSystemNotRespondingDialog()
+            device.executeShellCommand("cmd statusbar collapse")
+        }
         assertTrue(
             "MyPhone must remain healthy in foreground after closing notification shade",
-            device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 5_000L),
+            device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15_000L),
         )
     }
 

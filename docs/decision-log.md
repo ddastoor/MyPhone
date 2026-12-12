@@ -95,3 +95,7 @@ I had a separate reviewer read the night's code. It found no crashes; these were
 - **Measured, left as is:** the remaining main-thread disk work is mostly opening MyPhone's own database once when the app starts. Loading the ~20 stores in the background instead would let a blocked caller ring through if a call is what starts the app, so they keep loading before the first call is screened.
 - **Second review (of today's code) found and fixed before release:** saving an edited contact could overwrite its default number (the edit now changes the row holding the number the form showed); a backup where a part couldn't be read is now marked so "Replace" restores leave that part alone (the first fix could make such a backup look like an old "everything" backup); block/unblock re-marking of past calls runs strictly in order; Recents row keys use the call date so a full (300-call) history doesn't renumber them; the Recents birthday banner uses the default number too.
 
+
+## v1.47.1
+- **Private calls with Android Auto:** when Telecom hands a live call to another screen (Android Auto, a restart) and back, MyPhone used to treat it as a new call and forget it was a "Dial privately" call, so it could land in Recents. The call's private and flash marks are now kept and restored when the same call comes back (matched by number and the time Android created the call).
+- **Measured, not ours:** the emulator report's remaining "resource never closed" and "hidden API" warnings have no MyPhone code in their stack traces; they come from Android and libraries.
