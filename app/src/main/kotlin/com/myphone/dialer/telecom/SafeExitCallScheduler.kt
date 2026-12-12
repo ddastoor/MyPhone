@@ -1,13 +1,19 @@
 package com.myphone.dialer.telecom
 
 import android.app.AlarmManager
+import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.myphone.dialer.R
 import com.myphone.dialer.ui.incall.FakeIncomingCallActivity
@@ -34,6 +40,8 @@ object SafeExitCallScheduler {
     const val EXTRA_CALLER_NAME = "extra_safe_exit_caller_name"
     const val EXTRA_CALLER_SUBTITLE = "extra_safe_exit_caller_subtitle"
     const val CHANNEL_ID_SAFE_EXIT = "safe_exit_incoming_call"
+    /** Rings like a call: used when the fake call screen can't open by itself. */
+    const val CHANNEL_ID_SAFE_EXIT_RINGING = "safe_exit_incoming_call_ringing"
     const val NOTIFICATION_ID_SAFE_EXIT = 78_230
 
     private const val PREFS_NAME = "myphone_safe_exit_schedule"
@@ -181,19 +189,42 @@ object SafeExitCallScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        // Post full-screen incoming notification fallback for Android 10–16 background launch restrictions
+        // Android blocks opening a screen from the background. The fake call screen still opens when
+        // MyPhone may draw over other apps, or through the full-screen notification while the phone
+        // is locked or its screen is off. Otherwise (phone unlocked and in use) Android only shows a
+        // banner: that one rings like a call, so the "call" isn't missed. The call screen rings itself.
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm != null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID_SAFE_EXIT,
-                "Safe Exit incoming call",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = "Discreet simulated incoming call alerts"
-                setSound(null, null) // FakeIncomingCallActivity manages ringtone cleanly
+            val ringNotification = !fakeCallScreenOpensByItself(context, nm)
+            val channel = if (ringNotification) {
+                NotificationChannel(
+                    CHANNEL_ID_SAFE_EXIT_RINGING,
+                    "Safe Exit incoming call (rings)",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "Simulated incoming call when its screen can't open by itself"
+                    setSound(
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0L, 650L, 950L)
+                }
+            } else {
+                NotificationChannel(
+                    CHANNEL_ID_SAFE_EXIT,
+                    "Safe Exit incoming call",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "Discreet simulated incoming call alerts"
+                    setSound(null, null) // FakeIncomingCallActivity manages ringtone cleanly
+                }
             }
-            nm.createNotificationChannel(channel)
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID_SAFE_EXIT)
+            runCatchingLogged { nm.createNotificationChannel(channel) }
+            val notification = NotificationCompat.Builder(context, channel.id)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(callerName)
                 .setContentText("Incoming call • $callerSubtitle")
@@ -203,12 +234,26 @@ object SafeExitCallScheduler {
                 .setContentIntent(fullScreenPendingIntent)
                 .setAutoCancel(true)
                 .build()
+            // Keeps ringing until it's tapped or swiped away, like a real call.
+            if (ringNotification) notification.flags = notification.flags or Notification.FLAG_INSISTENT
             runCatchingLogged { nm.notify(NOTIFICATION_ID_SAFE_EXIT, notification) }
         }
 
         runCatchingLogged {
             context.startActivity(activityIntent)
         }
+    }
+
+    /** Whether the fake call screen will appear without a tap (see [launchFakeIncomingCall]). */
+    internal fun fakeCallScreenOpensByItself(context: Context, nm: NotificationManager): Boolean {
+        // "Display over other apps" lets an app open screens from the background.
+        if (Settings.canDrawOverlays(context)) return true
+        val fullScreenAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            runCatching { nm.canUseFullScreenIntent() }.getOrDefault(false)
+        if (!fullScreenAllowed) return false
+        val screenOff = context.getSystemService(PowerManager::class.java)?.isInteractive == false
+        val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        return screenOff || locked
     }
 
     private fun buildAlarmPendingIntent(

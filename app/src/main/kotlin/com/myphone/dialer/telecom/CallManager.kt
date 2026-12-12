@@ -367,11 +367,11 @@ object CallManager {
             privateMarkedAtMillis = privateMarkedAt ?: 0L,
             isFlashCall = isFlashCall,
         )
-        if (isFlashCall) {
-            flashHangUpJobs[id] = scope.launch {
-                kotlinx.coroutines.delay(FlashCallController.RING_MILLIS)
-                disconnectCallById(id)
-            }
+        // The flash timer starts once the call is actually dialling: time spent choosing a SIM in
+        // Android's picker doesn't count (it used to, cutting the ring short or ending the call before
+        // it went out).
+        if (isFlashCall && call.state != Call.STATE_SELECT_PHONE_ACCOUNT) {
+            startFlashHangUpTimer(id)
         }
 
         val callback = object : Call.Callback() {
@@ -383,6 +383,11 @@ object CallManager {
                     // A flash call that gets picked up ends at once: it was only meant to ring.
                     if (session.isFlashCall && state == Call.STATE_ACTIVE) {
                         call.disconnect()
+                    }
+                    if (session.isFlashCall && state != Call.STATE_SELECT_PHONE_ACCOUNT &&
+                        state != Call.STATE_DISCONNECTED && state != Call.STATE_DISCONNECTING
+                    ) {
+                        startFlashHangUpTimer(id)
                     }
                     if (call.parent == null) {
                         CallConvenienceTimers.onHoldStateChanged(
@@ -621,6 +626,16 @@ object CallManager {
     }
 
     /** Ends one call by id (the "Hang up in…" timer); false when it is already gone. */
+    /** Hangs a flash call up [FlashCallController.RING_MILLIS] after it starts dialling (once per call). */
+    private fun startFlashHangUpTimer(id: String) {
+        flashHangUpJobs.computeIfAbsent(id) {
+            scope.launch {
+                kotlinx.coroutines.delay(FlashCallController.RING_MILLIS)
+                disconnectCallById(id)
+            }
+        }
+    }
+
     fun disconnectCallById(callId: String): Boolean {
         val call = trackedCalls[callId]?.takeIf { it.state != Call.STATE_DISCONNECTED } ?: return false
         call.disconnect()

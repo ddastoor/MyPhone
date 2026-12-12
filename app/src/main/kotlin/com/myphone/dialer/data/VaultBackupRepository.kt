@@ -489,14 +489,23 @@ class VaultBackupRepository(
         val includeProd = VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS in selectedCategories
         val includeSettings = VaultBackupCategory.APP_SETTINGS in selectedCategories
 
-        val currentSettings = runCatchingLogged { settingsRepository.readSnapshotBlocking() }
-            .getOrDefault(AppSettings())
+        // A category that can't be read is left out of the backup rather than written as empty (or as
+        // default settings): restoring with "Replace selected" would otherwise wipe that data.
+        val failedCategories = mutableSetOf<VaultBackupCategory>()
+        val settingsRead = runCatchingLogged { settingsRepository.readSnapshotBlocking() }
+        if (settingsRead.isFailure) failedCategories += VaultBackupCategory.APP_SETTINGS
+        val currentSettings = settingsRead.getOrDefault(AppSettings())
+        fun <T> exportSection(category: VaultBackupCategory, read: () -> List<T>): List<T> =
+            runCatchingLogged(read).getOrElse {
+                failedCategories += category
+                emptyList()
+            }
         val payload = MyPhoneVaultPayload(
             version = CURRENT_VAULT_VERSION,
             exportedAtMillis = nowMillis,
             settings = if (includeSettings) currentSettings.toVaultDto() else VaultAppSettingsDto(),
             blockRules = if (includeBlocking) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.BLOCKING_AND_SPAM) {
                     blockedNumbersRepository.getRulesSnapshot().map { rule ->
                         VaultBlockRuleDto(
                             rawPattern = rule.rawPattern,
@@ -506,12 +515,12 @@ class VaultBackupRepository(
                             expiresAtMillis = rule.expiresAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             ivrShortcuts = if (includeProd) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS) {
                     ivrShortcutsRepository.getShortcutsSnapshot().map { shortcut ->
                         VaultIvrShortcutDto(
                             phoneNumber = shortcut.phoneNumber,
@@ -520,12 +529,12 @@ class VaultBackupRepository(
                             createdAtMillis = shortcut.createdAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             callNotes = if (includeMemory) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS) {
                     callNotesRepository.getNotesSnapshot().map { note ->
                         VaultCallNoteDto(
                             callLogId = note.callLogId,
@@ -536,12 +545,12 @@ class VaultBackupRepository(
                             updatedAtMillis = note.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             speedDials = if (includeContacts) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
                     speedDialRepository.getSpeedDialsSnapshot().values.map { sd ->
                         VaultSpeedDialDto(
                             digit = sd.digit,
@@ -550,12 +559,12 @@ class VaultBackupRepository(
                             updatedAtMillis = sd.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             preferredSims = if (includeContacts) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
                     preferredSimRepository.getAllRecordsSnapshot().map { pref ->
                         VaultPreferredSimDto(
                             phoneKey = pref.phoneKey,
@@ -566,12 +575,12 @@ class VaultBackupRepository(
                             updatedAtMillis = pref.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             spamReputations = if (includeBlocking) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.BLOCKING_AND_SPAM) {
                     spamReputationRepository.getAllRecordsSnapshot().map { rep ->
                         VaultSpamReputationDto(
                             phoneKey = rep.phoneKey,
@@ -583,12 +592,12 @@ class VaultBackupRepository(
                             updatedAtMillis = rep.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             stayInTouchCadences = if (includeContacts) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
                     stayInTouchRepository.getAllRecordsSnapshot().map { sit ->
                         VaultStayInTouchDto(
                             contactKey = sit.contactKey,
@@ -598,12 +607,12 @@ class VaultBackupRepository(
                             updatedAtMillis = sit.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             callbackReminders = if (includeMemory) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS) {
                     callbackRemindersRepository.getAllRemindersSnapshot().map { rem ->
                         VaultCallbackReminderDto(
                             phoneKey = rem.phoneKey,
@@ -617,12 +626,12 @@ class VaultBackupRepository(
                             updatedAtMillis = rem.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             localContacts = if (includeContacts) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
                     contactsRepository.getLocalContactsSnapshot(
                         includeExpired = false,
                         nowMillis = nowMillis,
@@ -640,12 +649,12 @@ class VaultBackupRepository(
                             anniversary = c.anniversary,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             contactUpiIds = if (includeProd) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS) {
                     contactUpiRepository?.snapshot().orEmpty().map { rec ->
                         VaultContactUpiDto(
                             phoneKey = rec.phoneKey,
@@ -654,12 +663,12 @@ class VaultBackupRepository(
                             updatedAtMillis = rec.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             contactTags = if (includeContacts) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
                     contactTagsRepository?.snapshot().orEmpty().map { rec ->
                         VaultContactTagDto(
                             phoneKey = rec.phoneKey,
@@ -668,12 +677,12 @@ class VaultBackupRepository(
                             createdAtMillis = rec.createdAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             starredCalls = if (includeMemory) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS) {
                     starredCallsRepository?.readAll().orEmpty().map { rec ->
                         VaultStarredCallDto(
                             callLogId = rec.callLogId,
@@ -682,12 +691,12 @@ class VaultBackupRepository(
                             createdAtMillis = rec.createdAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             paymentLedger = if (includeProd) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS) {
                     paymentLedgerRepository?.readAll().orEmpty().map { rec ->
                         VaultPaymentLedgerDto(
                             phoneKey = rec.phoneKey,
@@ -700,12 +709,12 @@ class VaultBackupRepository(
                             paidAtMillis = rec.paidAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             quickSnippets = if (includeProd) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.PRODUCTIVITY_AND_PAYMENTS) {
                     quickSnippetsRepository?.getAllSnapshot().orEmpty().map { snippet ->
                         val redact = currentSettings.redactSensitiveSnippetsOnVaultExport && snippet.sensitive
                         VaultQuickSnippetDto(
@@ -717,12 +726,12 @@ class VaultBackupRepository(
                             redacted = redact,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             talkingPoints = if (includeMemory) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CALL_MEMORY_AND_REMINDERS) {
                     talkingPointsRepository?.getAllSnapshot().orEmpty().map { item ->
                         VaultTalkingPointDto(
                             phoneKey = item.phoneKey,
@@ -732,12 +741,12 @@ class VaultBackupRepository(
                             updatedAtMillis = item.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             contactCallPrefs = if (includeContacts) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
                     contactCallPrefsRepository?.getAllSnapshot().orEmpty().map { pref ->
                         VaultContactCallPrefDto(
                             targetKey = pref.targetKey,
@@ -747,12 +756,12 @@ class VaultBackupRepository(
                             updatedAtMillis = pref.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             quickAliases = if (includeContacts) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.CONTACTS_AND_ORGANIZATION) {
                     quickAliasesRepository?.getAllAliasesSnapshot().orEmpty().map { alias ->
                         VaultQuickAliasDto(
                             phoneKey = alias.phoneKey,
@@ -764,12 +773,12 @@ class VaultBackupRepository(
                             updatedAtMillis = alias.updatedAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
             tempAllowlist = if (includeBlocking) {
-                runCatchingLogged {
+                exportSection(VaultBackupCategory.BLOCKING_AND_SPAM) {
                     tempAllowlistRepository?.getAllActiveSnapshot(nowMillis).orEmpty().map { entry ->
                         VaultTempAllowlistDto(
                             rawPattern = entry.rawPattern,
@@ -779,11 +788,11 @@ class VaultBackupRepository(
                             createdAtMillis = entry.createdAtMillis,
                         )
                     }
-                }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             },
-            includedCategories = selectedCategories.map { it.name },
+            includedCategories = (selectedCategories - failedCategories).map { it.name },
         )
         return json.encodeToString(payload)
     }

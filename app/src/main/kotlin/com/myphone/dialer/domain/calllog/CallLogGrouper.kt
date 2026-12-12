@@ -123,13 +123,7 @@ object CallLogGrouper {
         if (entries.isEmpty()) return emptyList()
         val sorted = entries.sortedByDescending { it.timestampMillis }
         val result = mutableListOf<GroupedCallLogItem>()
-        val ordinals = HashMap<String, Int>()
-        fun stableKeyFor(number: String, type: CallDirectionType, bucket: DayBucket): String {
-            val base = "$number|$type|$bucket"
-            val ordinal = ordinals[base] ?: 0
-            ordinals[base] = ordinal + 1
-            return "$base|$ordinal"
-        }
+        val groupNumbers = mutableListOf<String>()
 
         var currentGroup = mutableListOf<CallLogEntry>()
         var currentKey: String? = null
@@ -153,9 +147,9 @@ object CallLogGrouper {
                             entries = currentGroup.toList(),
                             count = currentGroup.size,
                             dayBucket = currentBucket,
-                            stableKey = stableKeyFor(currentKey.orEmpty(), currentGroup.first().type, currentBucket),
                         )
                     )
+                    groupNumbers.add(currentKey.orEmpty())
                 }
                 currentGroup = mutableListOf(entry)
                 currentKey = normNumber
@@ -170,11 +164,22 @@ object CallLogGrouper {
                     entries = currentGroup.toList(),
                     count = currentGroup.size,
                     dayBucket = currentBucket,
-                    stableKey = stableKeyFor(currentKey.orEmpty(), currentGroup.first().type, currentBucket),
                 )
             )
+            groupNumbers.add(currentKey.orEmpty())
         }
 
+        // Rows from the same number, direction and day are numbered from the OLDEST, so a new call
+        // (always the newest) never renumbers the rows already on screen: an open row menu keeps
+        // acting on the call it was opened for.
+        val ordinals = HashMap<String, Int>()
+        for (i in result.indices.reversed()) {
+            val item = result[i]
+            val base = "${groupNumbers[i]}|${item.primaryEntry.type}|${item.dayBucket}"
+            val ordinal = ordinals[base] ?: 0
+            ordinals[base] = ordinal + 1
+            result[i] = item.copy(stableKey = "$base|$ordinal")
+        }
         return result
     }
 

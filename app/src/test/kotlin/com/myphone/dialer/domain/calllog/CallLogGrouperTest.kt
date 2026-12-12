@@ -36,6 +36,29 @@ class CallLogGrouperTest {
     }
 
     @Test
+    fun `a new call does not renumber the rows already on screen`() {
+        // Two separate missed-call rows from Ravi today (another caller in between).
+        val before = listOf(
+            CallLogEntry(10L, "+919820011223", "Ravi", CallDirectionType.MISSED, millis(today, 11, 0)),
+            CallLogEntry(11L, "+14155550199", "Alex", CallDirectionType.OUTGOING, millis(today, 10, 0)),
+            CallLogEntry(12L, "+919820011223", "Ravi", CallDirectionType.MISSED, millis(today, 9, 0)),
+        )
+        val keysBefore = CallLogGrouper.group(before, today = today, zoneId = zone).associate { it.primaryEntry.id to it.key }
+
+        // Alex calls, then Ravi misses again: a new Ravi row on top.
+        val after = listOf(
+            CallLogEntry(14L, "+919820011223", "Ravi", CallDirectionType.MISSED, millis(today, 12, 30)),
+            CallLogEntry(13L, "+14155550199", "Alex", CallDirectionType.INCOMING, millis(today, 12, 0)),
+        ) + before
+        val keysAfter = CallLogGrouper.group(after, today = today, zoneId = zone).associate { it.primaryEntry.id to it.key }
+
+        assertEquals(keysBefore[10L], keysAfter[10L])
+        assertEquals(keysBefore[12L], keysAfter[12L])
+        assertEquals(keysBefore[11L], keysAfter[11L])
+        assertEquals(5, keysAfter.values.toSet().size)
+    }
+
+    @Test
     fun `filterEntries separates all, missed, contacts, and blocked`() {
         val entries = listOf(
             CallLogEntry(1L, "111", null, CallDirectionType.MISSED, 100L),

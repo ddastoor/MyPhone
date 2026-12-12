@@ -178,6 +178,8 @@ class FakeIncomingCallActivity : ComponentActivity() {
     }
 
     private fun startRingingAlerts() {
+        // The screen is showing and rings itself: stop the notification (it may be the ringing one).
+        SafeExitCallScheduler.dismissNotification(this)
         val am = getSystemService(AudioManager::class.java)
         val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
         if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
