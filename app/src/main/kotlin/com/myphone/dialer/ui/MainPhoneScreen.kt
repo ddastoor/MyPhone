@@ -5534,7 +5534,7 @@ internal fun SearchResultsOverlay(
                         ) {
                             Icon(
                                 Icons.Rounded.Call,
-                                contentDescription = "Call",
+                                contentDescription = "Call ${contact.displayName}",
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }

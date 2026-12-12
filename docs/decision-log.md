@@ -91,3 +91,6 @@ I had a separate reviewer read the night's code. It found no crashes; these were
 - **Clearing:** "Clear default" under the numbers on the contact, or long-press the number. Long-press also offers "Set as default" and "Copy number".
 - **When it asks:** the Call button on a contact in Contacts, Favorites tiles and frequent contacts, search results (unless the digits you typed match one number) and the birthday banner. Anything that already names one number (Recents, dialpad, speed dial, a number row on the contact) calls that number.
 - **On-device-only (temporary) contacts** have one number, so they never ask.
+- **Also in v1.47.0 (from the code review):** Recents row menus stay on their call when a new call arrives; flash calls don't count time in the SIM picker; Safe Exit's notification rings when the fake call screen can't open by itself (phone unlocked and in use, no "display over other apps"); backups leave out unreadable data instead of saving it empty; no repeat speaker/mute automation when MyPhone is re-attached to a call already in progress.
+- **Measured, left as is:** the remaining main-thread disk work is mostly opening MyPhone's own database once when the app starts. Loading the ~20 stores in the background instead would let a blocked caller ring through if a call is what starts the app, so they keep loading before the first call is screened.
+

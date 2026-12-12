@@ -28,7 +28,7 @@ MyPhone (`com.myphone.dialer`) uses a layered, offline-first Android testing and
 # Run a targeted JVM / Robolectric / Fuzz / Turbine test class (fast default during development)
 ./gradlew :app:testDebugUnitTest --tests "com.myphone.dialer.fuzz.ParserFuzzAndInvariantsTest"
 
-# Run the full local JVM, Compose UI, Fuzz, Turbine, and Roborazzi screenshot suite (1042 tests)
+# Run the full local JVM, Compose UI, Fuzz, Turbine, and Roborazzi screenshot suite (1050 tests)
 ./gradlew :app:testDebugUnitTest
 
 # Generate JaCoCo HTML & XML code coverage reports

@@ -5,15 +5,19 @@ tags:
 ---
 # A contact with two numbers (added by run-e2e-regression.sh): calling it asks which number; a default
 # set on the contact (stored in Android's contacts database) shows on the contact and can be cleared.
+# Reached through search: in the Contacts list, with only a few contacts, her row's Call button can
+# sit under the dialpad button on a small screen.
 - launchApp
 - tapOn:
-    id: "nav_tab_contacts"
-- scrollUntilVisible:
-    element: "Mira Twonum E2E"
-    direction: DOWN
+    id: "main_search_input"
+- inputText: "Mira"
+# The keyboard is up after typing, so this only closes it.
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Call Mira Twonum E2E"
     timeout: 20000
 
-# The Call button on the row asks which number.
+# Calling the contact asks which number.
 - tapOn: "Call Mira Twonum E2E"
 - assertVisible: "Choose number"
 - assertVisible: "Remember this choice"
@@ -46,3 +50,9 @@ tags:
     timeout: 15000
 - assertNotVisible:
     id: "contact_number_default_badge_1"
+
+# Leave the app on Recents with no search, for the live call checks that follow.
+- pressKey: back
+- tapOn: "Clear search"
+- tapOn:
+    id: "nav_tab_recents"

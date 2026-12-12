@@ -195,7 +195,8 @@ if grep -E "Call\{" "$REPORT_DIR/telecom_blocked.txt" | grep -qiE "RINGING|ACTIV
 fi
 adb -s "$SERIAL" emu gsm cancel +911409998888 >/dev/null 2>&1 || true
 sleep 1
-adb -s "$SERIAL" shell am start -W -n com.myphone.dialer/.MainActivity >/dev/null 2>&1 || true
+# Open Recents explicitly: the app reopens on the last tab used (a flow may have left Contacts open).
+adb -s "$SERIAL" shell am start -W -n com.myphone.dialer/.MainActivity --es extra_open_tab RECENTS >/dev/null 2>&1 || true
 sleep 2
 adb -s "$SERIAL" shell "uiautomator dump /sdcard/ui_after_blocked.xml >/dev/null 2>&1 && cat /sdcard/ui_after_blocked.xml" > "$REPORT_DIR/ui_after_blocked.xml" 2>/dev/null || true
 adb -s "$SERIAL" exec-out screencap -p > "$REPORT_DIR/after_blocked_call.png"
