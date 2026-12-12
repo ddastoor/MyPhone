@@ -74,8 +74,6 @@ import com.myphone.dialer.data.ContactPhone
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PhoneContact
-import com.myphone.dialer.data.StayInTouchCadence
-import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.VoicemailItem
 import com.myphone.dialer.data.db.AppDatabaseHelper
@@ -635,15 +633,6 @@ class UiUxDesignExcellenceTest {
                         onCallNumber = {},
                         onToggleFavorite = {},
                         onOpenContactDetail = {},
-                        stayInTouchStatuses = mapOf(
-                            favLong.id to StayInTouchStatus(
-                                cadence = StayInTouchCadence.EVERY_7_DAYS,
-                                lastContactedMillis = now - 9L * 86_400_000L,
-                                daysSinceLastCall = 9,
-                                isOverdue = true,
-                            )
-                        ),
-                        onSelectStayInTouchCadence = { _, _ -> },
                     )
 
                     "contacts" -> ContactsScreen(
@@ -668,8 +657,6 @@ class UiUxDesignExcellenceTest {
                         ivrShortcuts = listOf(IvrShortcut(1L, "+919876543210", "Billing", ",1,,0#")),
                         preferredSimLabel = "SIM 1 - Jio",
                         onSelectPreferredSim = {},
-                        stayInTouchCadence = StayInTouchCadence.EVERY_7_DAYS,
-                        onSelectStayInTouchCadence = {},
                     )
 
                     "detail_capture" -> ContactDetailSheet(
@@ -686,14 +673,12 @@ class UiUxDesignExcellenceTest {
                         ivrShortcuts = listOf(IvrShortcut(1L, "+919876543210", "Billing", ",1,,0#")),
                         preferredSimLabel = "SIM 1 - Jio",
                         onSelectPreferredSim = {},
-                        stayInTouchCadence = StayInTouchCadence.EVERY_7_DAYS,
-                        onSelectStayInTouchCadence = {},
                     )
                 }
             }
         }
 
-        // Favorites long name & 48.dp cadence target
+        // Favorites long name & tile tap target
         composeRule.waitForIdle()
         val favNameNode = composeRule.onNodeWithText(longName, useUnmergedTree = true).assertIsDisplayed()
         assertEquals(1, favNameNode.resolvedTextLayout().lineCount)
@@ -702,11 +687,10 @@ class UiUxDesignExcellenceTest {
         val freqNameBounds = composeRule.onNodeWithText(freqLong.displayName, useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Frequent name must not overlap Call button", freqNameBounds.right <= freqCallBtnBounds.left + 2f)
-        val cadenceBtnBounds = composeRule.onNodeWithTag("favorite_cadence_button_${favLong.id}")
+        val tileBounds = composeRule.onNodeWithTag("favorite_tile_${favLong.id}")
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         with(composeRule.density) {
-            assertTrue("Cadence button width must be >= 48.dp", cadenceBtnBounds.width.toDp() >= 48.dp)
-            assertTrue("Cadence button height must be >= 48.dp", cadenceBtnBounds.height.toDp() >= 48.dp)
+            assertTrue("Favorite tile must be a comfortable tap target", tileBounds.height.toDp() >= 48.dp)
         }
 
         // Capture ContactDetailSheet Light & Dark screenshots first

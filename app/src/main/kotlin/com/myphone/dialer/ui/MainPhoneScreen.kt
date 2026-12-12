@@ -155,7 +155,6 @@ import com.myphone.dialer.data.CallbackReminder
 import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PhoneContact
-import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.data.VoiceNotesRepository
@@ -347,7 +346,6 @@ fun MainPhoneScreen(
     val activeReminders by viewModel.activeReminders.collectAsStateWithLifecycle()
     val allCallbackReminders by viewModel.callbackRemindersFlow.collectAsStateWithLifecycle()
     val openDriveBackupHubRequested by viewModel.openDriveBackupHubRequestedFlow.collectAsStateWithLifecycle()
-    val stayInTouchStatuses by viewModel.stayInTouchStatuses.collectAsStateWithLifecycle()
     val contactUpis by viewModel.contactUpisFlow.collectAsStateWithLifecycle()
     val contactTags by viewModel.contactTagsFlow.collectAsStateWithLifecycle()
     val dismissedOccasionKeys by viewModel.dismissedOccasionKeysFlow.collectAsStateWithLifecycle()
@@ -1873,7 +1871,6 @@ fun MainPhoneScreen(
                         contactCallPrefs,
                         spamReputations,
                         preferredSims,
-                        stayInTouchStatuses,
                         starredCalls,
                         contactUpis,
                         ivrShortcuts,
@@ -3143,8 +3140,6 @@ fun MainPhoneScreen(
                                             onCallNumber = ::placeCallGuarded,
                                             onToggleFavorite = viewModel::toggleFavorite,
                                             onOpenContactDetail = { selectContactForDetail(it) },
-                                            stayInTouchStatuses = stayInTouchStatuses,
-                                            onSelectStayInTouchCadence = viewModel::setStayInTouchCadence,
                                             defaultCountryIso = defaultCountryIso,
                                             dismissedOccasionKeys = dismissedOccasionKeys,
                                             onDismissOccasion = viewModel::dismissOccasion,
@@ -3645,10 +3640,6 @@ fun MainPhoneScreen(
             },
             onScheduleReminderWithRecurrence = { num, name, note, atMillis, recurrence ->
                 scheduleReminderWithPermissionCheck(num, name, note, atMillis, recurrence)
-            },
-            stayInTouchCadence = stayInTouchStatuses[freshContact.id]?.cadence ?: StayInTouchCadence.OFF,
-            onSelectStayInTouchCadence = { cadence ->
-                viewModel.setStayInTouchCadence(freshContact, cadence)
             },
             contactCallNotes = contactNotes,
             onAddGoogleTask = { c ->

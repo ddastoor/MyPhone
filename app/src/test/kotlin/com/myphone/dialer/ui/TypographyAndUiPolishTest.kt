@@ -55,8 +55,6 @@ import com.myphone.dialer.data.ContactPhone
 import com.myphone.dialer.data.ContactSortOrder
 import com.myphone.dialer.data.IvrShortcut
 import com.myphone.dialer.data.PhoneContact
-import com.myphone.dialer.data.StayInTouchCadence
-import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.VoicemailItem
 import com.myphone.dialer.domain.blocking.BlockDecision
@@ -469,14 +467,6 @@ class TypographyAndUiPolishTest {
             isFavorite = false,
             expiresAtMillis = now + 86_400_000L,
         )
-        val statuses = mapOf(
-            1L to StayInTouchStatus(
-                cadence = StayInTouchCadence.EVERY_7_DAYS,
-                lastContactedMillis = now - 9L * 86_400_000L,
-                daysSinceLastCall = 9,
-                isOverdue = true,
-            ),
-        )
         val todayEntry = CallLogEntry(
             id = 10L,
             number = "+14155550101",
@@ -542,8 +532,6 @@ class TypographyAndUiPolishTest {
                         onCallNumber = {},
                         onToggleFavorite = {},
                         onOpenContactDetail = {},
-                        stayInTouchStatuses = statuses,
-                        onSelectStayInTouchCadence = { _, _ -> },
                     )
 
                     "recents" -> RecentsScreen(
@@ -583,22 +571,6 @@ class TypographyAndUiPolishTest {
                         ivrShortcuts = listOf(IvrShortcut(1L, "+14155550101", "Billing", "*91#2")),
                         preferredSimLabel = "SIM 1",
                         onSelectPreferredSim = {},
-                        onSelectStayInTouchCadence = null,
-                    )
-
-                    "detail_cadence" -> ContactDetailSheet(
-                        contact = fav,
-                        recentCalls = emptyList(),
-                        isBlocked = false,
-                        onDismiss = {},
-                        onToggleFavorite = {},
-                        onCallNumber = {},
-                        onMessageNumber = {},
-                        onEdit = {},
-                        onBlockOrUnblock = {},
-                        onDelete = {},
-                        stayInTouchCadence = StayInTouchCadence.EVERY_7_DAYS,
-                        onSelectStayInTouchCadence = {},
                     )
 
                     "voicemail" -> VoicemailScreen(
@@ -616,10 +588,6 @@ class TypographyAndUiPolishTest {
         // Favorites
         composeRule.onNodeWithText("Favorites").assertIsDisplayed()
         composeRule.onNodeWithText("Frequents").assertIsDisplayed()
-        val overdueStyle = composeRule.onNodeWithText("9d ago", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .resolvedTextStyle()
-        assertNumeralStyled(overdueStyle.fontFeatureSettings)
         val freqNumStyle = composeRule.onNodeWithText("+1 (415) 555-0199", useUnmergedTree = true)
             .assertIsDisplayed()
             .resolvedTextStyle()
@@ -678,10 +646,6 @@ class TypographyAndUiPolishTest {
         assertEquals(FontFamily.Monospace, ivrStyle.fontFamily)
         assertNumeralStyled(ivrStyle.fontFeatureSettings)
 
-        screenMode = "detail_cadence"
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("contact_stay_in_touch_row").assertIsDisplayed()
-        composeRule.onNodeWithTag("contact_cadence_chip_7").assertIsDisplayed()
 
         // Voicemail
         screenMode = "voicemail"

@@ -41,6 +41,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -64,9 +68,7 @@ import com.myphone.dialer.data.PreferredSimRepository
 import com.myphone.dialer.data.SettingsRepository
 import com.myphone.dialer.data.SpamReputationRepository
 import com.myphone.dialer.data.SpeedDialRepository
-import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchRepository
-import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.VaultBackupRepository
 import com.myphone.dialer.data.db.AppDatabaseHelper
@@ -425,7 +427,6 @@ class ConvenienceFeatures1To8UiTest {
         var mode by mutableStateOf("list_and_create")
         var showCreateDialog by mutableStateOf(true)
         var savedExpiry: Long? = null
-        var selectedCadence by mutableStateOf(StayInTouchCadence.OFF)
         var scheduledReminderNote: String? = null
 
         composeRule.setContent {
@@ -464,8 +465,6 @@ class ConvenienceFeatures1To8UiTest {
                             onBlockOrUnblock = {},
                             onDelete = {},
                             onScheduleReminder = { _, _, note, _ -> scheduledReminderNote = note },
-                            stayInTouchCadence = selectedCadence,
-                            onSelectStayInTouchCadence = { selectedCadence = it },
                         )
                     }
                 }
@@ -500,12 +499,7 @@ class ConvenienceFeatures1To8UiTest {
         mode = "detail"
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("contact_detail_expiry_badge").assertIsDisplayed()
-        composeRule.onNodeWithTag("contact_stay_in_touch_row").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("contact_cadence_chip_off").assertIsSelected()
-        composeRule.onNodeWithTag("contact_cadence_chip_7").assertIsDisplayed()
-        composeRule.onNodeWithTag("contact_cadence_chip_30").assertIsDisplayed()
-        composeRule.onNodeWithTag("contact_cadence_chip_14").performScrollTo().performClick()
-        assertEquals(StayInTouchCadence.EVERY_14_DAYS, selectedCadence)
+        composeRule.onNodeWithTag("contact_stay_in_touch_row").assertDoesNotExist()
 
         composeRule.onNodeWithTag("contact_remind_button").performScrollTo().performClick()
         withShortDialogIdleTimeout {
@@ -631,25 +625,11 @@ class ConvenienceFeatures1To8UiTest {
     }
 
     @Test
-    fun `Feature 7 FavoritesScreen displays overdue badges and cadence picker, CallInsightsScreen renders analytics, and MainPhoneScreen navigates to Call Insights`() {
+    fun `Feature 7 FavoritesScreen calls on tap and opens details on long-press, CallInsightsScreen renders analytics, and MainPhoneScreen navigates to Call Insights`() {
         val fav1 = PhoneContact(1L, "Mom", listOf(ContactPhone("+919876543210")), isFavorite = true)
         val fav2 = PhoneContact(2L, "Dad", listOf(ContactPhone("+919820417392")), isFavorite = true)
-        val statuses = mapOf(
-            1L to StayInTouchStatus(
-                cadence = StayInTouchCadence.EVERY_7_DAYS,
-                lastContactedMillis = 1_000L,
-                daysSinceLastCall = 9,
-                isOverdue = true,
-            ),
-            2L to StayInTouchStatus(
-                cadence = StayInTouchCadence.EVERY_14_DAYS,
-                lastContactedMillis = 1_000L,
-                daysSinceLastCall = 2,
-                isOverdue = false,
-            ),
-        )
-
-        var pickedCadence by mutableStateOf<Pair<Long, StayInTouchCadence>?>(null)
+        var calledFavorite by mutableStateOf<String?>(null)
+        var openedFavorite by mutableStateOf<Long?>(null)
         var screenMode by mutableStateOf("favorites")
         var calledFromInsights by mutableStateOf<String?>(null)
         var backFromInsights by mutableStateOf(false)
@@ -678,13 +658,9 @@ class ConvenienceFeatures1To8UiTest {
                     "favorites" -> FavoritesScreen(
                         contacts = listOf(fav1, fav2),
                         frequentContacts = emptyList(),
-                        onCallNumber = {},
+                        onCallNumber = { calledFavorite = it },
                         onToggleFavorite = {},
-                        onOpenContactDetail = {},
-                        stayInTouchStatuses = statuses,
-                        onSelectStayInTouchCadence = { contact, cadence ->
-                            pickedCadence = contact.id to cadence
-                        },
+                        onOpenContactDetail = { openedFavorite = it.id },
                     )
 
                     "insights" -> CallInsightsScreen(
@@ -702,20 +678,12 @@ class ConvenienceFeatures1To8UiTest {
             }
         }
 
-        // FavoritesScreen overdue badge + cadence dialog
-        composeRule.onNodeWithTag("favorite_overdue_badge_1", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("9d ago", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("favorite_overdue_badge_2", useUnmergedTree = true).assertDoesNotExist()
-
-        withShortDialogIdleTimeout {
-            composeRule.onNodeWithTag("favorite_cadence_button_1").performClick()
-            composeRule.onNodeWithTag("favorite_cadence_dialog").assertIsDisplayed()
-            composeRule.onNodeWithTag("favorite_cadence_option_off").assertIsDisplayed()
-            composeRule.onNodeWithTag("favorite_cadence_option_14").assertIsDisplayed()
-            composeRule.onNodeWithTag("favorite_cadence_option_30").assertIsDisplayed()
-            composeRule.onNodeWithTag("favorite_cadence_option_7").performClick()
-        }
-        assertEquals(1L to StayInTouchCadence.EVERY_7_DAYS, pickedCadence)
+        // FavoritesScreen: tap a tile to call, long-press for the contact; no Stay in touch controls
+        composeRule.onNodeWithTag("favorite_tile_1").performClick()
+        assertEquals("+919876543210", calledFavorite)
+        composeRule.onNodeWithTag("favorite_tile_2").performTouchInput { longClick() }
+        assertEquals(2L, openedFavorite)
+        composeRule.onAllNodesWithText("Stay in touch", substring = true).assertCountEquals(0)
 
         // CallInsightsScreen sections & interaction
         screenMode = "insights"

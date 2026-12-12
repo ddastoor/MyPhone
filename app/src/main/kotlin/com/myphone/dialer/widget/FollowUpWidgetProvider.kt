@@ -18,7 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Home screen widget showing pending Callback Reminders and overdue Stay-in-Touch contacts.
+ * Home screen widget showing pending Callback Reminders.
  */
 class FollowUpWidgetProvider : AppWidgetProvider() {
 
@@ -27,18 +27,10 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        // Counting overdue contacts reads the database: do it off the main thread.
+        // Reading reminders touches the database: do it off the main thread.
         val appContext = context.applicationContext
         val pendingResult = runCatchingLogged { goAsync() }.getOrNull()
         val work = {
-            // A widget update can start MyPhone cold: load contacts and Recents first, or the
-            // overdue count would read empty lists.
-            (appContext as? MyPhoneApplication)?.container?.let { c ->
-                runCatchingLogged {
-                    c.contactsRepository.ensureLoaded()
-                    c.callLogRepository.ensureLoaded()
-                }
-            }
             val views = buildRemoteViews(appContext)
             for (appWidgetId in appWidgetIds) {
                 runCatchingLogged { appWidgetManager.updateAppWidget(appWidgetId, views) }
@@ -89,7 +81,6 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
             }
 
             var pendingCount = 0
-            var overdueCount = 0
             var detailLine = "All caught up — tap to open MyPhone"
 
             if (app != null) {
@@ -98,34 +89,16 @@ class FollowUpWidgetProvider : AppWidgetProvider() {
                 }.getOrDefault(emptyList())
                 pendingCount = reminders.size
 
-                val contacts = app.container.contactsRepository.contactsFlow.value
-                val callLogs = app.container.callLogRepository.callLogsFlow.value
-                val iso = app.container.settingsRepository.resolveDefaultCountryIso()
-                val hasAnyCadence = runCatchingLogged {
-                    app.container.stayInTouchRepository.getAllRecordsSnapshot().isNotEmpty()
-                }.getOrDefault(false)
-                overdueCount = if (!hasAnyCadence) 0 else runCatchingLogged {
-                    contacts.count { contact ->
-                        app.container.stayInTouchRepository.computeStatusForContact(
-                            contact = contact,
-                            callLogs = callLogs,
-                            defaultCountryIso = iso,
-                        ).isOverdue
-                    }
-                }.getOrDefault(0)
-
                 val firstReminder = reminders.firstOrNull()
                 if (firstReminder != null) {
                     val who = firstReminder.displayName.takeIf { it.isNotBlank() } ?: firstReminder.phoneNumber
                     detailLine = "Next: $who"
-                } else if (overdueCount > 0) {
-                    detailLine = "$overdueCount stay-in-touch contact(s) due"
                 }
             }
 
             views.setTextViewText(
                 R.id.widget_followup_summary,
-                "$pendingCount reminders • $overdueCount overdue",
+                if (pendingCount == 1) "1 reminder" else "$pendingCount reminders",
             )
             views.setTextViewText(R.id.widget_followup_detail, detailLine)
 

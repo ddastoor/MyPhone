@@ -121,7 +121,6 @@ import com.myphone.dialer.data.PaymentLedgerEntry
 import com.myphone.dialer.data.PaymentLedgerRepository
 import com.myphone.dialer.data.PhoneContact
 import com.myphone.dialer.data.ReminderDestination
-import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.VoiceCallNote
 import com.myphone.dialer.domain.blocking.PhoneNumberNormalizer
 import com.myphone.dialer.domain.calllog.CallLogEntry
@@ -511,8 +510,6 @@ fun ContactDetailSheet(
     onMarkNotSpam: ((number: String) -> Unit)? = null,
     onScheduleReminder: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long) -> Unit)? = null,
     onScheduleReminderWithRecurrence: ((phoneNumber: String, displayName: String, noteText: String, remindAtMillis: Long, recurrence: com.myphone.dialer.data.CallbackReminderRecurrence) -> Unit)? = null,
-    stayInTouchCadence: StayInTouchCadence = StayInTouchCadence.OFF,
-    onSelectStayInTouchCadence: ((StayInTouchCadence) -> Unit)? = null,
     contactCallNotes: List<CallNote> = emptyList(),
     onMeetVideoCall: ((PhoneContact) -> Unit)? = null,
     onAddGoogleTask: ((PhoneContact) -> Unit)? = null,
@@ -1265,47 +1262,6 @@ fun ContactDetailSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                    }
-                }
-            }
-
-            if (onSelectStayInTouchCadence != null) {
-                Spacer(Modifier.height(10.dp))
-                TonalSurfaceCard(
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("contact_stay_in_touch_row"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = "Stay in touch",
-                            style = SectionOverlineStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            listOf(
-                                StayInTouchCadence.OFF to "contact_cadence_chip_off",
-                                StayInTouchCadence.EVERY_7_DAYS to "contact_cadence_chip_7",
-                                StayInTouchCadence.EVERY_14_DAYS to "contact_cadence_chip_14",
-                                StayInTouchCadence.EVERY_30_DAYS to "contact_cadence_chip_30",
-                            ).forEach { (cadence, tag) ->
-                                RefinedFilterChip(
-                                    selected = stayInTouchCadence == cadence,
-                                    onClick = { onSelectStayInTouchCadence(cadence) },
-                                    label = cadence.label,
-                                    modifier = Modifier.testTag(tag),
-                                )
-                            }
                         }
                     }
                 }

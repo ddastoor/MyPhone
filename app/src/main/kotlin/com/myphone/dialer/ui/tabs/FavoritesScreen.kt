@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Event
@@ -51,12 +52,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myphone.dialer.data.PhoneContact
-import com.myphone.dialer.data.StayInTouchCadence
-import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.UpcomingMeetingDialIn
 import com.myphone.dialer.domain.contacts.ContactOccasionEvaluator
 import com.myphone.dialer.domain.contacts.UpcomingContactOccasion
@@ -67,6 +68,7 @@ import com.myphone.dialer.ui.components.OccasionNudgeBanner
 import com.myphone.dialer.ui.components.PhoneDisplayFormatter
 import com.myphone.dialer.ui.components.SectionOverlineHeader
 import com.myphone.dialer.ui.components.SegmentedListGap
+import com.myphone.dialer.ui.components.SegmentedListOuterRadius
 import com.myphone.dialer.ui.components.StatusPillBadge
 import com.myphone.dialer.ui.components.TonalSurfaceCard
 import com.myphone.dialer.ui.components.segmentedListShape
@@ -85,8 +87,6 @@ fun FavoritesScreen(
     onToggleFavorite: (PhoneContact) -> Unit,
     onOpenContactDetail: (PhoneContact) -> Unit,
     modifier: Modifier = Modifier,
-    stayInTouchStatuses: Map<Long, StayInTouchStatus> = emptyMap(),
-    onSelectStayInTouchCadence: ((PhoneContact, StayInTouchCadence) -> Unit)? = null,
     upcomingMeetingDialIn: UpcomingMeetingDialIn? = null,
     onJoinMeetingDialIn: ((UpcomingMeetingDialIn) -> Unit)? = null,
     onDismissMeetingDialIn: (() -> Unit)? = null,
@@ -99,6 +99,9 @@ fun FavoritesScreen(
     callSuggestions: List<com.myphone.dialer.domain.calllog.CallSuggestion> = emptyList(),
 ) {
     val favorites = remember(contacts) { contacts.filter { it.isFavorite } }
+    // 3 tiles across on a phone, more on wide screens (landscape, tablets, foldables).
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val gridColumns = ((screenWidthDp - 32) / 112).coerceIn(3, 6)
     val upcomingOccasions = remember(contacts, occasionToday, dismissedOccasionKeys) {
         ContactOccasionEvaluator.findUpcomingOccasions(
             contacts = contacts,
@@ -108,7 +111,6 @@ fun FavoritesScreen(
         )
     }
     var showAddFavoriteDialog by remember { mutableStateOf(false) }
-    var cadenceEditingContact by remember { mutableStateOf<PhoneContact?>(null) }
 
     if (favorites.isEmpty() && frequentContacts.isEmpty() && upcomingMeetingDialIn == null && upcomingOccasions.isEmpty()) {
         EmptyStatePlaceholder(
@@ -218,130 +220,46 @@ fun FavoritesScreen(
             }
 
             if (favorites.isNotEmpty()) {
-                val rows = favorites.chunked(3)
-                items(rows) { rowContacts ->
+                val rows = favorites.chunked(gridColumns)
+                items(rows, key = { row -> "favorites_row_" + row.first().id }) { rowContacts ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
                         for (contact in rowContacts) {
-                            val tileInteraction = remember { MutableInteractionSource() }
-                            TonalSurfaceCard(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .tactilePress(tileInteraction)
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .combinedClickable(
-                                        interactionSource = tileInteraction,
-                                        indication = LocalIndication.current,
-                                        onClick = {
-                                            if (contact.primaryNumber.isNotEmpty()) {
-                                                onCallNumber(contact.primaryNumber)
-                                            }
-                                        },
-                                        onLongClick = { onOpenContactDetail(contact) },
-                                    ),
-                                shape = RoundedCornerShape(22.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .fillMaxHeight()
-                                        .padding(horizontal = 8.dp, vertical = 14.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        ContactAvatar(
-                                            displayName = contact.displayName,
-                                            number = contact.primaryNumber,
-                                            size = 54.dp,
-                                        )
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            text = contact.displayName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center,
-                                        )
-                                        Text(
-                                            text = contact.phones.firstOrNull()?.label ?: "Mobile",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val occasion = ContactOccasionEvaluator.evaluateContact(contact, occasionToday)
-                                        if (occasion != null) {
-                                            Spacer(Modifier.height(5.dp))
-                                            StatusPillBadge(
-                                                text = occasion.label,
-                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                textStyle = MaterialTheme.typography.labelSmall.withPhoneNumerals(),
-                                                modifier = Modifier.testTag("favorite_occasion_badge_${contact.id}"),
-                                            )
-                                        }
-                                        val sitStatus = stayInTouchStatuses[contact.id]
-                                        if (sitStatus?.isOverdue == true) {
-                                            Spacer(Modifier.height(4.dp))
-                                            val label = sitStatus.daysSinceLastCall?.let { "${it}d ago" } ?: "Overdue"
-                                            StatusPillBadge(
-                                                text = label,
-                                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                                textStyle = MaterialTheme.typography.labelSmall.withPhoneNumerals(),
-                                                modifier = Modifier.testTag("favorite_overdue_badge_${contact.id}"),
-                                            )
-                                        }
-                                    }
-                                    val sitStatus = stayInTouchStatuses[contact.id]
-                                    if (onSelectStayInTouchCadence != null) {
-                                        val hasCadence = sitStatus != null && sitStatus.cadence != StayInTouchCadence.OFF
-                                        Box(
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .clickable { cadenceEditingContact = contact }
-                                                .testTag("favorite_cadence_button_${contact.id}"),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (hasCadence) {
-                                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                                                        } else {
-                                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                                        }
-                                                    ),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Schedule,
-                                                    contentDescription = "Stay in touch cadence",
-                                                    tint = if (hasCadence) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            FavoriteTile(
+                                contact = contact,
+                                occasionLabel = remember(contact, occasionToday) {
+                                    ContactOccasionEvaluator.evaluateContact(contact, occasionToday)?.label
+                                },
+                                onCall = {
+                                    if (contact.primaryNumber.isNotEmpty()) onCallNumber(contact.primaryNumber)
+                                },
+                                onOpenDetails = { onOpenContactDetail(contact) },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
-                        repeat(3 - rowContacts.size) {
+                        repeat(gridColumns - rowContacts.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
+                    }
+                }
+            } else {
+                item(key = "favorites_empty_hint") {
+                    Surface(
+                        shape = RoundedCornerShape(SegmentedListOuterRadius),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("favorites_empty_hint"),
+                    ) {
+                        Text(
+                            text = "Star the people you call most, or tap Add, to reach them in one tap.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        )
                     }
                 }
             }
@@ -479,49 +397,82 @@ fun FavoritesScreen(
             },
         )
     }
+}
 
-    cadenceEditingContact?.let { target ->
-        if (onSelectStayInTouchCadence != null) {
-            val currentCadence = stayInTouchStatuses[target.id]?.cadence ?: StayInTouchCadence.OFF
-            AlertDialog(
-                onDismissRequest = { cadenceEditingContact = null },
-                shape = MaterialTheme.shapes.large,
-                title = { Text("Stay in touch • ${target.displayName}") },
-                text = {
-                    Column(modifier = Modifier.testTag("favorite_cadence_dialog")) {
-                        listOf(
-                            StayInTouchCadence.OFF to "favorite_cadence_option_off",
-                            StayInTouchCadence.EVERY_7_DAYS to "favorite_cadence_option_7",
-                            StayInTouchCadence.EVERY_14_DAYS to "favorite_cadence_option_14",
-                            StayInTouchCadence.EVERY_30_DAYS to "favorite_cadence_option_30",
-                        ).forEach { (cadence, tag) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag(tag)
-                                    .clickable {
-                                        onSelectStayInTouchCadence(target, cadence)
-                                        cadenceEditingContact = null
-                                    }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(
-                                    selected = currentCadence == cadence,
-                                    onClick = {
-                                        onSelectStayInTouchCadence(target, cadence)
-                                        cadenceEditingContact = null
-                                    },
-                                )
-                                Text(cadence.label, style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { cadenceEditingContact = null }) { Text("Close") }
-                },
+/**
+ * A favorite: a large avatar with the name under it, no card around it (like the stock Phone app).
+ * Tap calls; long-press opens the contact.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FavoriteTile(
+    contact: PhoneContact,
+    occasionLabel: String?,
+    onCall: () -> Unit,
+    onOpenDetails: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .tactilePress(interaction)
+            .clip(RoundedCornerShape(20.dp))
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClickLabel = "Call ${contact.displayName}",
+                onLongClickLabel = "Open ${contact.displayName}",
+                onClick = onCall,
+                onLongClick = onOpenDetails,
             )
+            .padding(horizontal = 4.dp, vertical = 10.dp)
+            .testTag("favorite_tile_${contact.id}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box {
+            ContactAvatar(
+                displayName = contact.displayName,
+                number = contact.primaryNumber,
+                size = 64.dp,
+            )
+            // Birthday / anniversary: a small cake on the avatar (the banner above has the details).
+            if (occasionLabel != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(24.dp)
+                        .semantics { contentDescription = occasionLabel }
+                        .testTag("favorite_occasion_badge_${contact.id}"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cake,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+            }
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = contact.displayName,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = contact.phones.firstOrNull()?.label ?: "Mobile",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

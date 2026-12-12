@@ -34,9 +34,7 @@ import com.myphone.dialer.data.QuickSnippet
 import com.myphone.dialer.data.SpeedDialEntry
 import com.myphone.dialer.data.StarredCallRecord
 import com.myphone.dialer.data.StarredCallsRepository
-import com.myphone.dialer.data.StayInTouchCadence
 import com.myphone.dialer.data.StayInTouchRecord
-import com.myphone.dialer.data.StayInTouchStatus
 import com.myphone.dialer.data.TalkingPointItem
 import com.myphone.dialer.data.ThemeMode
 import com.myphone.dialer.data.UpcomingMeetingDialIn
@@ -567,25 +565,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .take(8)
             .map { it.first }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val stayInTouchStatuses: StateFlow<Map<Long, StayInTouchStatus>> = combine(
-        contactsFlow,
-        callLogsFlow,
-        stayInTouchFlow,
-        settingsFlow,
-    ) { contacts, logs, _, _ ->
-        val iso = container.settingsRepository.resolveDefaultCountryIso()
-        contacts.associate { contact ->
-            contact.id to container.stayInTouchRepository.computeStatusForContact(
-                contact = contact,
-                callLogs = logs,
-                defaultCountryIso = iso,
-            )
-        }
-    }
-        // Contacts x call-log matching is too heavy for the main thread on large address books.
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val callInsightsReport: StateFlow<CallInsightsReport> = combine(
         callLogsFlow,
@@ -1563,15 +1542,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshSystemSurfaces()
     }
 
-    // Stay-in-touch cadences
-    fun setStayInTouchCadence(contact: PhoneContact, cadence: StayInTouchCadence) {
-        container.stayInTouchRepository.setCadenceForContact(
-            contact = contact,
-            cadence = cadence,
-            defaultCountryIso = resolveDefaultCountryIso(),
-        )
-        refreshSystemSurfaces()
-    }
 
     // MyPhone Vault SAF export / import (supports encrypted .myphone, legacy .json, selective categories, preview & Merge/Replace)
     suspend fun exportVaultToUri(
